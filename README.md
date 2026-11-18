@@ -87,7 +87,8 @@ its psi once players have bought it: a car keeps the psi it paid for, and a psi 
 **Engine sounds:** an add-on car whose sound is named differently from its model goes in
 `Config.Tuning.EngineSoundOverrides`.
 
-The nitrous bottle is the item `nitro`. No shop sells it until you stock it in one.
+The nitrous bottle is the item `nitro`. No shop sells it until you stock it in one. In the hand and on the ground it is
+the prop `whip_nitro_bottle`, which whip_autos streams.
 
 ## Admin tools
 

@@ -141,7 +141,7 @@ local function RegisterWithWhip()
         maxStack = 5,
         usable   = true,
         cooldown = 3,
-        prop     = 'p_s_scuba_tank_s',   -- the nearest thing GTA has to a bottle; checked against its object list
+        prop     = 'whip_nitro_bottle',  -- the bottle in its picture, streamed by this resource (fxmanifest.lua)
     })
 
     registerInstall()
