@@ -94,7 +94,9 @@ local function measure(name, x, y, z)
     if NO_ENGINE_CLASS[class] then return nil, 'skip' end
 
     -- whip_core's loader (Whip.core: our own command's thread), not a per-frame loop.
-    if type(Whip.core:LoadModel(hash, LOAD_WAIT)) ~= 'number' then return nil, 'failed' end
+    -- The second pair of brackets matters: a model that did not load answers with no value at all, not even nil, and
+    -- type() throws on that. In brackets it is nil.
+    if type((Whip.core:LoadModel(hash, LOAD_WAIT))) ~= 'number' then return nil, 'failed' end
 
     local veh = CreateVehicle(hash, x, y, z, 0.0, false, false)
     if veh == 0 then
