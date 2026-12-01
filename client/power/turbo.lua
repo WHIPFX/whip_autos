@@ -36,7 +36,7 @@ local SHIFT_SECONDS_MIN, SHIFT_SECONDS_MAX = 0.1, 5.0
 
 --- Simulation cadence in ms (the watcher's `interval`): eight times a second. Each tick is up to two crossings between
 --- resources (whip_core into this, the torque ask back), about 20 KB of FiveM's own work a tick, so not faster. Slower
---- lags the pedal: at 150 the delay was felt in the car once, and five a second (200) was felt too (Josh, 11 Nov).
+--- lags the pedal: at 150 the delay was felt in the car once, and five a second (200) was felt too.
 --- The integration runs on `dt`, real elapsed time (whip_core clamps only a stall: 0.25 s, or twice the interval).
 local TICK_MS = 125
 
