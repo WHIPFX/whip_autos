@@ -450,7 +450,7 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
     DirectorGoals.purchased(vehicleId, source, lines)
 
     -- The repair flag rides on the result, so it arrives before the client lets go of the car. Free: nothing paid.
-    TriggerClientEvent('whip_autos:client:purchaseResult', source, true, nil, free and 0 or total, repairing)
+    TriggerClientEvent('whip_autos:client:purchaseResult', source, true, false, free and 0 or total, repairing)
 end
 
 -- Registering with whip_core: SecureEvent/SecureCallback live inside whip_core, so they are declared in
