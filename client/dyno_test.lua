@@ -1,13 +1,14 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <read | revs | pull [gear] | stop>, for whip.devtools (server/dev.lua asks whip_core, then tells this
--- file). Three things the dyno is built on, each answered in F8 from the car you drive:
---   read   what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo part,
---          its gearing, and which of FiveM's engine and wheel natives this game has
---   revs   can a script hold a still car's revs and turn its wheels, and does the engine's sound follow?
---   pull   a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
---          gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
+-- /whiplashdyno <read | revs | wheels | pull [gear] | stop>, for whip.devtools (server/dev.lua asks whip_core, then
+-- tells this file). What the dyno is built on, each answered in F8 from the car you drive:
+--   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
+--           part, its gearing, and which of FiveM's engine and wheel natives this game has
+--   revs    can a script hold a still car's revs and turn its wheels, and does the engine's sound follow?
+--   wheels  the same with the car hung just off the ground and not held still: do its wheels turn then?
+--   pull    a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
+--           gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
 -- Nothing here is part of the shop, and none of it runs until typed.
 
 local ENGINE_SLOT, TURBO_SLOT = 11, 18      -- GTA's mod slots: engine upgrades, and its own turbo part (on or off)
@@ -43,7 +44,7 @@ end
 -- One test at a time, and one way out
 -- ============================================
 
-local busy = nil          -- the test under way: 'read' | 'revs' | 'pull'
+local busy = nil          -- the test under way: 'read' | 'revs' | 'wheels' | 'pull'
 local stopAsked = false
 local undo = {}           -- what to put back when the test ends, last change first
 
@@ -256,6 +257,108 @@ local function testRevs(veh)
 end
 
 -- ============================================
+-- wheels: a car hung off the ground, its wheels turned by a script
+-- ============================================
+-- A car held still (frozen) keeps the wheel speed it is given but its wheels do not turn: the revs test showed it.
+-- Here the car is not frozen. It hangs a hand's width off the ground with its weight taken away, so its wheels are
+-- free, and only its own speed is zeroed every frame to keep it there.
+
+local LIFT = 0.25                  -- metres the car is raised
+local WHEEL_PASS_SECONDS = 5.0
+
+--- `spin`: which way the script turns the driven wheels (0: it leaves them). `set`: it writes the revs too.
+local WHEEL_PASSES = {
+    { name = 'the script turns the wheels (minus sign) and sets the revs, foot flat', spin = -1, set = true },
+    { name = 'the script turns the wheels (plus sign) and sets the revs, foot flat',  spin = 1,  set = true },
+    { name = 'the script turns the wheels (minus sign) only, foot flat: do the revs follow them?', spin = -1, set = false },
+    { name = 'only the pedal, flat: does GTA spin the wheels itself?', spin = 0, set = false },
+}
+
+local function testWheels(veh)
+    say('--- wheels ---')
+    if not (has('GetVehicleCurrentRpm') and has('SetVehicleWheelRotationSpeed') and has('GetVehicleWheelRotationSpeed')) then
+        say('this game has no wheel speed natives: nothing to test')
+        return
+    end
+    if not yes(GetIsVehicleEngineRunning(veh)) then notify('Start the engine first', 'error') return end
+    if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
+    local canSet = has('SetVehicleCurrentRpm')
+
+    -- the driven wheels, and the first of them for the readings
+    local wheels, driven, watch = GetVehicleNumberOfWheels(veh), {}, nil
+    for i = 0, wheels - 1 do
+        local powered = not has('GetVehicleWheelIsPowered') or yes(GetVehicleWheelIsPowered(veh, i))
+        if powered then
+            driven[#driven + 1] = i
+            watch = watch or i
+        end
+    end
+    watch = watch or 0
+    say('%d wheels, driven: %s; readings are wheel %d\'s', wheels, table.concat(driven, ' '), watch)
+
+    local at = GetEntityCoords(veh)
+    SetVehicleGravity(veh, false)
+    undo[#undo + 1] = function()
+        if not DoesEntityExist(veh) then return end
+        SetVehicleGravity(veh, true)
+        SetVehicleOnGroundProperly(veh)
+    end
+    SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + LIFT, false, false, false)
+    Whip.core:BlockControls('dynoTest', { controls = { EXIT } })
+    undo[#undo + 1] = function() Whip.core:UnblockControls('dynoTest') end
+    undo[#undo + 1] = function() Whip.core:HideText() end
+
+    for n, pass in ipairs(WHEEL_PASSES) do
+        if pass.set and not canSet then
+            say('pass %d skipped: this game cannot set the revs', n)
+        else
+            Whip.core:ShowText(('Dyno wheels test %d of %d: %s'):format(n, #WHEEL_PASSES, pass.name))
+            say('pass %d: %s', n, pass.name)
+            local from, logAt = GetGameTimer(), 0
+            local asked, gap = nil, 0.0      -- the wheel speed last written, and how far the game had moved it by the next frame
+            while going(veh) do
+                local t = (GetGameTimer() - from) / 1000.0
+                if t >= WHEEL_PASS_SECONDS then break end
+                local revs, turning = GetVehicleCurrentRpm(veh), GetVehicleWheelRotationSpeed(veh, watch)
+                if asked then gap = math.max(gap, math.abs(turning - asked)) end
+
+                -- hung where it is
+                SetEntityVelocity(veh, 0.0, 0.0, 0.0)
+                SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
+                ActivatePhysics(veh)
+
+                local want = sweep(t * PASS_SECONDS / WHEEL_PASS_SECONDS)
+                if pass.set then SetVehicleCurrentRpm(veh, want + 0.0) end
+                SetControlNormal(0, ACCELERATE, 1.0)
+                if pass.spin ~= 0 then
+                    asked = pass.spin * want * WHEEL_SPIN
+                    for _, i in ipairs(driven) do SetVehicleWheelRotationSpeed(veh, i, asked) end
+                end
+
+                if t >= logAt then
+                    logAt = logAt + 0.5
+                    say('  %.1f s: revs %s the game had %.3f; wheel %s the game had %.1f',
+                        t, pass.set and ('asked %.3f,'):format(want) or 'not asked,', revs,
+                        pass.spin ~= 0 and ('asked %.1f,'):format(asked) or 'not asked,', turning)
+                end
+                Wait(0)
+            end
+            if pass.spin ~= 0 then
+                say('pass %d: the game moved the wheel\'s speed by at most %.1f between frames', n, gap)
+            end
+            if not going(veh) then break end
+            local restUntil = GetGameTimer() + 1000
+            while going(veh) and GetGameTimer() < restUntil do
+                SetEntityVelocity(veh, 0.0, 0.0, 0.0)
+                SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
+                Wait(0)
+            end
+        end
+    end
+    notify('Wheels test done. In which passes did the wheels turn, which way, and did the car stay put? The readings are in F8.')
+end
+
+-- ============================================
 -- pull: a flat-out run, recorded
 -- ============================================
 
@@ -335,6 +438,11 @@ local function testPull(veh, lockGear)
     undo[#undo + 1] = function() Whip.core:HideText() end
     Whip.core:ShowText('Recording: floor it on a long flat straight, then lift off (or /whiplashdyno stop)')
 
+    -- GTA's own turbo part builds a pressure of its own: where it ran, for a car that has the part
+    local gtaTurbo = yes(IsToggleModOn(veh, TURBO_SLOT)) and has('GetVehicleTurboPressure')
+    local pressLow, pressHigh = math.huge, -math.huge
+    say('GTA\'s turbo part is %s', yes(IsToggleModOn(veh, TURBO_SLOT)) and 'on' or 'off')
+
     local hasClutch, hasWheels = has('GetVehicleClutch'), has('GetVehicleWheelRotationSpeed') and has('GetVehicleWheelSpeed')
     local log, from = newLog(), GetGameTimer()
     local been, liftedAt = false, nil       -- been up to speed, and when the foot came off after that
@@ -350,6 +458,10 @@ local function testPull(veh, lockGear)
         log.clutch[n] = hasClutch and GetVehicleClutch(veh) or 1.0
         if hasWheels and v > 10.0 then
             turn, roll, wheelN = turn + GetVehicleWheelRotationSpeed(veh, 0) / v, roll + GetVehicleWheelSpeed(veh, 0) / v, wheelN + 1
+        end
+        if gtaTurbo then
+            local pressure = GetVehicleTurboPressure(veh)
+            pressLow, pressHigh = math.min(pressLow, pressure), math.max(pressHigh, pressure)
         end
 
         if v > 12.0 and foot >= 0.95 then been = true end
@@ -367,6 +479,7 @@ local function testPull(veh, lockGear)
     if wheelN > 0 then
         say('wheel 0 per m/s of road speed: turning speed %.3f, tyre speed %.3f (the sign is the way a forward wheel turns)', turn / wheelN, roll / wheelN)
     end
+    if gtaTurbo and pressHigh >= pressLow then say('GTA\'s turbo part: its pressure ran from %.3f to %.3f', pressLow, pressHigh) end
     local any = false
     for gear = 1, high or 7 do
         local bins, plateau, perRev = gearReport(log, gear)
@@ -405,10 +518,12 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
         run('read', testRead)
     elseif what == 'revs' then
         run('revs', testRevs)
+    elseif what == 'wheels' then
+        run('wheels', testWheels)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
     else
-        notify('Usage: /whiplashdyno read · revs · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno read · revs · wheels · pull [gear] · stop', 'info')
     end
 end)
 
