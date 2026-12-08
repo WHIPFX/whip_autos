@@ -1,11 +1,14 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [plus] | read | revs | wheels | pull [gear] | stop>, for whip.devtools (server/dev.lua asks
--- whip_core, then tells this file).
+-- /whiplashdyno <run [plus] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>, for
+-- whip.devtools (server/dev.lua asks whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `plus` turns the wheels the
---           other way. A nitrous bottle counts for as long as its key is held.
+--           other way. A nitrous bottle counts for as long as its key is held. On a bed, the car is seated on it.
+--   bed     stands the dyno bed your car needs under it, on your game only (client/dyno_bed.lua), and sets the car
+--           down on it. With a bed named, that one is stood ahead of the car to look at. `off` takes it away.
 -- And what the dyno is built on, each answered in F8 from the car you drive:
+--   gap     how close under a hung tyre the ground can be with the tyre still turning freely, a step at a time
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
 --   revs    can a script hold a still car's revs and turn its wheels, and does the engine's sound follow?
@@ -558,6 +561,177 @@ local function testRun(veh, spin)
 end
 
 -- ============================================
+-- bed: a dyno bed stood under the car, on this game only
+-- ============================================
+-- With no bed named, the car's own (by its driven axles) is stood under it and the car set down on it: /whiplashdyno
+-- run then seats it on the drums. With one named, that bed is stood ahead of the car, to look at.
+
+local BED_AHEAD = 7.0      -- metres ahead of the car a named bed is stood
+
+local function testBed(veh, want)
+    say('--- bed ---')
+    if DynoRig.running() then notify('A run is under way', 'error') return end
+    if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
+    local at, heading = GetEntityCoords(veh), GetEntityHeading(veh)
+
+    if want then
+        local ahead = GetEntityForwardVector(veh)
+        local x, y = at.x + ahead.x * BED_AHEAD, at.y + ahead.y * BED_AHEAD
+        local found, ground = GetGroundZFor_3dCoord(x, y, at.z + 1.0, false)
+        if not yes(found) then notify('No ground ahead of the car', 'error') return end
+        local ok, why = DynoBay.stand(vector3(x, y, ground), heading, want)
+        notify(ok and ('The %s bed stands ahead of you'):format(want) or tostring(why), ok and 'info' or 'error')
+        return
+    end
+
+    local found, ground = GetGroundZFor_3dCoord(at.x, at.y, at.z, false)
+    if not yes(found) then notify('No ground under the car', 'error') return end
+    -- held up out of the way while the bed is made: a bed made round a car throws it
+    FreezeEntityPosition(veh, true)
+    undo[#undo + 1] = function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end
+    SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + 1.5, false, false, false)
+    local ok, why = DynoBay.stand(vector3(at.x, at.y, ground), heading, 'rwd')
+    local seat = nil
+    if ok then seat, why = DynoBay.take(veh) end     -- changes it for the bed this car needs
+    if not DoesEntityExist(veh) then return end
+    if not seat then
+        DynoBay.remove()
+        SetEntityCoordsNoOffset(veh, at.x, at.y, at.z, false, false, false)
+        notify(tostring(why), 'error')
+        return
+    end
+    -- set down on it: as far above the deck as it stood above its own tyres, and a little to fall
+    local front, rear = DynoBay.bottoms(veh, seat.wheels)
+    local height = GetEntityCoords(veh).z - math.min(front, rear)
+    SetEntityCoordsNoOffset(veh, seat.x, seat.y, seat.top + height + 0.05, false, false, false)
+    SetEntityHeading(veh, seat.heading)
+    say('the %s bed, its origin at %.2f %.2f %.2f heading %.1f; the car\'s wheelbase %.3f', tostring(DynoBay.standing()),
+        at.x, at.y, ground, heading, seat.wheelbase)
+    notify(('The %s bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away'):format(tostring(DynoBay.standing())))
+end
+
+-- ============================================
+-- gap: how close under a hung tyre can the ground be, with the tyre still turning freely?
+-- ============================================
+-- The rig hangs a car a finger's width over the dyno's deck. This hangs it over plain flat ground, nearer a step at a
+-- time, and turns its driven wheels at each: where the game starts moving the wheels' speed, the tyre has met the
+-- ground. It also says whether a wheel's bone drops with its spring once the car hangs (the rig reads the tyres'
+-- height from the bones).
+
+local GAPS = { 0.10, 0.05, 0.03, 0.02, 0.01, 0.0 }     -- metres of air under the driven tyres
+local GAP_SECONDS = 3.0
+local GAP_SPIN = -40.0     -- the wheel speed asked for
+
+local function testGap(veh)
+    say('--- gap ---')
+    if not (has('SetVehicleCurrentRpm') and has('SetVehicleWheelRotationSpeed') and has('GetVehicleWheelRotationSpeed')) then
+        say('this game has no rev or wheel speed natives: nothing to test')
+        return
+    end
+    if not yes(GetIsVehicleEngineRunning(veh)) then notify('Start the engine first', 'error') return end
+    if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
+    local wheels = DynoBay.wheels(veh)
+    if not wheels then notify('This test takes a vehicle with two axles', 'error') return end
+    local pressed = has('GetVehicleWheelSuspensionCompression')
+
+    --- Each wheel's bone height in the car's own space, and the lowest driven tyre's bottom in the world.
+    local function reading()
+        local rel, low = {}, math.huge
+        for i, w in ipairs(wheels) do
+            local p = GetWorldPositionOfEntityBone(veh, w.bone)
+            rel[i] = GetOffsetFromEntityGivenWorldCoords(veh, p.x, p.y, p.z).z
+            if w.driven then low = math.min(low, p.z - w.radius) end
+        end
+        return rel, low
+    end
+
+    -- as it stands: the ground under its driven tyres, and how far off it the bones say the tyres are
+    local at, heading = GetEntityCoords(veh), GetEntityHeading(veh)
+    local stoodRel, stoodLow = reading()
+    local floor = nil
+    for _, w in ipairs(wheels) do
+        if w.driven then
+            local p = GetWorldPositionOfEntityBone(veh, w.bone)
+            local found, z = GetGroundZFor_3dCoord(p.x, p.y, p.z, false)
+            if yes(found) then floor = math.max(floor or -math.huge, z) end
+        end
+    end
+    if not floor then notify('No ground under the driven wheels', 'error') return end
+    say('standing: the driven tyres\' bottoms read %.3f m off the ground under them (0 means bone height less tyre radius is the tyre\'s bottom)', stoodLow - floor)
+
+    SetVehicleGravity(veh, false)
+    undo[#undo + 1] = function()
+        if not DoesEntityExist(veh) then return end
+        for _, w in ipairs(wheels) do SetVehicleWheelRotationSpeed(veh, w.index, 0.0) end
+        SetEntityVelocity(veh, 0.0, 0.0, 0.0)
+        SetVehicleGravity(veh, true)
+        SetVehicleOnGroundProperly(veh)
+    end
+    Whip.core:BlockControls('dynoTest', { controls = { EXIT } })
+    undo[#undo + 1] = function() Whip.core:UnblockControls('dynoTest') end
+    undo[#undo + 1] = function() Whip.core:HideText() end
+
+    --- A frame of hanging at height `z`.
+    local function hold(z)
+        SetEntityVelocity(veh, 0.0, 0.0, 0.0)
+        SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
+        ActivatePhysics(veh)
+        SetEntityCoordsNoOffset(veh, at.x, at.y, z, false, false, false)
+        SetEntityHeading(veh, heading)
+    end
+
+    -- hung well clear for a second: do the bones drop with the springs?
+    local z = at.z + 0.30
+    local untilAt = GetGameTimer() + 1000
+    while going(veh) and GetGameTimer() < untilAt do
+        hold(z)
+        Wait(0)
+    end
+    if not going(veh) then return end
+    local hungRel = reading()
+    local parts = {}
+    for i, w in ipairs(wheels) do
+        parts[i] = ('wheel %d %s%.3f'):format(w.index, hungRel[i] - stoodRel[i] <= 0 and '' or '+', hungRel[i] - stoodRel[i])
+    end
+    say('hung: each wheel\'s bone moved by this much in the car\'s own space (a drop of some centimetres means the bones follow the springs): %s', table.concat(parts, '  '))
+
+    for n, gap in ipairs(GAPS) do
+        Whip.core:ShowText(('Dyno gap test %d of %d: the driven tyres %.0f cm off the ground'):format(n, #GAPS, gap * 100))
+        local from = GetGameTimer()
+        local asked, moved, press, measured = false, 0.0, 0.0, 0.0
+        while going(veh) do
+            local t = (GetGameTimer() - from) / 1000.0
+            if t >= GAP_SECONDS then break end
+            local _, low = reading()
+            if t < 1.0 then
+                z = z + (floor + gap - low) * 0.4       -- brought to the gap over the first second
+            else
+                measured = low - floor
+                -- how far the game moved the wheels' speed since it was set, and how far their springs are pressed
+                for _, w in ipairs(wheels) do
+                    if w.driven then
+                        if asked then moved = math.max(moved, math.abs(GetVehicleWheelRotationSpeed(veh, w.index) - GAP_SPIN)) end
+                        if pressed then press = math.max(press, GetVehicleWheelSuspensionCompression(veh, w.index)) end
+                    end
+                end
+            end
+            hold(z)
+            SetVehicleCurrentRpm(veh, 0.5)
+            SetControlNormal(0, ACCELERATE, 0.7)
+            for _, w in ipairs(wheels) do
+                if w.driven then SetVehicleWheelRotationSpeed(veh, w.index, GAP_SPIN) end
+            end
+            asked = t >= 1.0
+            Wait(0)
+        end
+        say('gap %.0f cm (measured %.3f m): the game moved the wheels\' speed by at most %.1f of %.0f; springs pressed at most %s',
+            gap * 100, measured, moved, math.abs(GAP_SPIN), pressed and ('%.3f'):format(press) or '(this game cannot say)')
+        if not going(veh) then break end
+    end
+    notify('Gap test done. At which gap did the driven wheels stop turning, or the car start to shake? The readings are in F8.')
+end
+
+-- ============================================
 -- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
 -- ============================================
 
@@ -574,8 +748,21 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
         run('pull', testPull, tonumber(option))
     elseif what == 'run' then
         run('run', testRun, option == 'plus' and 1 or nil)
+    elseif what == 'bed' then
+        option = type(option) == 'string' and option:lower() or nil
+        if option == 'off' then
+            if DynoRig.running() then notify('A run is under way', 'error') return end
+            DynoBay.remove()
+            notify('The dyno bed is gone')
+        elseif option == nil or DynoBed.MODEL[option] then
+            run('bed', testBed, option)
+        else
+            notify('Usage: /whiplashdyno bed [rwd | fwd | awd | off]', 'info')
+        end
+    elseif what == 'gap' then
+        run('gap', testGap)
     else
-        notify('Usage: /whiplashdyno run [plus] · read · revs · wheels · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [plus] · bed [rwd | fwd | awd | off] · read · revs · wheels · gap · pull [gear] · stop', 'info')
     end
 end)
 

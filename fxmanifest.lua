@@ -17,6 +17,7 @@ shared_script 'shared/shop.lua'
 shared_script 'shared/tuning.lua'
 shared_script 'shared/power.lua'      -- the turbo, nitrous and vehicle-class settings
 shared_script 'shared/dyno.lua'       -- the dyno's model: a run worked out from a car's figures; after power.lua
+shared_script 'shared/dyno_bed.lua'   -- the dyno bed's measurements, and where a car sits on it
 shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config.lua and power.lua
 shared_script 'shared/goals.lua'      -- the Director's Customise Vehicle goal
 shared_script 'shared/director.lua'   -- the Director's Force Open Whiplash task
@@ -44,7 +45,8 @@ client_scripts {
     'client/look.lua',      -- the world builder's Whiplash button
     'client/ui.lua',
     'client/main.lua',
-    'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua
+    'client/dyno_bed.lua',  -- the dyno's bed stood in the world, with its drums and carriage
+    'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
     -- power

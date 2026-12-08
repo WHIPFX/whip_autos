@@ -4,8 +4,8 @@
 -- The server half of /whiplashtune (client/dev.lua), and the gate of /whiplashdyno (client/dyno_test.lua).
 -- Nothing here is part of the shop.
 
---- /whiplashdyno <run [plus] | read | revs | wheels | pull [gear] | stop>: a dyno run, and the dyno's test bench,
---- on the car the caller drives.
+--- /whiplashdyno <run [plus] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>: a
+--- dyno run, a dyno bed to run it on, and the dyno's test bench, on the car the caller drives.
 --- whip.devtools with developer mode on; the tests themselves run in the caller's game.
 Whip.command('whiplashdyno', { dev = true, console = false }, function(source, args)
     TriggerClientEvent('whip_autos:client:dynoTest', source, tostring(args[1] or ''):lower(), args[2])
