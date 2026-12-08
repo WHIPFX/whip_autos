@@ -4,17 +4,21 @@
 -- A car's wheel force spinning a weighted roller through one gear, from the first turn of the roller to its stop.
 -- No game calls: the client plays a run back on its screen, and the server can work the same run out for itself.
 --
--- A car is { force, mass, flatVel, limiter, idle, turbo, ratio, rollerKg, inertia }:
+-- A car is { force, mass, flatVel, limiter, idle, turbo, ratios, rollerKg, inertia }:
 --   force, mass, flatVel   the engine's drive force as fitted, the car's weight (kg), fInitialDriveMaxFlatVel
 --   limiter, idle          the engine's rev range in rpm
 --   turbo                  its turbo stage (PowerTurbo.stage: psi, gain, spool), nil for none
---   ratio                  the gear the pull is run in
+--   ratios                 its gears' ratios, first to top ({ 3.333, 1.826, 1.222, 0.9 }); one gear when left out
 --   rollerKg               the roller's weight: heavier takes longer to spin up
 --   inertia                fDriveInertia, how quickly the engine revs with no load (1 when left out)
 --
--- A run is four parts: the roller is spun up to a cruise, held there, pulled flat out to the limiter, and left to
--- coast. In the coast the clutch is in: the roller runs down to a stop by itself, and the engine's revs fall away
--- from the limiter, revved a few times on the way down, as a dyno's operator does after a pull.
+-- A run is four parts:
+--   spin up   from rest: the clutch slipped in first, then up through every gear, each change made where the next
+--             gear picks up at the cruise's revs
+--   hold      top gear, a little above the least revs it will pull from
+--   pull      flat out in top gear to the limiter: the part that is measured
+--   coast     the clutch in: the roller runs down to a stop by itself, and the engine's revs fall away from the
+--             limiter, revved a few times on the way down, as a dyno's operator does after a pull
 --
 -- GTA's own revs run 0.2 at idle to 1.0 at the limiter, and its wheel force is flat up to FALL_FROM of them, then
 -- falls. How far it falls (FALL_TO) is not measured yet: /whiplashdyno pull (client/dyno_test.lua) measures it.
@@ -27,8 +31,12 @@ local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
 local STEP = 1 / 120           -- seconds a step
 
-local SPIN_THROTTLE = 0.45     -- bringing the roller up to the cruise
-local HOLD_SECONDS = 1.0       -- at the cruise, before the foot goes down
+-- The spin up: from rest in first, up through every gear to the top one
+local SPIN_THROTTLE = 0.7      -- how far the pedal is down for it
+local LAUNCH_R = 0.3           -- the revs the clutch is slipped at, pulling the roller away from rest ...
+local LAUNCH_SECONDS = 0.4     -- ... and how long the revs take to get there from idle
+local SHIFT_SECONDS = 0.35     -- a change up: the clutch in, the revs falling to the next gear's
+local HOLD_SECONDS = 1.0       -- at the cruise in top gear, before the foot goes down
 local LIMITER_SECONDS = 0.3    -- held on the limiter before lifting
 local LOSS_SHARE = 0.04        -- the roller's own drag, as a share of the engine's flat push
 
@@ -92,9 +100,10 @@ end
 
 --- The whole run. Answers:
 ---   step, count           seconds a step, and how many steps
----   t, phase, r, rpm, throttle, hp, tq, psi, mph, roll   a list each, one reading a step: hp at the wheels, tq in
----                         lb-ft, roll the roller's speed as a share of its speed on the limiter (the revs' share
----                         up to the coast; in it the roller runs down to 0 by itself)
+---   t, phase, r, rpm, throttle, hp, tq, psi, mph, roll, gear   a list each, one reading a step: hp at the wheels,
+---                         tq in lb-ft, roll the roller's speed as a share of its speed on the limiter in top
+---                         gear, gear the gear the car is in
+---   gears                 how many gears the car has: the pull is run in the last
 ---   curve                 the pull, a point every 50 rpm: { rpm, t, hp, tq, psi }, smoothed as a dyno's software does
 ---   peak                  { hp = the curve's point of most power, tq = its point of most torque, psi = the most boost }
 ---   pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
@@ -103,22 +112,41 @@ end
 ---@param car table
 ---@return table run
 function Dyno.simulate(car)
-    local ratio = car.ratio or 1.0
-    local redline = car.flatVel * 1.2 / (3.6 * ratio)        -- m/s at the roller when the engine is on the limiter
-    local push = car.force * car.mass * GRAVITY * ratio      -- N at the tyres: flat part, no boost
+    local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
+    local top = #ratios
+    local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
+    --- m/s at the roller when the engine is on the limiter in gear `g`
+    local function redlineIn(g) return car.flatVel * 1.2 / (3.6 * ratios[g]) end
+    local redline = redlineIn(top)                           -- in top gear, the pull's
+    local push = base * ratios[top]
     local drag = LOSS_SHARE * push
     local turbo = type(car.turbo) == 'table' and car.turbo or nil
     local gain = turbo and turbo.gain or 0.0
     local spool = turbo and turbo.spool or 1.0
     local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
 
-    local run = { step = STEP, t = {}, phase = {}, r = {}, rpm = {}, throttle = {}, hp = {}, tq = {}, psi = {}, mph = {}, roll = {} }
+    local run = { step = STEP, gears = top, t = {}, phase = {}, r = {}, rpm = {}, throttle = {}, hp = {}, tq = {}, psi = {},
+                  mph = {}, roll = {}, gear = {} }
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
     local phase, phaseT, pullFrom, pullTo = SPIN, 0.0, 0.0, nil
+    -- the spin up: the gear the car is in, the roller's speed (m/s), and a change up under way (seconds into it,
+    -- and the revs it began at)
+    local gear, speed, shiftT, shiftFrom = 1, 0.0, nil, 0.0
 
     while phase ~= DONE and t < 240 do
         local throttle, revsDone = 0.0, false
-        if phase == SPIN then throttle = SPIN_THROTTLE
+        if phase == SPIN then
+            if shiftT then
+                -- a change up: the clutch in, the pedal up, the revs falling to where the next gear has them
+                local x = math.min(1.0, shiftT / SHIFT_SECONDS)
+                local to = math.max(IDLE_R, speed / redlineIn(gear + 1))
+                r = shiftFrom + (to - shiftFrom) * (1.0 - (1.0 - x) * (1.0 - x))
+            else
+                -- in gear: the revs are the roller's, but for first gear's clutch slipping away from rest
+                throttle = SPIN_THROTTLE
+                local bite = IDLE_R + (LAUNCH_R - IDLE_R) * math.min(1.0, phaseT / LAUNCH_SECONDS)
+                r = math.max(speed / redlineIn(gear), gear == 1 and bite or IDLE_R)
+            end
         elseif phase == HOLD then throttle = LOSS_SHARE          -- just enough to hold the roller's speed
         elseif phase == PULL then throttle = 1.0
         elseif phase == COAST then
@@ -136,14 +164,23 @@ function Dyno.simulate(car)
             end
         end
 
-        -- In the coast the clutch is in: the engine drives nothing, and the roller runs down by itself.
-        local roll = phase == COAST and math.max(0.0, 1.0 - COAST_RATE * phaseT) or r
-        local force = phase == COAST and 0.0 or push * torqueShare(r) * (1.0 + gain * boost) * throttle
+        -- The roller's speed, as a share of its speed on the limiter in top gear, and the push on it. In the coast
+        -- the clutch is in: the engine drives nothing, and the roller runs down by itself.
+        local roll, force, shown = r, 0.0, top
+        if phase == SPIN then
+            roll = speed / redline
+            force = base * ratios[gear] * torqueShare(r) * (1.0 + gain * boost) * throttle
+            shown = (shiftT and shiftT >= SHIFT_SECONDS * 0.5) and gear + 1 or gear   -- the next gear goes in half way through a change
+        elseif phase == COAST then
+            roll = math.max(0.0, 1.0 - COAST_RATE * phaseT)
+        else
+            force = push * torqueShare(r) * (1.0 + gain * boost) * throttle
+        end
         local ripple = 1.0 + 0.004 * math.sin(t * 37) + 0.003 * math.sin(t * 91 + 1.3)   -- a roller's reading is never dead still
         local rpm = Dyno.rpmOf(car, r)
         local hp = force * ripple * (roll * redline) / WATTS_PER_HP
         n = n + 1
-        run.t[n], run.phase[n], run.r[n], run.rpm[n], run.throttle[n] = t, phase, r, rpm, throttle
+        run.t[n], run.phase[n], run.r[n], run.rpm[n], run.throttle[n], run.gear[n] = t, phase, r, rpm, throttle, shown
         run.hp[n], run.tq[n], run.mph[n], run.roll[n] = hp, hp * HP_RPM / rpm, roll * redline * MPH, roll
         if turbo then
             run.psi[n] = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost)
@@ -151,13 +188,21 @@ function Dyno.simulate(car)
             run.psi[n] = 0.0
         end
 
-        if phase ~= COAST then
+        if phase == SPIN then
+            speed = math.max(0.0, speed + (force - drag) / car.rollerKg * STEP)
+            if shiftT then
+                shiftT = shiftT + STEP
+                if shiftT >= SHIFT_SECONDS then gear, shiftT = gear + 1, nil end
+            elseif gear < top and r >= CRUISE_R * ratios[gear] / ratios[gear + 1] then
+                shiftT, shiftFrom = 0.0, r      -- the next gear picks up at the cruise's revs from here
+            end
+        elseif phase ~= COAST then
             r = math.max(IDLE_R, math.min(1.0, r + (force - drag) / car.rollerKg / redline * STEP))
         end
 
         t, phaseT = t + STEP, phaseT + STEP
-        if phase == SPIN and r >= CRUISE_R then
-            phase, phaseT = HOLD, 0.0
+        if phase == SPIN and gear == top and not shiftT and speed / redline >= CRUISE_R then
+            phase, phaseT, r = HOLD, 0.0, speed / redline
         elseif phase == HOLD and phaseT >= HOLD_SECONDS then
             phase, phaseT, pullFrom = PULL, 0.0, t
         elseif phase == PULL and r >= 1.0 then

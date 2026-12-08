@@ -525,7 +525,7 @@ local function testRun(veh, spin)
             local now = GetGameTimer()
             if now - textAt < 250 then return end     -- the text four times a second, not every frame
             textAt = now
-            Whip.core:ShowText(('%s   %.0f rpm   %.0f hp   %.0f lb-ft'):format(PHASE[r.phase[i]] or '', r.rpm[i], r.hp[i], r.tq[i]))
+            Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft'):format(PHASE[r.phase[i]] or '', r.gear[i], r.rpm[i], r.hp[i], r.tq[i]))
         end,
         onEnd = function(_, done) ended, finished = true, done end,
     })
@@ -536,7 +536,7 @@ local function testRun(veh, spin)
     undo[#undo + 1] = function() Whip.core:HideText() end
     undo[#undo + 1] = function() DynoRig.stop() end      -- stopped half way, or the car left: the car comes down
 
-    say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, pulled in gear %d (ratio %.3f), roller %.0f kg, turbo %s',
+    say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, %d gears, pulled in the top one (ratio %.3f), roller %.0f kg, turbo %s',
         car.force, car.mass, car.flatVel, car.idle, car.limiter, car.gear, car.ratio, car.rollerKg,
         car.turbo and (tostring(car.turbo.psi) .. ' psi') or 'none')
     local peak = sheet.peak

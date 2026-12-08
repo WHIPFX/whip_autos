@@ -5,7 +5,9 @@
 -- model (shared/dyno.lua); here the car is made to do it, every frame:
 --   * The car is not held still (frozen): a frozen car keeps the wheel speed it is given, but its wheels do not turn.
 --     It hangs LIFT off the ground with its weight taken away, and its own speed is zeroed so it stays there.
---   * Its driven wheels are turned at the roller's speed, in the gear the pull is run in.
+--   * Its driven wheels are turned at the roller's speed.
+--   * It is held in the run's gear, first to top, by giving GTA one gear with that gear's ratio. GTA's own box does
+--     not stay in a gear it is asked for.
 --   * Its revs are set (they stay where SetVehicleCurrentRpm puts them) and its pedal is held as far as the run's
 --     throttle: the engine only sounds under load with the pedal down.
 --   * The pedal alone does not rev a car that cannot move: GTA holds its revs where the clutch bites.
@@ -28,9 +30,11 @@ local function yes(v) return v == true or v == 1 end
 
 --- FiveM's own natives the rig cannot do without. A game missing one runs no dyno.
 local rigOk = type(SetVehicleCurrentRpm) == 'function' and type(SetVehicleWheelRotationSpeed) == 'function'
---- The gear natives: with them the car's own gear is held at the pull's, so the game's reading of the revs agrees.
-local gearsOk = type(GetVehicleHighGear) == 'function' and type(GetVehicleGearRatio) == 'function'
+--- The gear natives. With them the run goes up through the car's own gears; without, the car is one gear to the rig.
+local gearsOk = type(GetVehicleHighGear) == 'function' and type(SetVehicleHighGear) == 'function'
+    and type(GetVehicleGearRatio) == 'function' and type(SetVehicleGearRatio) == 'function'
     and type(SetVehicleCurrentGear) == 'function' and type(SetVehicleNextGear) == 'function'
+    and type(GetVehicleCurrentGear) == 'function'
 
 -- ============================================
 -- The car, as the model wants it
@@ -40,21 +44,21 @@ local function handling(veh, field)
     return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
 end
 
---- The gear a pull is run in: the car's own nearest one to one, as a dyno's operator picks. 1 and its ratio for a
---- car with one gear, or a game that cannot say.
----@return number gear, number ratio
-local function pullGear(veh)
+--- The car's gears: each one's ratio, first to top. One gear of 1.0 for a game that cannot say.
+---@return number[] ratios
+local function gearRatios(veh)
     local high, ratio = GearboxOwn(veh)        -- the gearbox computer may have the car on one gear
     if not high and gearsOk then
         high, ratio = GetVehicleHighGear(veh), {}
         for g = 1, (type(high) == 'number' and high or 0) do ratio[g] = GetVehicleGearRatio(veh, g) end
     end
-    local gear, best = 1, nil
+    local out = {}
     for g = 1, (type(high) == 'number' and high or 0) do
         local r = ratio and ratio[g]
-        if type(r) == 'number' and r > 0 and (not best or math.abs(r - 1.0) < math.abs(best - 1.0)) then gear, best = g, r end
+        if type(r) ~= 'number' or r <= 0 then return { 1.0 } end
+        out[g] = r
     end
-    return gear, best or 1.0
+    return #out > 0 and out or { 1.0 }
 end
 
 --- The roller's weight for this kind of vehicle (Config.Dyno), kept sane.
@@ -64,9 +68,10 @@ local function rollerKg(class)
     return math.max(20, math.min(20000, kg))
 end
 
---- The car as the model wants it (shared/dyno.lua), read from the game, with the gear its pull is run in.
+--- The car as the model wants it (shared/dyno.lua), read from the game.
 ---   force     the drive force as fitted: GTA counts engine upgrades and its own turbo part into it
 ---   flatVel   the engine's own: without whip's top speed bonus, so the power agrees with the engine swap list's
+---   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`
 ---@param veh number
 ---@return table|false car, string|nil why
 function DynoRig.read(veh)
@@ -81,12 +86,12 @@ function DynoRig.read(veh)
     end
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
-    local gear, ratio = pullGear(veh)
+    local ratios = gearRatios(veh)
     return {
         force = force, mass = mass, flatVel = flatVel, inertia = handling(veh, 'fDriveInertia'),
         idle = IDLE_RPM, limiter = LIMITER_RPM,
         turbo = TuningTurboStage(turbo),
-        gear = gear, ratio = ratio,
+        ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
         rollerKg = rollerKg(class),
     }
 end
@@ -95,7 +100,8 @@ end
 -- A run on the car
 -- ============================================
 
---- The run under way: { veh, run, car, opts, turn, startedAt, tyreRedline, spin, driven = { { index, radius } } }, or nil.
+--- The run under way: { veh, run, car, opts, turn, startedAt, tyreRedline, spin, driven = { { index, radius } },
+--- own = the car's gearbox as it was { high, first }, inGear = the gear the car is held in }, or nil.
 local rig = nil
 local turns = 0      -- bumped by every start, so an older run's thread stops
 
@@ -131,15 +137,36 @@ local function hang(veh)
     ActivatePhysics(veh)
 end
 
+--- The rev dial shows `gear` (nil: the game's again).
+local function showGear(veh, gear)
+    if GetResourceState('whip_core') ~= 'started' then return end
+    pcall(function() exports.whip_core:SetVehicleDialGear({ entity = veh }, gear) end)
+end
+
+--- The car held in `gear`, the way the gearbox computer holds one (client/power/gearbox.lua): GTA is given one gear
+--- and that gear the wanted one's ratio. Asking GTA's own box for a gear does not hold: it puts its own back within
+--- a few frames, and every change it makes is a gear change to the turbo, which dumps boost for it.
+local function holdGear(gear)
+    ---@cast rig -nil
+    local veh = rig.veh
+    if rig.inGear ~= gear or GetVehicleHighGear(veh) ~= 1 then
+        SetVehicleHighGear(veh, 1)
+        SetVehicleGearRatio(veh, 1, rig.car.ratios[gear] + 0.0)
+        if rig.inGear ~= gear then showGear(veh, gear) end
+        rig.inGear = gear
+    end
+    if GetVehicleCurrentGear(veh) ~= 1 then
+        SetVehicleNextGear(veh, 1)
+        SetVehicleCurrentGear(veh, 1)
+    end
+end
+
 --- The run's reading `i`, put on the car.
 local function frame(i)
     ---@cast rig -nil
     local veh, run = rig.veh, rig.run
     hang(veh)
-    if gearsOk then
-        SetVehicleNextGear(veh, rig.car.gear)
-        SetVehicleCurrentGear(veh, rig.car.gear)
-    end
+    if rig.own then holdGear(run.gear[i]) end
     SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     if run.throttle[i] > 0.05 then SetControlNormal(0, ACCELERATE, run.throttle[i] + 0.0) end
     turnWheels(run.roll[i])     -- with the revs up to the coast; in it the roller runs down by itself
@@ -153,14 +180,20 @@ local function release(finished)
     if not r then return end
     rig = nil
     Whip.core:UnblockControls('dyno')
-    GearboxPause(false)
     if DoesEntityExist(r.veh) then
+        if r.own then
+            -- its own gearbox back, in first
+            SetVehicleGearRatio(r.veh, 1, r.own.first + 0.0)
+            SetVehicleHighGear(r.veh, r.own.high)
+            showGear(r.veh, nil)
+        end
         -- stopped wheels first: a turning wheel set down on the floor throws the car forward
         for _, w in ipairs(r.driven) do SetVehicleWheelRotationSpeed(r.veh, w.index, 0.0) end
         SetEntityVelocity(r.veh, 0.0, 0.0, 0.0)
         SetVehicleGravity(r.veh, true)
         SetVehicleOnGroundProperly(r.veh)
     end
+    GearboxPause(false)     -- once the car has its own gears again: the gearbox computer reads them when it takes a car
     if r.opts.onEnd then
         local ok, err = pcall(r.opts.onEnd, r.run, finished == true)
         if not ok then print(('[whip_autos] the dyno\'s onEnd failed: %s'):format(tostring(err))) end
@@ -195,10 +228,13 @@ function DynoRig.start(veh, opts)
         veh = veh, run = run, car = car, opts = type(opts) == 'table' and opts or {}, turn = me,
         driven = drivenWheels(veh),
         spin = (type(opts) == 'table' and opts.spin == 1) and 1.0 or FORWARD,
-        -- m/s at the tyre on the limiter in the pull's gear, by the car's own gearing (the top speed bonus included),
-        -- so the revs the game reads off the wheels are the revs set
+        -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
+        -- revs the game reads off the wheels are the revs set
         tyreRedline = handling(veh, 'fInitialDriveMaxFlatVel') * 1.2 / (3.6 * car.ratio),
+        -- the car's gearbox as GTA has it, put back when the run ends; nil for a game that cannot hold a gear
+        own = gearsOk and { high = GetVehicleHighGear(veh), first = GetVehicleGearRatio(veh, 1) } or nil,
     }
+    if rig.own and not (type(rig.own.high) == 'number' and type(rig.own.first) == 'number' and rig.own.first > 0) then rig.own = nil end
 
     Whip.core:BlockControls('dyno', { controls = { BRAKE, EXIT, HANDBRAKE } })
     local at = GetEntityCoords(veh)
