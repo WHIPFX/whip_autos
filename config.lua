@@ -817,6 +817,13 @@ Config.Gearbox = {
 Config.Dyno = {
     RollerKg = 4000,       -- cars: a pull of about 40 seconds for a 250 hp car, 20 for 500
     BikeRollerKg = 600,    -- motorbikes, which push far less
+
+    -- The dyno in the world: a bed with its ramps and a screen on a stand, made by each player's own game near it.
+    -- coords is the middle of the bed on the floor (the floor under it is found, so a little high is fine), and
+    -- heading the way a car on it faces. /whiplashdyno bed tries a place out and prints both to F8.
+    Stands  = false,
+    coords  = vector3(-336.23, -116.73, 38.70),
+    heading = 0.0,
 }
 
 -- The engine list tool (/whiplashengines)

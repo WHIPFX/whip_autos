@@ -218,6 +218,7 @@ local function frame(i)
     if rig.seat then
         -- the drums with the tyres, the way the wheels are turned
         DynoBay.turn((rig.spin == FORWARD and 1.0 or -1.0) * run.roll[i] * rig.tyreRedline, GetFrameTime())
+        DynoScreen.live(run, i)
     end
 end
 
@@ -249,6 +250,7 @@ local function release(finished)
     GearboxPause(false)     -- once the car has its own gears again: the gearbox computer reads them when it takes a car
     local ok, err = pcall(r.sim.finish)     -- the curve and the peaks, from as much as was pulled
     if not ok then print(('[whip_autos] the dyno\'s run could not be worked out: %s'):format(tostring(err))) end
+    if r.seat then DynoScreen.finish(r.run, ok and finished == true) end
     if r.opts.onEnd then
         ok, err = pcall(r.opts.onEnd, r.run, finished == true)
         if not ok then print(('[whip_autos] the dyno\'s onEnd failed: %s'):format(tostring(err))) end
@@ -319,6 +321,7 @@ function DynoRig.start(veh, opts)
         SetEntityRotation(veh, 0.0, 0.0, seat.heading, 2, true)
         DynoBay.grip(false)     -- nothing under a driven tyre from here to the end of the run
         rig.seat, rig.pitch, rig.settleUntil = seat, 0.0, GetGameTimer() + SETTLE_MS
+        DynoScreen.start(run, car)
     else
         SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + LIFT, false, false, false)
     end

@@ -163,6 +163,16 @@ Whip.configPage({ label = 'Autos', groups = {
         { key = 'Gearbox.Enabled', type = 'bool', label = 'Gearbox computer',
           help = 'On: cars change gear like a real automatic. A light foot changes up early and lets the revs fall low; a foot flat to the floor gets GTA\'s own change at peak power. A controller only for now (a keyboard key is only on or off).' },
     } },
+    { label = 'Dyno', settings = {
+        { key = 'Dyno.Stands', type = 'bool', label = 'A dyno stands',
+          help = 'A dyno bed with its ramps and a screen on a stand, at the place below. Each player\'s game makes it when they come near.' },
+        { key = 'Dyno.coords', type = 'vec3', here = true, limits = WORLD, label = 'Place',
+          help = 'The middle of the bed. The floor under it is found, so standing there is near enough. /whiplashdyno bed tries a place out and prints it to F8.' },
+        { key = 'Dyno.heading', type = 'number', min = 0, max = 360, unit = '°', label = 'Facing', help = 'The way a car on it faces.' },
+        { key = 'Dyno.RollerKg', type = 'number', min = 20, max = 20000, unit = 'kg', label = 'Roller weight',
+          help = 'A heavier roller takes longer to spin up: 4,000 is a pull of about 40 seconds for a 250 hp car, 20 for 500.' },
+        { key = 'Dyno.BikeRollerKg', type = 'number', min = 20, max = 20000, unit = 'kg', label = 'Roller weight for motorbikes' },
+    } },
     { label = 'Shifting', settings = {
         { key = 'RealisticShifting', type = 'bool', label = 'Realistic shifting',
           help = 'Every car on the server, not only Whiplash customers. On: every kind of vehicle shifts slowly on its stock transmission (the times below), and each transmission upgrade at Whiplash makes it much quicker. Off: every kind shifts at GTA\'s own speed (config.lua PlainShiftTimeByClass, all 1), and an upgrade does only what GTA\'s own does.' },

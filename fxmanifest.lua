@@ -36,6 +36,7 @@ server_scripts {
 
 client_scripts {
     '@whip_core/lib/cost.lua',   -- timing for whip_core's /whipcost
+    '@whip_core/client/world_quad.lua',   -- draws the dyno's screen in the world
     'client/boxfit.lua',    -- framing any car for the camera
     'client/camera.lua',
     'client/catalogue.lua',
@@ -45,7 +46,8 @@ client_scripts {
     'client/look.lua',      -- the world builder's Whiplash button
     'client/ui.lua',
     'client/main.lua',
-    'client/dyno_bed.lua',  -- the dyno's bed stood in the world, with its drums and carriage
+    'client/dyno_screen.lua', -- the picture on the dyno's screen stand (html/dyno/screen.html)
+    'client/dyno_bed.lua',  -- the dyno's bed stood in the world, with its drums and carriage; after dyno_screen.lua
     'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
@@ -81,6 +83,8 @@ files {
     'html/img/pad/*.svg',   -- controller button pictures
     'html/fonts/*.woff2',
     'html/img/items/*.webp',   -- the nitrous bottle's inventory picture
+    'html/dyno/screen.html',   -- the dyno's screen: a page of its own, drawn on the stand
+    'html/dyno/screen.js',
 }
 
 -- the WHIPLASH shop building in Burton is the separate resource whip_autos_shop

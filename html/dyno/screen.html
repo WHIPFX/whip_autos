@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="darkreader-lock">
+<title>Dyno</title>
+<style>
+@font-face {
+    font-family: 'Inter';
+    font-weight: 400 800;
+    src: url('../fonts/inter-400-800-latin.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Rajdhani';
+    font-weight: 600;
+    src: url('../fonts/rajdhani-600-latin.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Rajdhani';
+    font-weight: 700;
+    src: url('../fonts/rajdhani-700-latin.woff2') format('woff2');
+}
+
+:root {
+    --navy: #081a45;
+    --deep: #040f2c;
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f4f7ff;
+    --mid: #9fb0d6;
+    --power: #ffd200;
+    --torque: #22a8ee;
+    --boost: #f0468c;
+    --nitrous: #b48cff;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    background: var(--deep);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+}
+
+.screen {
+    position: absolute;
+    left: 0; top: 0;
+    width: 1280px; height: 720px;
+    display: flex;
+    background: linear-gradient(160deg, #0b2360 0%, var(--navy) 46%, var(--deep) 100%);
+}
+
+/* the readings, down the left */
+.side {
+    width: 352px;
+    padding: 26px 26px 22px 30px;
+    display: flex;
+    flex-direction: column;
+    border-right: 2px solid var(--line);
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+.title {
+    font: 700 40px/1 'Rajdhani', sans-serif;
+    letter-spacing: 6px;
+    color: var(--power);
+}
+.state {
+    font: 700 24px/1 'Rajdhani', sans-serif;
+    letter-spacing: 2px;
+    padding: 9px 14px 7px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text);
+}
+.state.go { background: var(--power); color: #131313; }
+.state.done { background: #2fd27a; color: #06200f; }
+
+.tile {
+    position: relative;
+    padding: 10px 0 12px 20px;
+    margin-bottom: 12px;
+}
+.tile::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 12px; bottom: 14px;
+    width: 7px;
+    border-radius: 4px;
+    background: var(--mark);
+}
+.tile.power { --mark: var(--power); }
+.tile.torque { --mark: var(--torque); }
+.tile.boost { --mark: var(--boost); }
+.tile.off { opacity: 0.28; }
+.label {
+    font: 600 22px/1 'Rajdhani', sans-serif;
+    letter-spacing: 3px;
+    color: var(--mid);
+    text-transform: uppercase;
+}
+.value {
+    display: flex;
+    align-items: baseline;
+    font: 700 92px/0.98 'Rajdhani', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+.value small {
+    margin-left: 10px;
+    font: 600 30px/1 'Rajdhani', sans-serif;
+    color: var(--mid);
+}
+.tile.boost .value { font-size: 64px; }
+.at {
+    height: 20px;
+    font: 500 18px/20px 'Inter', sans-serif;
+    color: var(--mid);
+}
+
+.foot {
+    margin-top: auto;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-top: 12px;
+    border-top: 2px solid var(--line);
+}
+.rpm {
+    font: 700 56px/1 'Rajdhani', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+.rpm small { margin-left: 8px; font: 600 24px/1 'Rajdhani', sans-serif; color: var(--mid); }
+.gear {
+    font: 700 34px/1 'Rajdhani', sans-serif;
+    color: var(--mid);
+}
+.nitrous {
+    position: absolute;
+    right: 0; top: 14px;
+    font: 700 22px/1 'Rajdhani', sans-serif;
+    letter-spacing: 2px;
+    padding: 7px 11px 5px;
+    border-radius: 7px;
+    background: var(--nitrous);
+    color: #1a0b3a;
+    display: none;
+}
+.nitrous.on { display: block; }
+
+.graph { flex: 1; position: relative; }
+canvas { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<div class="screen">
+    <div class="side">
+        <div class="head">
+            <div class="title">DYNO</div>
+            <div class="state" id="state">READY</div>
+        </div>
+        <div class="tile power">
+            <div class="label">Power</div>
+            <div class="value"><span id="hp">0</span><small>hp</small></div>
+            <div class="at" id="hpAt"></div>
+            <div class="nitrous" id="nitrous">NITROUS</div>
+        </div>
+        <div class="tile torque">
+            <div class="label">Torque</div>
+            <div class="value"><span id="tq">0</span><small>lb-ft</small></div>
+            <div class="at" id="tqAt"></div>
+        </div>
+        <div class="tile boost off" id="boostTile">
+            <div class="label">Boost</div>
+            <div class="value"><span id="psi">0.0</span><small>psi</small></div>
+        </div>
+        <div class="foot" id="foot">
+            <div class="rpm"><span id="rpm">0</span><small>rpm</small></div>
+            <div class="gear" id="gear"></div>
+        </div>
+    </div>
+    <div class="graph"><canvas id="plot" width="928" height="720"></canvas></div>
+</div>
+<script src="screen.js"></script>
+</body>
+</html>

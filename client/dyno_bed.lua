@@ -26,12 +26,56 @@ local function yes(v) return v == true or v == 1 end
 --- The bed standing: { at = its origin on the floor, heading, kind, bed, ramps, screen, carriage, drums = { prop },
 --- drumY = { each drum's place along the bed }, angle = how far the drums have turned, degrees }, or nil.
 local bay = nil
+--- Is the bed standing the one of the dyno's own place (Config.Dyno), not one /whiplashdyno bed stood?
+local placed = false
 
 --- A point of the bed's space, in the world.
 local function world(at, heading, x, y, z)
     local h = math.rad(heading)
     local c, s = math.cos(h), math.sin(h)
     return at.x + x * c - y * s, at.y + x * s + y * c, at.z + z
+end
+
+-- Inside a building, a prop a script makes draws only once it is filed in a room. A prop made in one waits here
+-- until this player is in the building and within FILE_RANGE of it, and is filed in their room then.
+local FILE_RANGE = 12.0
+local FILE_MS = 500
+local unfiled = {}       -- the props still waiting
+local filing = false     -- the thread below is running
+
+local function fileProps()
+    local ped = PlayerPedId()
+    local interior = GetInteriorFromEntity(ped)
+    local left = {}
+    if interior ~= 0 then
+        local room, at = GetRoomKeyFromEntity(ped), GetEntityCoords(ped)
+        for _, obj in ipairs(unfiled) do
+            if DoesEntityExist(obj) then
+                if #(GetEntityCoords(obj) - at) <= FILE_RANGE then ForceRoomForEntity(obj, interior, room) else left[#left + 1] = obj end
+            end
+        end
+    else
+        for _, obj in ipairs(unfiled) do
+            if DoesEntityExist(obj) then left[#left + 1] = obj end
+        end
+    end
+    unfiled = left
+end
+
+--- A prop just made at this place: filed now if it can be, or when the player comes to it.
+local function fileLater(obj, x, y, z)
+    if GetInteriorAtCoords(x, y, z + 1.0) == 0 then return end      -- out of doors: nothing to file
+    unfiled[#unfiled + 1] = obj
+    fileProps()
+    if filing or #unfiled == 0 then return end
+    filing = true
+    CreateThread(function()
+        while #unfiled > 0 do
+            Wait(FILE_MS)
+            fileProps()
+        end
+        filing = false
+    end)
 end
 
 --- One prop of the bed, made at a point of the bed's space and turned `turn` degrees from the bed's heading. Held
@@ -46,10 +90,7 @@ local function make(model, at, heading, x, y, z, turn)
     if not obj or obj == 0 then return nil end
     SetEntityRotation(obj, 0.0, 0.0, heading + (turn or 0.0), 2, true)
     FreezeEntityPosition(obj, true)
-    -- inside a building, a prop made by a script draws only once it is filed in a room: this player's
-    local ped = PlayerPedId()
-    local interior = GetInteriorFromEntity(ped)
-    if interior ~= 0 then ForceRoomForEntity(obj, interior, GetRoomKeyFromEntity(ped)) end
+    fileLater(obj, wx, wy, wz)
     return obj
 end
 
@@ -112,10 +153,12 @@ end
 --- Takes the bed away, with everything that stands with it. Never waits.
 function DynoBay.remove()
     local b = bay
+    placed = false
     if not b then return end
     bay = nil
     clearBed(b)
     drop(b.ramps)
+    if b.screen then DynoScreen.take() end
     drop(b.screen)
 end
 
@@ -137,6 +180,7 @@ function DynoBay.stand(at, heading, kind)
     -- the screen, its face (its own -Y) toward the bed's middle
     local sx, sy = SCREEN_AT[1], SCREEN_AT[2]
     b.screen = make(DynoBed.SCREEN.model, at, b.heading, sx, sy, 0.0, math.deg(math.atan(-sx, sy)))
+    if b.screen then DynoScreen.put(b.screen) end
     bay = b
     return true
 end
@@ -248,6 +292,82 @@ function DynoBay.turn(speed, dt)
         if DoesEntityExist(d) then SetEntityRotation(d, b.angle, 0.0, b.heading, 2, true) end
     end
 end
+
+-- ============================================
+-- The dyno's own place (Config.Dyno: Stands, coords, heading)
+-- ============================================
+-- The bed is stood on this game while this player is within STAND_RANGE of its place, and taken away when they go.
+-- Each game makes its own: what stands is the awd bed at rest, until this player's own car goes on it.
+
+local STAND_RANGE = 60.0
+local ZONE = 'whip_autos_dyno'
+local zone = nil         -- the zone round the place, while there is one
+local arriving = 0       -- bumped by every arrival and departure, so an arrival still waiting is called off
+
+--- This player has gone from the place, or the place has: its bed goes.
+local function leave()
+    arriving = arriving + 1
+    if not placed then return end
+    placed = false
+    if DynoRig.running() then DynoRig.stop() end
+    DynoBay.remove()
+end
+
+--- This player has come to the place: its bed is stood on the floor there.
+local function arrive()
+    local d = Config.Dyno
+    arriving = arriving + 1
+    local turn = arriving
+    CreateThread(function()
+        -- the floor under the place, asked from just above it, once the ground there is loaded
+        local at, ground = d.coords, nil
+        local deadline = GetGameTimer() + 10000
+        while turn == arriving and GetGameTimer() < deadline do
+            local found, z = GetGroundZFor_3dCoord(at.x, at.y, at.z + 0.5, false)
+            if yes(found) then
+                ground = z
+                break
+            end
+            Wait(250)
+        end
+        if turn ~= arriving or bay then return end       -- gone again, or a bed stands already
+        local ok, why = DynoBay.stand(vector3(at.x, at.y, ground or at.z), tonumber(d.heading) or 0.0, 'awd')
+        if turn ~= arriving then
+            if ok then DynoBay.remove() end
+            return
+        end
+        if ok then placed = true else print(('[whip_autos] the dyno could not be stood: %s'):format(tostring(why))) end
+    end)
+end
+
+--- The place as Config has it now: its zone, and its bed if this player is there already.
+local function setPlace()
+    if zone then
+        Whip.core:RemoveZone(zone)
+        zone = nil
+    end
+    leave()
+    local d = Config.Dyno
+    if type(d) ~= 'table' or d.Stands ~= true or type(d.coords) ~= 'vector3' then return end
+    -- its callbacks start their own threads: whip_core runs them, and they wait
+    local id, why = Whip.core:RegisterZone({
+        type = 'sphere', id = ZONE, pos = d.coords, radius = STAND_RANGE,
+        onEnter = function() arrive() end,
+        onExit = function() CreateThread(leave) end,
+    })
+    if not id then
+        print(('[whip_autos] the dyno has no place: %s'):format(tostring(why)))
+        return
+    end
+    zone = id
+    -- here already: a zone tells only of coming and going
+    if #(GetEntityCoords(PlayerPedId()) - d.coords) <= STAND_RANGE then arrive() end
+end
+
+Whip.register(setPlace)
+Whip.onConfigChanged('Dyno', function()
+    if Whip.isReady() then setPlace() end
+end)
 
 -- This resource stopping: the bed goes with it. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
