@@ -9,6 +9,7 @@
 --   * Its revs are set (they stay where SetVehicleCurrentRpm puts them) and its pedal is held as far as the run's
 --     throttle: the engine only sounds under load with the pedal down.
 --   * The pedal alone does not rev a car that cannot move: GTA holds its revs where the clutch bites.
+--   * The run ends with the roller stopped and the engine revved a few times, the wheels still: the model's last part.
 -- /whiplashdyno run (client/dyno_test.lua) starts one; the shop's screen will.
 
 DynoRig = {}
@@ -17,7 +18,6 @@ local ACCELERATE, BRAKE, EXIT, HANDBRAKE = 71, 72, 75, 76
 local LIFT = 0.25              -- metres the car hangs off the ground
 local FORWARD = -1.0           -- the sign of a wheel turning forward
 local TYRE_RADIUS = 0.34       -- metres, for a wheel the game cannot size
-local SETTLE_MS = 400          -- after the run, the wheels are slowed to a stop over this before the car comes down
 
 --- An engine's rev range in rpm when nothing says it: whip_core's dial has one per engine, but no way to ask for it.
 local IDLE_RPM, LIMITER_RPM = 800, 8000
@@ -82,7 +82,7 @@ function DynoRig.read(veh)
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
     local gear, ratio = pullGear(veh)
     return {
-        force = force, mass = mass, flatVel = flatVel,
+        force = force, mass = mass, flatVel = flatVel, inertia = handling(veh, 'fDriveInertia'),
         idle = IDLE_RPM, limiter = LIMITER_RPM,
         turbo = TuningTurboStage(turbo),
         gear = gear, ratio = ratio,
@@ -116,10 +116,10 @@ local function drivenWheels(veh)
     return out
 end
 
---- The driven wheels turned as at GTA revs `r` in the pull's gear.
-local function turnWheels(r)
+--- The driven wheels turned with the roller, at `roll` of its speed on the limiter.
+local function turnWheels(roll)
     ---@cast rig -nil
-    local speed = rig.spin * r * rig.tyreRedline
+    local speed = rig.spin * roll * rig.tyreRedline
     for _, w in ipairs(rig.driven) do SetVehicleWheelRotationSpeed(rig.veh, w.index, speed / w.radius) end
 end
 
@@ -139,10 +139,9 @@ local function frame(i)
         SetVehicleNextGear(veh, rig.car.gear)
         SetVehicleCurrentGear(veh, rig.car.gear)
     end
-    local r = run.r[i]
-    SetVehicleCurrentRpm(veh, r + 0.0)
+    SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     if run.throttle[i] > 0.05 then SetControlNormal(0, ACCELERATE, run.throttle[i] + 0.0) end
-    turnWheels(r)
+    turnWheels(run.roll[i])     -- the revs' share until the coast is done; then the roller stops and the engine is revved alone
 end
 
 --- Ends the run: the car comes down and is the driver's again. Every exit comes here; safe to call twice, and it
@@ -212,21 +211,15 @@ function DynoRig.start(veh, opts)
             while rig and rig.turn == me do
                 if not DoesEntityExist(veh) or AutosDrivenCar() ~= veh or GetResourceState('whip_core') ~= 'started' then return end
                 local t = (GetGameTimer() - rig.startedAt) / 1000.0
-                if t >= run.length then break end
+                if t >= run.length then
+                    finished = true     -- played to its end: the roller has stopped, the engine is back at idle
+                    return
+                end
                 local i = math.min(run.count, math.floor(t / run.step) + 1)
                 frame(i)
                 if rig.opts.onFrame then rig.opts.onFrame(run, i, t) end
                 Wait(0)
             end
-            -- played to its end: the wheels slow to a stop at idle before the car comes down
-            local from = GetGameTimer()
-            while rig and rig.turn == me and DoesEntityExist(veh) and GetGameTimer() - from < SETTLE_MS do
-                hang(veh)
-                SetVehicleCurrentRpm(veh, run.r[run.count] + 0.0)
-                turnWheels(run.r[run.count] * (1.0 - (GetGameTimer() - from) / SETTLE_MS))
-                Wait(0)
-            end
-            finished = rig ~= nil and rig.turn == me
         end)
         if not ok then print(('[whip_autos] the dyno stopped on an error: %s'):format(tostring(err))) end
         if rig and rig.turn == me then release(finished) end
