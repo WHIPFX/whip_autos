@@ -44,8 +44,9 @@ client_scripts {
     'client/look.lua',      -- the world builder's Whiplash button
     'client/ui.lua',
     'client/main.lua',
+    'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
-    'client/dyno_test.lua', -- /whiplashdyno: the dyno's test bench, a developer tool; after tuning.lua
+    'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
     -- power
     'client/power/handling.lua',    -- the turbo's and nitrous's torque on the car
     'client/power/turbo.lua',

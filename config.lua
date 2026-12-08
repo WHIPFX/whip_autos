@@ -813,6 +813,12 @@ Config.Gearbox = {
     HandsOff = 0.92,       -- from this aggression up, GTA's own box
 }
 
+-- Dyno: the roller a car spins up. Heavier takes longer, and a weak engine longer still.
+Config.Dyno = {
+    RollerKg = 1000,       -- cars: about 8 seconds for a 250 hp car, 4 for 500
+    BikeRollerKg = 150,    -- motorbikes, which push far less
+}
+
 -- The engine list tool (/whiplashengines)
 
 --- Where /whiplashengines spawns the cars it measures (60 m below, hidden, one at a time). Pick open

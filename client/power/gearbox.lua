@@ -558,8 +558,27 @@ local turn = 0        -- bumped by every start, so an older loop stops
 local onPad = false
 AddEventHandler('whip_core:pad:deviceChanged', function(d) onPad = type(d) == 'table' and d.pad == true end)
 
+--- The dyno has the car (client/dyno.lua sets the gear and the revs itself): the computer stands down.
+local paused = false
+
 local function usable()
-    return gearsOk and G.enabled and onPad
+    return gearsOk and G.enabled and onPad and not paused
+end
+
+--- For the dyno: stand down (the car goes back to GTA's own box at once), or carry on.
+---@param on boolean
+function GearboxPause(on)
+    paused = on == true
+    if paused then reset() end
+end
+
+--- For the dyno: the car's own gears while the computer drives it on one (GTA's natives then say one gear): how
+--- many, and each one's ratio. nil when the computer does not have this car.
+---@param veh number
+---@return number|nil high, number[]|nil ratio
+function GearboxOwn(veh)
+    if not car or car.veh ~= veh then return nil, nil end
+    return car.high, car.ratio
 end
 
 --- Follow the car this player now drives (nil: none).

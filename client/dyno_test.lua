@@ -1,8 +1,11 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <read | revs | wheels | pull [gear] | stop>, for whip.devtools (server/dev.lua asks whip_core, then
--- tells this file). What the dyno is built on, each answered in F8 from the car you drive:
+-- /whiplashdyno <run [plus] | read | revs | wheels | pull [gear] | stop>, for whip.devtools (server/dev.lua asks
+-- whip_core, then tells this file).
+--   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `plus` turns the wheels the
+--           other way.
+-- And what the dyno is built on, each answered in F8 from the car you drive:
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
 --   revs    can a script hold a still car's revs and turn its wheels, and does the engine's sound follow?
@@ -44,7 +47,7 @@ end
 -- One test at a time, and one way out
 -- ============================================
 
-local busy = nil          -- the test under way: 'read' | 'revs' | 'wheels' | 'pull'
+local busy = nil          -- the test under way: 'run' | 'read' | 'revs' | 'wheels' | 'pull'
 local stopAsked = false
 local undo = {}           -- what to put back when the test ends, last change first
 
@@ -508,6 +511,47 @@ local function testPull(veh, lockGear)
 end
 
 -- ============================================
+-- run: a whole dyno run on the car, as the shop's screen will ask for one
+-- ============================================
+
+local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
+
+local function testRun(veh, spin)
+    say('--- run ---')
+    local ended, finished, textAt = false, false, 0
+    local sheet, car = DynoRig.start(veh, {
+        spin = spin,
+        onFrame = function(r, i)
+            local now = GetGameTimer()
+            if now - textAt < 250 then return end     -- the text four times a second, not every frame
+            textAt = now
+            Whip.core:ShowText(('%s   %.0f rpm   %.0f hp   %.0f lb-ft'):format(PHASE[r.phase[i]] or '', r.rpm[i], r.hp[i], r.tq[i]))
+        end,
+        onEnd = function(_, done) ended, finished = true, done end,
+    })
+    if not sheet then
+        notify(tostring(car), 'error')
+        return
+    end
+    undo[#undo + 1] = function() Whip.core:HideText() end
+    undo[#undo + 1] = function() DynoRig.stop() end      -- stopped half way, or the car left: the car comes down
+
+    say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, pulled in gear %d (ratio %.3f), roller %.0f kg, turbo %s',
+        car.force, car.mass, car.flatVel, car.idle, car.limiter, car.gear, car.ratio, car.rollerKg,
+        car.turbo and (tostring(car.turbo.psi) .. ' psi') or 'none')
+    local peak = sheet.peak
+    say('worked out: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, boost %.1f psi, pull %.1f s, the whole run %.1f s',
+        peak.hp.hp, peak.hp.rpm, peak.tq.tq, peak.tq.rpm, peak.psi, sheet.seconds, sheet.length)
+
+    while not ended and going(veh) do Wait(100) end
+    if finished then
+        notify(('Dyno: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, pulled in %.1f s'):format(peak.hp.hp, peak.hp.rpm, peak.tq.tq, peak.tq.rpm, sheet.seconds))
+    else
+        notify('The run was stopped')
+    end
+end
+
+-- ============================================
 -- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
 -- ============================================
 
@@ -522,8 +566,10 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
         run('wheels', testWheels)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
+    elseif what == 'run' then
+        run('run', testRun, option == 'plus' and 1 or nil)
     else
-        notify('Usage: /whiplashdyno read · revs · wheels · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [plus] · read · revs · wheels · pull [gear] · stop', 'info')
     end
 end)
 
