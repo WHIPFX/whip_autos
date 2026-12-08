@@ -22,7 +22,7 @@ local LIFT = 0.25              -- metres the car hangs off the ground
 local FORWARD = -1.0           -- the sign of a wheel turning forward
 local TYRE_RADIUS = 0.34       -- metres, for a wheel the game cannot size
 
---- An engine's rev range in rpm when nothing says it: whip_core's dial has one per engine, but no way to ask for it.
+--- An engine's rev range in rpm when whip_core cannot say it: one from before GetVehicleRevRange.
 local IDLE_RPM, LIMITER_RPM = 800, 8000
 
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
@@ -61,6 +61,19 @@ local function gearRatios(veh)
     return #out > 0 and out or { 1.0 }
 end
 
+--- The engine's rev range in rpm, as whip's rev dial has it: by the engine, so an engine swap moves it, and worked
+--- out whether or not a dial is on screen.
+---@return number idle, number limiter
+local function revRange(veh)
+    if Whip.has('GetVehicleRevRange') then
+        local range = Whip.core:GetVehicleRevRange({ entity = veh })
+        if type(range) == 'table' and type(range.max) == 'number' and range.max > 0 and type(range.idle) == 'number' then
+            return range.idle * 1000, range.max * 1000
+        end
+    end
+    return IDLE_RPM, LIMITER_RPM
+end
+
 --- The roller's weight for this kind of vehicle (Config.Dyno), kept sane.
 local function rollerKg(class)
     local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
@@ -69,6 +82,7 @@ local function rollerKg(class)
 end
 
 --- The car as the model wants it (shared/dyno.lua), read from the game.
+---   idle, limiter   the engine's rev range, whip's rev dial's for it
 ---   force     the drive force as fitted: GTA counts engine upgrades and its own turbo part into it
 ---   flatVel   the engine's own: without whip's top speed bonus, so the power agrees with the engine swap list's
 ---   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`
@@ -87,9 +101,10 @@ function DynoRig.read(veh)
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
     local ratios = gearRatios(veh)
+    local idle, limiter = revRange(veh)
     return {
         force = force, mass = mass, flatVel = flatVel, inertia = handling(veh, 'fDriveInertia'),
-        idle = IDLE_RPM, limiter = LIMITER_RPM,
+        idle = idle, limiter = limiter,
         turbo = TuningTurboStage(turbo),
         ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
         rollerKg = rollerKg(class),
