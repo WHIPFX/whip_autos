@@ -331,6 +331,13 @@ local function beginBoost(veh)
     startFlames(veh)
 end
 
+--- Is this car's bottle open right now, by this player? The dyno counts it (client/dyno.lua).
+---@param veh number
+---@return boolean
+function NitrousBoosting(veh)
+    return boosting and boostVeh == veh
+end
+
 -- A key mapping, not IsControlPressed(21): that is an on-foot control and reads false in a vehicle.
 -- The mapping also appears in the player's keybind settings.
 RegisterCommand('+whip_nitrous', function()

@@ -4,7 +4,7 @@
 -- /whiplashdyno <run [plus] | read | revs | wheels | pull [gear] | stop>, for whip.devtools (server/dev.lua asks
 -- whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `plus` turns the wheels the
---           other way.
+--           other way. A nitrous bottle counts for as long as its key is held.
 -- And what the dyno is built on, each answered in F8 from the car you drive:
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
@@ -525,7 +525,8 @@ local function testRun(veh, spin)
             local now = GetGameTimer()
             if now - textAt < 250 then return end     -- the text four times a second, not every frame
             textAt = now
-            Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft'):format(PHASE[r.phase[i]] or '', r.gear[i], r.rpm[i], r.hp[i], r.tq[i]))
+            Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase[i]] or '', r.gear[i],
+                r.rpm[i], r.hp[i], r.tq[i], r.nitrous[i] and '   nitrous' or ''))
         end,
         onEnd = function(_, done) ended, finished = true, done end,
     })
@@ -533,19 +534,24 @@ local function testRun(veh, spin)
         notify(tostring(car), 'error')
         return
     end
+    ---@cast car table
     undo[#undo + 1] = function() Whip.core:HideText() end
     undo[#undo + 1] = function() DynoRig.stop() end      -- stopped half way, or the car left: the car comes down
 
-    say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, %d gears, pulled in the top one (ratio %.3f), roller %.0f kg, turbo %s',
+    say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, %d gears, pulled in the top one (ratio %.3f), roller %.0f kg, turbo %s, nitrous x%.1f while its bottle is open',
         car.force, car.mass, car.flatVel, car.idle, car.limiter, car.gear, car.ratio, car.rollerKg,
-        car.turbo and (tostring(car.turbo.psi) .. ' psi') or 'none')
-    local peak = sheet.peak
-    say('worked out: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, boost %.1f psi, pull %.1f s, the whole run %.1f s',
-        peak.hp.hp, peak.hp.rpm, peak.tq.tq, peak.tq.rpm, peak.psi, sheet.seconds, sheet.length)
+        car.turbo and (tostring(car.turbo.psi) .. ' psi') or 'none', car.nitrous)
+    -- the same car with the bottle shut all the way, to read the run against
+    local plain = Dyno.simulate(car).peak
+    say('with no nitrous it would read: %.0f hp at %d rpm, %.0f lb-ft at %d rpm', plain.hp.hp, plain.hp.rpm, plain.tq.tq, plain.tq.rpm)
 
     while not ended and going(veh) do Wait(100) end
-    if finished then
-        notify(('Dyno: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, pulled in %.1f s'):format(peak.hp.hp, peak.hp.rpm, peak.tq.tq, peak.tq.rpm, sheet.seconds))
+    local peak = sheet.peak     -- there once the run has ended
+    if finished and peak and peak.hp then
+        say('measured: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, boost %.1f psi, pull %.1f s with the bottle open for %.1f s of it, the whole run %.1f s',
+            peak.hp.hp, peak.hp.rpm, peak.tq.tq, peak.tq.rpm, peak.psi, sheet.seconds, sheet.nitrousSeconds, sheet.length)
+        notify(('Dyno: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, pulled in %.1f s%s'):format(peak.hp.hp, peak.hp.rpm, peak.tq.tq,
+            peak.tq.rpm, sheet.seconds, sheet.nitrousSeconds > 0 and (', nitrous for %.1f s of it'):format(sheet.nitrousSeconds) or ''))
     else
         notify('The run was stopped')
     end

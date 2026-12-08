@@ -1,8 +1,10 @@
 -- ============================================
 -- whip_autos — the dyno's rig (client)
 -- ============================================
--- Puts the car this player drives on the dyno and plays a run on it. The run is worked out first, whole, by the
--- model (shared/dyno.lua); here the car is made to do it, every frame:
+-- Puts the car this player drives on the dyno and plays a run on it. The run is the model's (shared/dyno.lua), stepped
+-- here in time with the game, so a nitrous bottle the driver opens counts for as long as it is open
+-- (client/power/nitrous.lua: its key, its flames and its burn are the road's). The car is made to do each reading,
+-- every frame:
 --   * The car is not held still (frozen): a frozen car keeps the wheel speed it is given, but its wheels do not turn.
 --     It hangs LIFT off the ground with its weight taken away, and its own speed is zeroed so it stays there.
 --   * Its driven wheels are turned at the roller's speed.
@@ -85,6 +87,7 @@ end
 ---   idle, limiter   the engine's rev range, whip's rev dial's for it
 ---   force     the drive force as fitted: GTA counts engine upgrades and its own turbo part into it
 ---   flatVel   the engine's own: without whip's top speed bonus, so the power agrees with the engine swap list's
+---   nitrous   the torque a bottle gives while it is open (the Nitrous settings'), whether or not the car has one
 ---   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`
 ---@param veh number
 ---@return table|false car, string|nil why
@@ -105,7 +108,7 @@ function DynoRig.read(veh)
     return {
         force = force, mass = mass, flatVel = flatVel, inertia = handling(veh, 'fDriveInertia'),
         idle = idle, limiter = limiter,
-        turbo = TuningTurboStage(turbo),
+        turbo = TuningTurboStage(turbo), nitrous = PowerNitrous.torque,
         ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
         rollerKg = rollerKg(class),
     }
@@ -115,8 +118,9 @@ end
 -- A run on the car
 -- ============================================
 
---- The run under way: { veh, run, car, opts, turn, startedAt, tyreRedline, spin, driven = { { index, radius } },
---- own = the car's gearbox as it was { high, first }, inGear = the gear the car is held in }, or nil.
+--- The run under way: { veh, sim = the model being stepped, run = its readings, car, opts, turn, startedAt, tyreRedline,
+--- spin, driven = { { index, radius } }, own = the car's gearbox as it was { high, first }, inGear = the gear the car
+--- is held in }, or nil.
 local rig = nil
 local turns = 0      -- bumped by every start, so an older run's thread stops
 
@@ -209,19 +213,22 @@ local function release(finished)
         SetVehicleOnGroundProperly(r.veh)
     end
     GearboxPause(false)     -- once the car has its own gears again: the gearbox computer reads them when it takes a car
+    local ok, err = pcall(r.sim.finish)     -- the curve and the peaks, from as much as was pulled
+    if not ok then print(('[whip_autos] the dyno\'s run could not be worked out: %s'):format(tostring(err))) end
     if r.opts.onEnd then
-        local ok, err = pcall(r.opts.onEnd, r.run, finished == true)
+        ok, err = pcall(r.opts.onEnd, r.run, finished == true)
         if not ok then print(('[whip_autos] the dyno\'s onEnd failed: %s'):format(tostring(err))) end
     end
 end
 
---- Starts a run on the car this player drives. The whole run is worked out before the first frame.
+--- Starts a run on the car this player drives. Its readings fill as it goes (run.count of them so far); its curve and
+--- peaks are there once it has ended.
 ---   opts.onFrame(run, i, seconds)   every frame, with the reading the car is at
 ---   opts.onEnd(run, finished)       once, however it ends
 ---   opts.spin = 1                   the wheels turned the other way (the test bench's, to tell which way is forward)
 ---@param veh number
 ---@param opts table|nil
----@return table|false run, table|string car  the run and the car it was worked out from; or false and why not
+---@return table|false run, table|string car  the run and the car it is worked out from; or false and why not
 function DynoRig.start(veh, opts)
     if rig then return false, 'A run is under way' end
     if not rigOk then return false, 'This game cannot run the dyno' end
@@ -235,12 +242,13 @@ function DynoRig.start(veh, opts)
         GearboxPause(false)
         return false, why or 'This vehicle cannot be measured'
     end
-    local run = Dyno.simulate(car)
+    local sim = Dyno.begin(car)
+    local run = sim.run
 
     turns = turns + 1
     local me = turns
     rig = {
-        veh = veh, run = run, car = car, opts = type(opts) == 'table' and opts or {}, turn = me,
+        veh = veh, sim = sim, run = run, car = car, opts = type(opts) == 'table' and opts or {}, turn = me,
         driven = drivenWheels(veh),
         spin = (type(opts) == 'table' and opts.spin == 1) and 1.0 or FORWARD,
         -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
@@ -262,14 +270,17 @@ function DynoRig.start(veh, opts)
         local ok, err = pcall(function()
             while rig and rig.turn == me do
                 if not DoesEntityExist(veh) or AutosDrivenCar() ~= veh or GetResourceState('whip_core') ~= 'started' then return end
+                -- the model brought up to now, a step at a time, with the bottle as it is this frame
                 local t = (GetGameTimer() - rig.startedAt) / 1000.0
-                if t >= run.length then
-                    finished = true     -- played to its end: the roller has stopped, the engine is back at idle
-                    return
+                local nitrous = NitrousBoosting(veh)
+                while run.length <= t do
+                    if not sim.step(nitrous) then
+                        finished = true     -- played to its end: the roller has stopped, the engine is back at idle
+                        return
+                    end
                 end
-                local i = math.min(run.count, math.floor(t / run.step) + 1)
-                frame(i)
-                if rig.opts.onFrame then rig.opts.onFrame(run, i, t) end
+                frame(run.count)
+                if rig.opts.onFrame then rig.opts.onFrame(run, run.count, t) end
                 Wait(0)
             end
         end)

@@ -2,12 +2,14 @@
 -- whip_autos — the dyno's model, shared by client and server
 -- ============================================
 -- A car's wheel force spinning a weighted roller through one gear, from the first turn of the roller to its stop.
--- No game calls: the client plays a run back on its screen, and the server can work the same run out for itself.
+-- No game calls. A run is stepped (Dyno.begin): the client steps it in time with the car on the rig, so what the
+-- driver does with the nitrous counts; Dyno.simulate steps one to its end at once.
 --
--- A car is { force, mass, flatVel, limiter, idle, turbo, ratios, rollerKg, inertia }:
+-- A car is { force, mass, flatVel, limiter, idle, turbo, nitrous, ratios, rollerKg, inertia }:
 --   force, mass, flatVel   the engine's drive force as fitted, the car's weight (kg), fInitialDriveMaxFlatVel
 --   limiter, idle          the engine's rev range in rpm
 --   turbo                  its turbo stage (PowerTurbo.stage: psi, gain, spool), nil for none
+--   nitrous                the engine's torque while a nitrous bottle is open: 3 is three times (1 when left out)
 --   ratios                 its gears' ratios, first to top ({ 3.333, 1.826, 1.222, 0.9 }); one gear when left out
 --   rollerKg               the roller's weight: heavier takes longer to spin up
 --   inertia                fDriveInertia, how quickly the engine revs with no load (1 when left out)
@@ -98,20 +100,27 @@ function Dyno.rpmOf(car, r)
     return car.idle + t * (CRUISE_R * car.limiter - car.idle)
 end
 
---- The whole run. Answers:
----   step, count           seconds a step, and how many steps
----   t, phase, r, rpm, throttle, hp, tq, psi, mph, roll, gear   a list each, one reading a step: hp at the wheels,
----                         tq in lb-ft, roll the roller's speed as a share of its speed on the limiter in top
----                         gear, gear the gear the car is in
----   gears                 how many gears the car has: the pull is run in the last
----   curve                 the pull, a point every 50 rpm: { rpm, t, hp, tq, psi }, smoothed as a dyno's software does
----   peak                  { hp = the curve's point of most power, tq = its point of most torque, psi = the most boost }
----   pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
----   length                the whole run in seconds
----   rpmFrom, rpmTo        the rpm a graph of it spans
+--- A run, to be stepped. Answers { run, step, finish }:
+---   step(nitrous)   one step of the run: `nitrous` is whether the bottle is open for it. False once the run is over.
+---   finish()        works out the curve and the peaks from what has been pulled, and answers the run
+---   run             the readings, filled a step at a time:
+---     step, count           seconds a step, and how many steps so far
+---     t, phase, r, rpm, throttle, hp, tq, psi, mph, roll, gear, nitrous   a list each, one reading a step: hp at
+---                           the wheels, tq in lb-ft, roll the roller's speed as a share of its speed on the limiter in
+---                           top gear, gear the gear the car is in, nitrous whether the bottle was open
+---     gears                 how many gears the car has: the pull is run in the last
+---     length                the run so far in seconds
+---     rpmFrom, rpmTo        the rpm a graph of it spans
+---   and from finish():
+---     curve                 the pull, a point every 50 rpm: { rpm, t, hp, tq, psi, nitrous }, smoothed as a dyno's
+---                           software does
+---     peak                  { hp = the curve's point of most power, tq = its point of most torque, psi = the most
+---                           boost }; hp and tq are nil for a run stopped before its pull
+---     pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
+---     nitrousSeconds        how long the bottle was open in the pull
 ---@param car table
----@return table run
-function Dyno.simulate(car)
+---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), finish: (fun(): table) } sim
+function Dyno.begin(car)
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
     local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
@@ -123,17 +132,22 @@ function Dyno.simulate(car)
     local turbo = type(car.turbo) == 'table' and car.turbo or nil
     local gain = turbo and turbo.gain or 0.0
     local spool = turbo and turbo.spool or 1.0
+    local shot = math.max(1.0, tonumber(car.nitrous) or 1.0)
     local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
 
-    local run = { step = STEP, gears = top, t = {}, phase = {}, r = {}, rpm = {}, throttle = {}, hp = {}, tq = {}, psi = {},
-                  mph = {}, roll = {}, gear = {} }
+    local run = { step = STEP, gears = top, count = 0, length = 0.0, t = {}, phase = {}, r = {}, rpm = {}, throttle = {},
+                  hp = {}, tq = {}, psi = {}, mph = {}, roll = {}, gear = {}, nitrous = {} }
+    run.rpmFrom = math.floor(Dyno.rpmOf(car, CRUISE_R) / 500) * 500
+    run.rpmTo = car.limiter
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
     local phase, phaseT, pullFrom, pullTo = SPIN, 0.0, 0.0, nil
     -- the spin up: the gear the car is in, the roller's speed (m/s), and a change up under way (seconds into it,
     -- and the revs it began at)
     local gear, speed, shiftT, shiftFrom = 1, 0.0, nil, 0.0
 
-    while phase ~= DONE and t < 240 do
+    local function step(nitrous)
+        if phase == DONE or t >= 240 then return false end
+        local power = nitrous and shot or 1.0      -- the bottle multiplies whatever the engine is pushing with
         local throttle, revsDone = 0.0, false
         if phase == SPIN then
             if shiftT then
@@ -169,12 +183,12 @@ function Dyno.simulate(car)
         local roll, force, shown = r, 0.0, top
         if phase == SPIN then
             roll = speed / redline
-            force = base * ratios[gear] * torqueShare(r) * (1.0 + gain * boost) * throttle
+            force = base * ratios[gear] * torqueShare(r) * (1.0 + gain * boost) * throttle * power
             shown = (shiftT and shiftT >= SHIFT_SECONDS * 0.5) and gear + 1 or gear   -- the next gear goes in half way through a change
         elseif phase == COAST then
             roll = math.max(0.0, 1.0 - COAST_RATE * phaseT)
         else
-            force = push * torqueShare(r) * (1.0 + gain * boost) * throttle
+            force = push * torqueShare(r) * (1.0 + gain * boost) * throttle * power
         end
         local ripple = 1.0 + 0.004 * math.sin(t * 37) + 0.003 * math.sin(t * 91 + 1.3)   -- a roller's reading is never dead still
         local rpm = Dyno.rpmOf(car, r)
@@ -182,6 +196,7 @@ function Dyno.simulate(car)
         n = n + 1
         run.t[n], run.phase[n], run.r[n], run.rpm[n], run.throttle[n], run.gear[n] = t, phase, r, rpm, throttle, shown
         run.hp[n], run.tq[n], run.mph[n], run.roll[n] = hp, hp * HP_RPM / rpm, roll * redline * MPH, roll
+        run.nitrous[n] = power > 1.0
         if turbo then
             run.psi[n] = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost)
         else
@@ -214,59 +229,78 @@ function Dyno.simulate(car)
         elseif phase == COAST and revsDone and roll <= 0.0 then
             phase = DONE      -- the engine back at idle and the roller stopped
         end
+        run.count, run.length = n, t
+        return phase ~= DONE and t < 240
     end
-    run.count, run.length = n, t
-    pullTo = pullTo or t
-    run.pullFrom, run.pullTo, run.seconds = pullFrom, pullTo, pullTo - pullFrom
 
-    -- The pull's steps, first to last.
-    local first, last = nil, nil
-    for i = 1, n do
-        if run.phase[i] == PULL and run.t[i] <= pullTo then
-            first = first or i
-            last = i
+    local function finish()
+        local to = pullTo or t
+
+        -- The pull's steps, first to last.
+        local first, last, open = nil, nil, 0
+        for i = 1, n do
+            if run.phase[i] == PULL and run.t[i] <= to then
+                first = first or i
+                last = i
+                if run.nitrous[i] then open = open + 1 end
+            end
         end
-    end
+        run.pullFrom, run.pullTo, run.seconds = pullFrom, to, first and to - pullFrom or 0.0
+        run.nitrousSeconds = open * STEP
 
-    -- Its curve: a point every CURVE_STEP rpm, read off the steps ...
-    local raw = {}
-    if first then
-        local i = first
-        local from = math.ceil(run.rpm[first] / CURVE_STEP) * CURVE_STEP
-        for rpm = from, car.limiter + 0.5, CURVE_STEP do
-            while i < last - 1 and run.rpm[i + 1] < rpm do i = i + 1 end
-            local j = math.min(i + 1, last)
-            local a, b = run.rpm[i], run.rpm[j]
-            local k = b > a and math.max(0.0, math.min(1.0, (rpm - a) / (b - a))) or 0.0
-            raw[#raw + 1] = {
-                rpm = rpm,
-                t = run.t[i] + (run.t[j] - run.t[i]) * k,
-                tq = run.tq[i] + (run.tq[j] - run.tq[i]) * k,
-                psi = run.psi[i] + (run.psi[j] - run.psi[i]) * k,
-            }
+        -- Its curve: a point every CURVE_STEP rpm, read off the steps, as far as the pull got ...
+        local raw = {}
+        if first then
+            local i = first
+            local from = math.ceil(run.rpm[first] / CURVE_STEP) * CURVE_STEP
+            for rpm = from, math.min(car.limiter, run.rpm[last]) + 0.5, CURVE_STEP do
+                while i < last - 1 and run.rpm[i + 1] < rpm do i = i + 1 end
+                local j = math.min(i + 1, last)
+                local a, b = run.rpm[i], run.rpm[j]
+                local k = b > a and math.max(0.0, math.min(1.0, (rpm - a) / (b - a))) or 0.0
+                raw[#raw + 1] = {
+                    rpm = rpm,
+                    t = run.t[i] + (run.t[j] - run.t[i]) * k,
+                    tq = run.tq[i] + (run.tq[j] - run.tq[i]) * k,
+                    psi = run.psi[i] + (run.psi[j] - run.psi[i]) * k,
+                    nitrous = run.nitrous[i],
+                }
+            end
         end
-    end
-    -- ... then smoothed. Torque is what gets smoothed, and power follows from it. The window is the same width either
-    -- side of a point, narrowing toward the curve's ends, so a slope is not bent where the curve starts and stops.
-    local curve = {}
-    for p = 1, #raw do
-        local half = math.min(SMOOTH, p - 1, #raw - p)
-        local tq = 0.0
-        for q = p - half, p + half do tq = tq + raw[q].tq end
-        tq = tq / (2 * half + 1)
-        curve[p] = { rpm = raw[p].rpm, t = raw[p].t, hp = tq * raw[p].rpm / HP_RPM, tq = tq, psi = raw[p].psi }
-    end
-    run.curve = curve
+        -- ... then smoothed. Torque is what gets smoothed, and power follows from it. The window is the same width
+        -- either side of a point, narrowing toward the curve's ends, so a slope is not bent where the curve starts and
+        -- stops.
+        local curve = {}
+        for p = 1, #raw do
+            local half = math.min(SMOOTH, p - 1, #raw - p)
+            local tq = 0.0
+            for q = p - half, p + half do tq = tq + raw[q].tq end
+            tq = tq / (2 * half + 1)
+            curve[p] = { rpm = raw[p].rpm, t = raw[p].t, hp = tq * raw[p].rpm / HP_RPM, tq = tq, psi = raw[p].psi,
+                         nitrous = raw[p].nitrous }
+        end
+        run.curve = curve
 
-    local peak = { hp = curve[1], tq = curve[1], psi = 0.0 }
-    for _, p in ipairs(curve) do
-        if p.hp > peak.hp.hp then peak.hp = p end
-        if p.tq > peak.tq.tq + 0.05 then peak.tq = p end
-        if p.psi > peak.psi then peak.psi = p.psi end
+        local peak = { hp = curve[1], tq = curve[1], psi = 0.0 }
+        for _, p in ipairs(curve) do
+            if p.hp > peak.hp.hp then peak.hp = p end
+            if p.tq > peak.tq.tq + 0.05 then peak.tq = p end
+            if p.psi > peak.psi then peak.psi = p.psi end
+        end
+        run.peak = peak
+        return run
     end
-    run.peak = peak
 
-    run.rpmFrom = math.floor(Dyno.rpmOf(car, CRUISE_R) / 500) * 500
-    run.rpmTo = car.limiter
-    return run
+    return { run = run, step = step, finish = finish }
+end
+
+--- A whole run at once, the bottle open from its first step to its last (`nitrous`) or shut. Answers the run, as
+--- Dyno.begin has it.
+---@param car table
+---@param nitrous boolean|nil
+---@return table run
+function Dyno.simulate(car, nitrous)
+    local sim = Dyno.begin(car)
+    while sim.step(nitrous) do end
+    return sim.finish()
 end
