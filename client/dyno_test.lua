@@ -567,20 +567,29 @@ end
 -- run then seats it on the drums. With one named, that bed is stood ahead of the car, to look at.
 
 local BED_AHEAD = 7.0      -- metres ahead of the car a named bed is stood
+local testBeds = {}        -- the beds this command stood, for `off`
+
+--- Every bed this command stood is taken away.
+local function bedsOff()
+    for _, b in ipairs(testBeds) do DynoBay.remove(b) end
+    testBeds = {}
+end
 
 local function testBed(veh, want)
     say('--- bed ---')
     if DynoRig.running() then notify('A run is under way', 'error') return end
     if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
     local at, heading = GetEntityCoords(veh), GetEntityHeading(veh)
+    bedsOff()
 
     if want then
         local ahead = GetEntityForwardVector(veh)
         local x, y = at.x + ahead.x * BED_AHEAD, at.y + ahead.y * BED_AHEAD
         local found, ground = GetGroundZFor_3dCoord(x, y, at.z + 1.0, false)
         if not yes(found) then notify('No ground ahead of the car', 'error') return end
-        local ok, why = DynoBay.stand(vector3(x, y, ground), heading, want)
-        notify(ok and ('The %s bed stands ahead of you'):format(want) or tostring(why), ok and 'info' or 'error')
+        local b, why = DynoBay.stand(vector3(x, y, ground), heading, want, true)
+        if b then testBeds[#testBeds + 1] = b end
+        notify(b and ('The %s bed stands ahead of you'):format(want) or tostring(why), b and 'info' or 'error')
         return
     end
 
@@ -590,12 +599,15 @@ local function testBed(veh, want)
     FreezeEntityPosition(veh, true)
     undo[#undo + 1] = function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end
     SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + 1.5, false, false, false)
-    local ok, why = DynoBay.stand(vector3(at.x, at.y, ground), heading, 'rwd')
+    local b, why = DynoBay.stand(vector3(at.x, at.y, ground), heading, 'rwd')
     local seat = nil
-    if ok then seat, why = DynoBay.take(veh) end     -- changes it for the bed this car needs
+    if b then
+        testBeds[#testBeds + 1] = b
+        seat, why = DynoBay.take(veh, b)     -- changes it for the bed this car needs
+    end
     if not DoesEntityExist(veh) then return end
     if not seat then
-        DynoBay.remove()
+        bedsOff()
         SetEntityCoordsNoOffset(veh, at.x, at.y, at.z, false, false, false)
         notify(tostring(why), 'error')
         return
@@ -605,9 +617,9 @@ local function testBed(veh, want)
     local height = GetEntityCoords(veh).z - math.min(front, rear)
     SetEntityCoordsNoOffset(veh, seat.x, seat.y, seat.top + height + 0.05, false, false, false)
     SetEntityHeading(veh, seat.heading)
-    say('the %s bed, its origin at %.2f %.2f %.2f heading %.1f; the car\'s wheelbase %.3f', tostring(DynoBay.standing()),
+    say('the %s bed, its origin at %.3f %.3f %.3f heading %.2f; the car\'s wheelbase %.3f', tostring(b.kind),
         at.x, at.y, ground, heading, seat.wheelbase)
-    notify(('The %s bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away'):format(tostring(DynoBay.standing())))
+    notify(('The %s bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away'):format(tostring(b.kind)))
 end
 
 -- ============================================
@@ -752,7 +764,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
         option = type(option) == 'string' and option:lower() or nil
         if option == 'off' then
             if DynoRig.running() then notify('A run is under way', 'error') return end
-            DynoBay.remove()
+            bedsOff()
             notify('The dyno bed is gone')
         elseif option == nil or DynoBed.MODEL[option] then
             run('bed', testBed, option)

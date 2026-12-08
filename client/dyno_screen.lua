@@ -3,9 +3,10 @@
 -- ============================================
 -- The picture on the dyno's screen stand: a page of this resource (html/dyno/screen.html) drawn by a browser of its
 -- own into a texture, and that texture drawn over the stand's dark panel each frame (WorldQuad, whip_core's).
---   * One browser, made when a stand is put up and given back IDLE_MS after the last one went.
+--   * One browser, made when a stand is put up and given back IDLE_MS after the last one went. Every stand shows
+--     the same picture: this player's own run.
 --   * The page is told only what changed: a run starting, its reading LIVE_MS apart, its end.
---   * Drawn only for a player within RANGE of the stand.
+--   * Drawn only on the stands this player is within RANGE of.
 
 DynoScreen = {}
 
@@ -21,8 +22,8 @@ local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.PULL] = 'pull'
 
 local dui, up = nil, false
 local refusedAt = -RETRY_MS
-local stand = nil          -- the prop the picture is on, or nil
-local quad = nil           -- its picture in the world: centre, right and up, nine numbers
+--- The stands the picture is on: [prop] = its picture in the world (centre, right and up, nine numbers).
+local stands = {}
 local drawing = false
 --- What the page was last told of a run's start and its end, as JSON: sent again to a browser made later.
 local told = { start = nil, finish = nil }
@@ -85,42 +86,49 @@ local function draw()
     if drawing then return end
     drawing = true
     CreateThread(function()
-        local near, lookAt = false, 0
-        while stand do
+        local near, lookAt = {}, 0       -- the stands in range, looked for again every FAR_MS
+        while next(stands) do
             local now = GetGameTimer()
             if now >= lookAt then
                 lookAt = now + FAR_MS
-                local q = quad
-                near = q ~= nil and DoesEntityExist(stand) and #(GetEntityCoords(PlayerPedId()) - vector3(q[1], q[2], q[3])) <= RANGE
+                near = {}
+                local me = GetEntityCoords(PlayerPedId())
+                for entity, q in pairs(stands) do
+                    if DoesEntityExist(entity) and #(me - vector3(q[1], q[2], q[3])) <= RANGE then near[#near + 1] = q end
+                end
             end
-            if near and up and quad then
-                local q = quad
+            if #near > 0 and up then
                 local cost = WhipCost.start()   -- /whipcost
-                WorldQuad.draw(TXD, TEX, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9],
-                    DynoBed.SCREEN.width, DynoBed.SCREEN.height, 0.0, 0.0, 1.0, 1.0, 255, 255, 255, 255)
-                WhipCost.stop('dyno: the screen drawn on its stand', cost)
+                for n = 1, #near do
+                    local q = near[n]
+                    WorldQuad.draw(TXD, TEX, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9],
+                        DynoBed.SCREEN.width, DynoBed.SCREEN.height, 0.0, 0.0, 1.0, 1.0, 255, 255, 255, 255)
+                end
+                WhipCost.stop('dyno: the screens drawn on their stands', cost)
                 Wait(0)
             else
-                Wait(near and 50 or FAR_MS)
+                Wait(#near > 0 and 50 or FAR_MS)
             end
         end
         drawing = false
     end)
 end
 
---- The picture goes on this stand (a whip_dyno_screen prop), in place of any other.
+--- The picture goes on this stand (a whip_dyno_screen prop) too.
 ---@param entity number
 function DynoScreen.put(entity)
-    stand, quad = entity, quadOf(entity)
+    stands[entity] = quadOf(entity)
     ensure()
     draw()
 end
 
---- The stand is gone: nothing is drawn, and the browser is given back if no other is put up meanwhile.
-function DynoScreen.take()
-    stand, quad = nil, nil
+--- A stand is gone. With the last one the browser is given back, if no other is put up meanwhile.
+---@param entity number
+function DynoScreen.take(entity)
+    stands[entity] = nil
+    if next(stands) then return end
     SetTimeout(IDLE_MS, function()
-        if not stand then release() end
+        if not next(stands) then release() end
     end)
 end
 
@@ -167,7 +175,7 @@ end
 -- This resource stopping: the browser goes with it. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
     if res == GetCurrentResourceName() then
-        stand = nil
+        stands = {}
         release()
     end
 end)

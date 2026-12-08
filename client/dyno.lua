@@ -217,7 +217,7 @@ local function frame(i)
     turnWheels(run.roll[i])     -- with the revs up to the coast; in it the roller runs down by itself
     if rig.seat then
         -- the drums with the tyres, the way the wheels are turned
-        DynoBay.turn((rig.spin == FORWARD and 1.0 or -1.0) * run.roll[i] * rig.tyreRedline, GetFrameTime())
+        DynoBay.turn(rig.seat.bay, (rig.spin == FORWARD and 1.0 or -1.0) * run.roll[i] * rig.tyreRedline, GetFrameTime())
         DynoScreen.live(run, i)
     end
 end
@@ -241,7 +241,7 @@ local function release(finished)
         for _, w in ipairs(r.driven) do SetVehicleWheelRotationSpeed(r.veh, w.index, 0.0) end
         SetEntityVelocity(r.veh, 0.0, 0.0, 0.0)
     end
-    if r.seat then DynoBay.grip(true) end     -- the drums carry its tyres again, before it has its weight back
+    if r.seat then DynoBay.grip(r.seat.bay, true) end     -- the drums carry its tyres again, before it has its weight back
     if DoesEntityExist(r.veh) then
         SetVehicleGravity(r.veh, true)
         -- on a bed it is a finger's width over the drums already, and comes down by itself
@@ -258,8 +258,8 @@ local function release(finished)
 end
 
 --- Starts a run on the car this player drives. Its readings fill as it goes (run.count of them so far); its curve and
---- peaks are there once it has ended. With a dyno bed standing at the car (DynoBay), the car is put on it: that waits
---- when the bed has to be changed for the car's driven axles, so call this from a thread.
+--- peaks are there once it has ended. With a dyno bed standing at the car (DynoBay.at), the car is put on it, or
+--- turned away by it: that can wait on the bed's models, so call this from a thread.
 ---   opts.onFrame(run, i, seconds)   every frame of the run, with the reading the car is at
 ---   opts.onEnd(run, finished)       once, however it ends
 ---   opts.spin = 1                   the wheels turned the other way (the test bench's, to tell which way is forward)
@@ -283,9 +283,10 @@ function DynoRig.start(veh, opts)
 
     -- A bed standing here: the car goes on it, or is turned away by it.
     local seat = nil
-    if DynoBay.standing() and DynoBay.near(veh) then
+    local bed = DynoBay.at(veh)
+    if bed then
         starting = true
-        local ok, took, whyNot = pcall(DynoBay.take, veh)      -- waits when the bed is changed
+        local ok, took, whyNot = pcall(DynoBay.take, veh, bed)     -- waits when the bed is changed
         starting = false
         if not ok or not took or not DoesEntityExist(veh) or AutosDrivenCar() ~= veh then
             GearboxPause(false)
@@ -319,7 +320,7 @@ function DynoRig.start(veh, opts)
         local front, rear = DynoBay.bottoms(veh, seat.wheels)
         SetEntityCoordsNoOffset(veh, seat.x, seat.y, seat.top + (at.z - math.min(front, rear)) + DROOP, false, false, false)
         SetEntityRotation(veh, 0.0, 0.0, seat.heading, 2, true)
-        DynoBay.grip(false)     -- nothing under a driven tyre from here to the end of the run
+        DynoBay.grip(seat.bay, false)     -- nothing under a driven tyre from here to the end of the run
         rig.seat, rig.pitch, rig.settleUntil = seat, 0.0, GetGameTimer() + SETTLE_MS
         DynoScreen.start(run, car)
     else

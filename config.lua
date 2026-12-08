@@ -818,12 +818,18 @@ Config.Dyno = {
     RollerKg = 4000,       -- cars: a pull of about 40 seconds for a 250 hp car, 20 for 500
     BikeRollerKg = 600,    -- motorbikes, which push far less
 
-    -- The dyno in the world: a bed with its ramps and a screen on a stand, made by each player's own game near it.
-    -- coords is the middle of the bed on the floor (the floor under it is found, so a little high is fine), and
-    -- heading the way a car on it faces. /whiplashdyno bed tries a place out and prints both to F8.
-    Stands  = false,
-    coords  = vector3(-336.23, -116.73, 38.70),
-    heading = 0.0,
+    -- The dynos in the shop: a bed for rear wheel drive, one for all wheel drive (it takes any car) and one for front
+    -- wheel drive, each with its ramps and a screen on a stand ahead of it, made by each player's own game near them.
+    -- Coords is the middle of a bed on the floor (the floor under it is found, so a little high is fine), Heading the
+    -- way a car on it faces. A bed is 3.1 m wide and 4.7 m long, its ramps 2.4 m more behind it, its stand 3.5 m ahead
+    -- of its middle. /whiplashdyno bed tries a place out and prints both to F8. Stands = false: none.
+    Stands     = true,
+    RwdCoords  = vector3(-332.102, -103.944, 37.697),
+    RwdHeading = 40.09,
+    AwdCoords  = vector3(-330.482, -99.471, 37.697),
+    AwdHeading = 40.09,
+    FwdCoords  = vector3(-328.862, -94.998, 37.697),
+    FwdHeading = 40.09,
 }
 
 -- The engine list tool (/whiplashengines)
