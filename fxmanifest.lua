@@ -61,6 +61,9 @@ client_scripts {
 -- the Nitrous Bottle item's prop: stream/ for Legacy, stream_enhanced/ for Enhanced
 -- no stream/ files in files below
 data_file 'DLC_ITYP_REQUEST' 'stream/whip_nitro_bottle.ytyp'
+-- the dyno's props (whip_dyno_*): the rear, front and all wheel drive beds, the drum, the all wheel drive bed's sliding
+-- roller set, the ramps and the screen stand. One type file and one texture dictionary for all seven.
+data_file 'DLC_ITYP_REQUEST' 'stream/whip_dyno.ytyp'
 
 ui_page 'html/index.html'
 
