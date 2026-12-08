@@ -64,7 +64,7 @@ end
 --- The roller's weight for this kind of vehicle (Config.Dyno), kept sane.
 local function rollerKg(class)
     local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
-    local kg = tonumber(class == 8 and d.BikeRollerKg or d.RollerKg) or (class == 8 and 300 or 2000)
+    local kg = tonumber(class == 8 and d.BikeRollerKg or d.RollerKg) or (class == 8 and 600 or 4000)
     return math.max(20, math.min(20000, kg))
 end
 

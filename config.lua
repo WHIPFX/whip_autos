@@ -815,8 +815,8 @@ Config.Gearbox = {
 
 -- Dyno: the roller a car spins up. Heavier takes longer, and a weak engine longer still.
 Config.Dyno = {
-    RollerKg = 2000,       -- cars: about 16 seconds for a 250 hp car, 8 for 500
-    BikeRollerKg = 300,    -- motorbikes, which push far less
+    RollerKg = 4000,       -- cars: a pull of about 40 seconds for a 250 hp car, 20 for 500
+    BikeRollerKg = 600,    -- motorbikes, which push far less
 }
 
 -- The engine list tool (/whiplashengines)
