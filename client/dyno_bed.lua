@@ -276,6 +276,7 @@ function DynoBay.take(veh, b)
         end
         if not ok then return false, 'The dyno\'s models are not on this server' end
     end
+    ---@cast seat table
     place(b, seat.drums, seat.carriage)
     -- only a driven axle's drum turns: on the awd bed the first is the rear's, the second the front's
     if b.kind == 'awd' then b.turns = { rear, front } else b.turns = { true } end
