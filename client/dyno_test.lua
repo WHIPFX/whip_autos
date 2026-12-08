@@ -1,0 +1,418 @@
+-- ============================================
+-- whip_autos — the dyno's test bench (developer tool)
+-- ============================================
+-- /whiplashdyno <read | revs | pull [gear] | stop>, for whip.devtools (server/dev.lua asks whip_core, then tells this
+-- file). Three things the dyno is built on, each answered in F8 from the car you drive:
+--   read   what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo part,
+--          its gearing, and which of FiveM's engine and wheel natives this game has
+--   revs   can a script hold a still car's revs and turn its wheels, and does the engine's sound follow?
+--   pull   a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
+--          gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
+-- Nothing here is part of the shop, and none of it runs until typed.
+
+local ENGINE_SLOT, TURBO_SLOT = 11, 18      -- GTA's mod slots: engine upgrades, and its own turbo part (on or off)
+local GRAVITY = 9.81
+local ACCELERATE, EXIT = 71, 75            -- INPUT_VEH_ACCELERATE, INPUT_VEH_EXIT
+
+--- FiveM's own natives the dyno would use. A game without one answers nil for its name.
+local NATIVES = {
+    'GetVehicleCurrentRpm', 'SetVehicleCurrentRpm', 'GetVehicleWheelRotationSpeed', 'SetVehicleWheelRotationSpeed',
+    'GetVehicleWheelSpeed', 'GetVehicleClutch', 'SetVehicleClutch', 'GetVehicleThrottleOffset', 'GetVehicleAcceleration',
+    'GetVehicleModModifierValue', 'GetVehicleEstimatedMaxSpeed', 'GetVehicleCurrentGear', 'GetVehicleNextGear',
+    'GetVehicleHighGear', 'SetVehicleHighGear', 'GetVehicleGearRatio',
+}
+
+local function has(name) return type(_G[name]) == 'function' end
+
+local function say(fmt, ...)
+    print('[whip_autos dyno] ' .. fmt:format(...))
+end
+
+local function notify(text, kind)
+    Whip.core:Notify(text, kind or 'info', 8000)
+end
+
+--- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
+local function yes(v) return v == true or v == 1 end
+
+local function handling(veh, field)
+    return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
+end
+
+-- ============================================
+-- One test at a time, and one way out
+-- ============================================
+
+local busy = nil          -- the test under way: 'read' | 'revs' | 'pull'
+local stopAsked = false
+local undo = {}           -- what to put back when the test ends, last change first
+
+--- Ends the test: everything it changed goes back. Every exit comes here; safe to call twice, and it never waits.
+local function finish()
+    for i = #undo, 1, -1 do pcall(undo[i]) end
+    undo = {}
+    busy, stopAsked = nil, false
+end
+
+--- Runs one test in its own thread, on the car this player drives.
+local function run(name, fn, ...)
+    if busy then
+        notify(('The %s test is still running: /whiplashdyno stop ends it'):format(busy), 'error')
+        return
+    end
+    local veh = AutosDrivenCar()
+    if not veh then
+        notify('Drive the car you want to test', 'error')
+        return
+    end
+    busy, stopAsked = name, false
+    local args = { ... }
+    CreateThread(function()
+        local ok, err = pcall(fn, veh, table.unpack(args))
+        if not ok then say('the %s test stopped on an error: %s', name, tostring(err)) end
+        finish()
+    end)
+end
+
+--- Is the test still wanted: not stopped, the car still there and still driven?
+local function going(veh)
+    return not stopAsked and DoesEntityExist(veh) and AutosDrivenCar() == veh and GetResourceState('whip_core') == 'started'
+end
+
+-- ============================================
+-- read: what the game says the engine is
+-- ============================================
+
+local function gearRatios(veh)
+    if not (has('GetVehicleHighGear') and has('GetVehicleGearRatio')) then return nil, {} end
+    local high, ratio = GetVehicleHighGear(veh), {}
+    if type(high) ~= 'number' then return nil, {} end
+    for g = 1, high do ratio[g] = GetVehicleGearRatio(veh, g) end
+    return high, ratio
+end
+
+local function testRead(veh)
+    say('--- read ---')
+    say('game: %s', tostring(Whip.core:GetPlatform()))
+    local missing = {}
+    for _, name in ipairs(NATIVES) do
+        if not has(name) then missing[#missing + 1] = name end
+    end
+    say('natives this game does not have: %s', #missing > 0 and table.concat(missing, ', ') or 'none')
+
+    local model = GetEntityModel(veh)
+    say('car: %s, class %d', GetDisplayNameFromVehicleModel(model), GetVehicleClass(veh))
+    say('handling now: drive force %.4f, max flat vel %.2f, mass %.1f, drive inertia %.3f, gears %d, drag %.5f',
+        handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel'), handling(veh, 'fMass'),
+        handling(veh, 'fDriveInertia'), GetVehicleHandlingInt(veh, 'CHandlingData', 'nInitialDriveGears'),
+        handling(veh, 'fInitialDragCoeff'))
+    say('the model\'s own drive force: %.4f', GetVehicleModelAcceleration(model))
+
+    local high, ratio = gearRatios(veh)
+    if high then
+        local parts = {}
+        for g = 1, high do parts[g] = ('%d: %.3f'):format(g, ratio[g]) end
+        say('gears %d, ratios %s', high, table.concat(parts, '  '))
+    end
+
+    -- what whip_autos has on it (a local first: nil through an export arrives as no value)
+    local engine = Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY)
+    local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)
+    say('whiplash engine swap: %s; whiplash turbo: %s',
+        type(engine) == 'table' and tostring(engine.model) or 'none',
+        type(turbo) == 'table' and (tostring(turbo.psi) .. ' psi') or 'none')
+
+    if not has('GetVehicleAcceleration') then return end
+    if not NetworkHasControlOfEntity(veh) then
+        say('drive force as fitted: %.4f (no control of the car, so its upgrades were not tried one by one)', GetVehicleAcceleration(veh))
+        return
+    end
+
+    -- Each engine upgrade tried on for a moment, then the car back as it was. whip is kept from storing the car
+    -- meanwhile, as the shop does for its previews.
+    local vehicleId = Whip.core:GetVehicleId(veh)
+    if vehicleId then
+        Whip.core:HoldVehicleAppearance(vehicleId, true)
+        undo[#undo + 1] = function() Whip.core:HoldVehicleAppearance(vehicleId, false) end
+    end
+    SetVehicleModKit(veh, 0)
+    local hadEngine, hadTurbo = GetVehicleMod(veh, ENGINE_SLOT), yes(IsToggleModOn(veh, TURBO_SLOT))
+    undo[#undo + 1] = function()
+        if not DoesEntityExist(veh) then return end
+        SetVehicleMod(veh, ENGINE_SLOT, hadEngine, false)
+        ToggleVehicleMod(veh, TURBO_SLOT, hadTurbo)
+    end
+    say('fitted now: engine upgrade %d (-1 is none), GTA\'s turbo part %s', hadEngine, hadTurbo and 'on' or 'off')
+
+    ToggleVehicleMod(veh, TURBO_SLOT, false)
+    SetVehicleMod(veh, ENGINE_SLOT, -1, false)
+    Wait(200)
+    local stock = GetVehicleAcceleration(veh)
+    local top = has('GetVehicleEstimatedMaxSpeed') and GetVehicleEstimatedMaxSpeed(veh) or 0
+    say('no upgrade, no turbo part: drive force %.4f, estimated top speed %.2f m/s', stock, top)
+    for level = 0, GetNumVehicleMods(veh, ENGINE_SLOT) - 1 do
+        if not going(veh) then return end
+        SetVehicleMod(veh, ENGINE_SLOT, level, false)
+        Wait(200)
+        local force = GetVehicleAcceleration(veh)
+        say('engine upgrade %d: drive force %.4f (%.1f%% of none), its modifier %s, estimated top speed %.2f m/s',
+            level, force, stock > 0 and force / stock * 100 or 0,
+            has('GetVehicleModModifierValue') and tostring(GetVehicleModModifierValue(veh, ENGINE_SLOT, level)) or '?',
+            has('GetVehicleEstimatedMaxSpeed') and GetVehicleEstimatedMaxSpeed(veh) or 0)
+    end
+    SetVehicleMod(veh, ENGINE_SLOT, -1, false)
+    ToggleVehicleMod(veh, TURBO_SLOT, true)
+    Wait(200)
+    local boosted = GetVehicleAcceleration(veh)
+    say('GTA\'s turbo part on, no upgrade: drive force %.4f (%.1f%% of none)', boosted, stock > 0 and boosted / stock * 100 or 0)
+    notify('Read: the figures are in F8')
+end
+
+-- ============================================
+-- revs: a still car's revs and wheels, set by a script
+-- ============================================
+
+local PASS_SECONDS = 7.5
+local WHEEL_SPIN = 80.0    -- the wheel turning speed asked for at the limiter (about 60 mph on a road car's wheel)
+
+--- The revs asked for `t` seconds into a pass, in GTA's own (0.2 idle, 1.0 the limiter): up over 5 s, held 1 s, down.
+local function sweep(t)
+    if t < 5.0 then return 0.2 + 0.8 * t / 5.0 end
+    if t < 6.0 then return 1.0 end
+    return math.max(0.2, 1.0 - 0.8 * (t - 6.0) / 1.0)
+end
+
+--- The passes, run one after another on the held car. `set`: the script writes the revs every frame. `foot`: how
+--- far the script holds the accelerator down, `t` seconds in. `spin`: which way it turns the wheels (0: not at all).
+---@type { name: string, set: boolean, foot: (fun(t: number): number), spin: integer }[]
+local PASSES = {
+    { name = 'the script sets the revs, foot off the pedal',        set = true,  foot = function(_) return 0.0 end, spin = -1 },
+    { name = 'the script sets the revs, foot flat',                 set = true,  foot = function(_) return 1.0 end, spin = 1 },
+    { name = 'only the pedal, half then flat (GTA revs it itself)', set = false, foot = function(t) return t < 3.0 and 0.5 or t < 6.0 and 1.0 or 0.0 end, spin = 0 },
+}
+
+local function testRevs(veh)
+    say('--- revs ---')
+    if not has('GetVehicleCurrentRpm') then say('this game has no GetVehicleCurrentRpm: nothing to test') return end
+    if not yes(GetIsVehicleEngineRunning(veh)) then notify('Start the engine first', 'error') return end
+    if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
+
+    local canSet, canSpin = has('SetVehicleCurrentRpm'), has('SetVehicleWheelRotationSpeed') and has('GetVehicleWheelRotationSpeed')
+    say('SetVehicleCurrentRpm %s, SetVehicleWheelRotationSpeed %s', canSet and 'is here' or 'is MISSING', canSpin and 'is here' or 'is MISSING')
+
+    -- held still as the shop's Engine Swap screen holds it, and nobody hops out half way
+    FreezeEntityPosition(veh, true)
+    undo[#undo + 1] = function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end
+    Whip.core:BlockControls('dynoTest', { controls = { EXIT } })
+    undo[#undo + 1] = function() Whip.core:UnblockControls('dynoTest') end
+    undo[#undo + 1] = function() Whip.core:HideText() end
+
+    local wheels = GetVehicleNumberOfWheels(veh)
+    for n, pass in ipairs(PASSES) do
+        if pass.set and not canSet then
+            say('pass %d skipped: this game cannot set the revs', n)
+        else
+            Whip.core:ShowText(('Dyno test %d of %d: %s'):format(n, #PASSES, pass.name))
+            say('pass %d: %s%s', n, pass.name, pass.spin ~= 0 and canSpin and (', wheels turned %s'):format(pass.spin < 0 and 'with a minus sign' or 'with a plus sign') or '')
+            local from, logAt = GetGameTimer(), 0
+            local asked, drift, top = nil, 0.0, 0.0   -- the revs last written, and how far the game moved them by the next frame
+            while going(veh) do
+                local t = (GetGameTimer() - from) / 1000.0
+                if t >= PASS_SECONDS then break end
+                local was = GetVehicleCurrentRpm(veh)
+                if asked then drift = math.max(drift, math.abs(was - asked)) end
+                top = math.max(top, was)
+
+                local want, foot = sweep(t), pass.foot(t)
+                if pass.set then
+                    SetVehicleCurrentRpm(veh, want + 0.0)
+                    asked = want
+                end
+                if foot > 0 then SetControlNormal(0, ACCELERATE, foot + 0.0) end
+                if pass.spin ~= 0 and canSpin then
+                    for i = 0, wheels - 1 do SetVehicleWheelRotationSpeed(veh, i, pass.spin * want * WHEEL_SPIN) end
+                end
+
+                if t >= logAt then
+                    logAt = logAt + 0.5
+                    say('  %.1f s: %s the game had it at %.3f, pedal %.1f, wheel 0 turning %.1f',
+                        t, pass.set and ('asked %.3f,'):format(want) or '', was, foot,
+                        canSpin and GetVehicleWheelRotationSpeed(veh, 0) or 0.0)
+                end
+                Wait(0)
+            end
+            if pass.set then
+                say('pass %d: the game moved the revs by at most %.3f between frames (0 means they stay where they are put)', n, drift)
+            else
+                say('pass %d: the revs reached %.3f', n, top)
+            end
+            if not going(veh) then break end
+            -- a second at rest between passes
+            local restUntil = GetGameTimer() + 1000
+            while going(veh) and GetGameTimer() < restUntil do Wait(0) end
+        end
+    end
+    notify('Revs test done. Did the engine SOUND follow the revs in passes 1 and 2, and did the wheels turn? The readings are in F8.')
+end
+
+-- ============================================
+-- pull: a flat-out run, recorded
+-- ============================================
+
+local PULL_SECONDS = 60
+local BIN = 0.025          -- the revs are read in steps this wide
+local SPAN = 4             -- an acceleration is taken across this many frames either side
+
+--- The run's readings, a list each (one table of seven lists, not a table a frame).
+local function newLog()
+    return { t = {}, v = {}, rpm = {}, gear = {}, next = {}, clutch = {}, foot = {} }
+end
+
+--- Is reading `i` one to trust: in gear and not changing, the clutch in, the foot flat, the car moving?
+local function clean(log, i, gear)
+    return log.gear[i] == gear and log.next[i] == gear and log.clutch[i] >= 0.9 and log.foot[i] >= 0.95 and log.v[i] > 2.0
+end
+
+--- What one gear's readings say: each step of revs with the acceleration there, the flat part's acceleration, and
+--- the road speed per unit of revs.
+local function gearReport(log, gear)
+    local sum, count, speed = {}, {}, {}
+    local perRev, perRevN = 0.0, 0
+    for i = 1 + SPAN, #log.t - SPAN do
+        local good = true
+        for j = i - SPAN, i + SPAN do
+            if not clean(log, j, gear) then good = false break end
+        end
+        if good then
+            local dt = log.t[i + SPAN] - log.t[i - SPAN]
+            if dt > 0.02 then
+                local bin = math.floor(log.rpm[i] / BIN + 0.5)
+                sum[bin] = (sum[bin] or 0.0) + (log.v[i + SPAN] - log.v[i - SPAN]) / dt
+                speed[bin] = (speed[bin] or 0.0) + log.v[i]
+                count[bin] = (count[bin] or 0) + 1
+                perRev, perRevN = perRev + log.v[i] / log.rpm[i], perRevN + 1
+            end
+        end
+    end
+    local bins = {}
+    for bin, n in pairs(count) do
+        if n >= 3 then bins[#bins + 1] = { rpm = bin * BIN, accel = sum[bin] / n, speed = speed[bin] / n, n = n } end
+    end
+    table.sort(bins, function(a, b) return a.rpm < b.rpm end)
+
+    -- the flat part: the middle one of the steps between 45% and 78% revs, else the strongest step
+    local flat = {}
+    for _, b in ipairs(bins) do
+        if b.rpm >= 0.45 and b.rpm <= 0.78 then flat[#flat + 1] = b.accel end
+    end
+    table.sort(flat)
+    local plateau = flat[math.ceil(#flat / 2)]
+    if not plateau then
+        for _, b in ipairs(bins) do plateau = math.max(plateau or 0.0, b.accel) end
+    end
+    return bins, plateau, perRevN > 0 and perRev / perRevN or nil
+end
+
+local function testPull(veh, lockGear)
+    say('--- pull ---')
+    if not (has('GetVehicleCurrentRpm') and has('GetVehicleCurrentGear') and has('GetVehicleNextGear')) then
+        say('this game has no rev or gear natives: nothing to record')
+        return
+    end
+    local high, ratio = gearRatios(veh)
+    local force = has('GetVehicleAcceleration') and GetVehicleAcceleration(veh) or handling(veh, 'fInitialDriveForce')
+    local flatVel = handling(veh, 'fInitialDriveMaxFlatVel')
+    say('drive force as fitted %.4f (handling %.4f), max flat vel %.2f, mass %.1f', force, handling(veh, 'fInitialDriveForce'), flatVel, handling(veh, 'fMass'))
+    local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)
+    if type(turbo) == 'table' then say('WARNING: this car has a whiplash turbo (%s psi): its boost bends the readings. Use a car without one.', tostring(turbo.psi)) end
+
+    -- kept from changing up past the gear asked for, so it runs to the limiter in it
+    if lockGear and high and has('SetVehicleHighGear') and lockGear >= 1 and lockGear < high then
+        SetVehicleHighGear(veh, lockGear)
+        undo[#undo + 1] = function() if DoesEntityExist(veh) then SetVehicleHighGear(veh, high) end end
+        say('held to gear %d of %d', lockGear, high)
+    end
+    undo[#undo + 1] = function() Whip.core:HideText() end
+    Whip.core:ShowText('Recording: floor it on a long flat straight, then lift off (or /whiplashdyno stop)')
+
+    local hasClutch, hasWheels = has('GetVehicleClutch'), has('GetVehicleWheelRotationSpeed') and has('GetVehicleWheelSpeed')
+    local log, from = newLog(), GetGameTimer()
+    local been, liftedAt = false, nil       -- been up to speed, and when the foot came off after that
+    local turn, roll, wheelN = 0.0, 0.0, 0  -- wheel 0's turning speed and tyre speed per m/s of road speed
+    while going(veh) do
+        local now = GetGameTimer()
+        local t = (now - from) / 1000.0
+        if t >= PULL_SECONDS then break end
+        local v, foot = GetEntitySpeed(veh), GetControlNormal(0, ACCELERATE)
+        local n = #log.t + 1
+        log.t[n], log.v[n], log.rpm[n], log.foot[n] = t, v, GetVehicleCurrentRpm(veh), foot
+        log.gear[n], log.next[n] = GetVehicleCurrentGear(veh), GetVehicleNextGear(veh)
+        log.clutch[n] = hasClutch and GetVehicleClutch(veh) or 1.0
+        if hasWheels and v > 10.0 then
+            turn, roll, wheelN = turn + GetVehicleWheelRotationSpeed(veh, 0) / v, roll + GetVehicleWheelSpeed(veh, 0) / v, wheelN + 1
+        end
+
+        if v > 12.0 and foot >= 0.95 then been = true end
+        if been and foot < 0.5 then
+            liftedAt = liftedAt or now
+            if now - liftedAt >= 700 then break end
+        else
+            liftedAt = nil
+        end
+        Wait(0)
+    end
+    Whip.core:HideText()
+
+    say('%d readings over %.1f s', #log.t, log.t[#log.t] or 0.0)
+    if wheelN > 0 then
+        say('wheel 0 per m/s of road speed: turning speed %.3f, tyre speed %.3f (the sign is the way a forward wheel turns)', turn / wheelN, roll / wheelN)
+    end
+    local any = false
+    for gear = 1, high or 7 do
+        local bins, plateau, perRev = gearReport(log, gear)
+        if #bins > 0 and plateau and plateau > 0 then
+            any = true
+            local r = ratio[gear]
+            say('gear %d%s: flat part %.3f m/s2%s; road speed per unit of revs %.2f m/s%s',
+                gear, r and (' (ratio %.3f)'):format(r) or '', plateau,
+                r and (', drive force x g x ratio is %.3f'):format(force * GRAVITY * r) or '',
+                perRev or 0.0,
+                r and (', max flat vel x 1.2 / 3.6 / ratio is %.2f'):format(flatVel * 1.2 / 3.6 / r) or '')
+            local line = {}
+            for _, b in ipairs(bins) do
+                if b.rpm >= 0.4 then
+                    line[#line + 1] = ('%.3f=%.2f'):format(b.rpm, b.accel / plateau)
+                    if #line == 8 then say('  revs=share of the flat part: %s', table.concat(line, '  ')) line = {} end
+                end
+            end
+            if #line > 0 then say('  revs=share of the flat part: %s', table.concat(line, '  ')) end
+            local last = bins[#bins]
+            say('  the last step: revs %.3f at %.1f m/s, %.2f of the flat part (%d readings)', last.rpm, last.speed, last.accel / plateau, last.n)
+        end
+    end
+    if not any then say('nothing to read: no gear had the foot flat long enough') end
+    notify('Pull recorded: the readings are in F8')
+end
+
+-- ============================================
+-- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
+-- ============================================
+
+RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
+    if what == 'stop' then
+        if busy then stopAsked = true else notify('No dyno test is running') end
+    elseif what == 'read' then
+        run('read', testRead)
+    elseif what == 'revs' then
+        run('revs', testRevs)
+    elseif what == 'pull' then
+        run('pull', testPull, tonumber(option))
+    else
+        notify('Usage: /whiplashdyno read · revs · pull [gear] · stop', 'info')
+    end
+end)
+
+-- This resource stopping mid-test: the car is let go. (Nothing here waits.)
+AddEventHandler('onResourceStop', function(res)
+    if res == GetCurrentResourceName() and busy then finish() end
+end)
