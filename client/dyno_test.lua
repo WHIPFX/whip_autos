@@ -612,6 +612,7 @@ local function testBed(veh, want)
         notify(tostring(why), 'error')
         return
     end
+    ---@cast b table
     -- set down on it: as far above the deck as it stood above its own tyres, and a little to fall
     local front, rear = DynoBay.bottoms(veh, seat.wheels)
     local height = GetEntityCoords(veh).z - math.min(front, rear)

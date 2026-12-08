@@ -257,7 +257,7 @@ function DynoBay.take(veh, b)
     local own, why = DynoBed.seat(kind, car)       -- on the bed made for it: says why a vehicle goes on no bed
     if not own then return false, why end
 
-    local seat = own
+    local seat = own ---@type table|false
     if b.fixed then
         if b.kind == 'awd' then
             seat, why = DynoBed.seat('awd', car)    -- any car, its front axle on the carriage
