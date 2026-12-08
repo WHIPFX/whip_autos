@@ -9,7 +9,8 @@
 --   * Its revs are set (they stay where SetVehicleCurrentRpm puts them) and its pedal is held as far as the run's
 --     throttle: the engine only sounds under load with the pedal down.
 --   * The pedal alone does not rev a car that cannot move: GTA holds its revs where the clutch bites.
---   * The run ends with the roller stopped and the engine revved a few times, the wheels still: the model's last part.
+--   * In the coast the wheels and the revs part ways: the wheels run down with the roller while the engine, its clutch
+--     in, is revved a few times on the way down (the model's `roll` and `r`).
 -- /whiplashdyno run (client/dyno_test.lua) starts one; the shop's screen will.
 
 DynoRig = {}
@@ -141,7 +142,7 @@ local function frame(i)
     end
     SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     if run.throttle[i] > 0.05 then SetControlNormal(0, ACCELERATE, run.throttle[i] + 0.0) end
-    turnWheels(run.roll[i])     -- the revs' share until the coast is done; then the roller stops and the engine is revved alone
+    turnWheels(run.roll[i])     -- with the revs up to the coast; in it the roller runs down by itself
 end
 
 --- Ends the run: the car comes down and is the driver's again. Every exit comes here; safe to call twice, and it

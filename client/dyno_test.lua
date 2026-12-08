@@ -514,7 +514,7 @@ end
 -- run: a whole dyno run on the car, as the shop's screen will ask for one
 -- ============================================
 
-local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast', [Dyno.REVS] = 'Revs' }
+local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
 
 local function testRun(veh, spin)
     say('--- run ---')

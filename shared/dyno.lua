@@ -12,8 +12,9 @@
 --   rollerKg               the roller's weight: heavier takes longer to spin up
 --   inertia                fDriveInertia, how quickly the engine revs with no load (1 when left out)
 --
--- A run is five parts: the roller is spun up to a cruise, held there, pulled flat out to the limiter, and left to
--- coast down; then, the roller stopped, the engine is revved a few times, as a dyno's operator does after a pull.
+-- A run is four parts: the roller is spun up to a cruise, held there, pulled flat out to the limiter, and left to
+-- coast. In the coast the clutch is in: the roller runs down to a stop by itself, and the engine's revs fall away
+-- from the limiter, revved a few times on the way down, as a dyno's operator does after a pull.
 --
 -- GTA's own revs run 0.2 at idle to 1.0 at the limiter, and its wheel force is flat up to FALL_FROM of them, then
 -- falls. How far it falls (FALL_TO) is not measured yet: /whiplashdyno pull (client/dyno_test.lua) measures it.
@@ -29,50 +30,53 @@ local STEP = 1 / 120           -- seconds a step
 local SPIN_THROTTLE = 0.45     -- bringing the roller up to the cruise
 local HOLD_SECONDS = 1.0       -- at the cruise, before the foot goes down
 local LIMITER_SECONDS = 0.3    -- held on the limiter before lifting
-local COAST_RATE = 0.3         -- revs (GTA's) lost a second with the roller's brake on
 local LOSS_SHARE = 0.04        -- the roller's own drag, as a share of the engine's flat push
 
 -- How boost builds and goes, as client/power/turbo.lua has it on the road (SPOOL_FLOOR, BLOWOFF_RATE, SETTLE_RATE)
 local SPOOL_FLOOR, BLOWOFF_SECONDS, SETTLE_SECONDS = 0.12, 0.3, 1.0
 
--- After the coast: the roller stops, then the engine is revved, each time to one of these (GTA's revs)
-local ROLL_STOP = 0.4          -- seconds the roller takes to stop
-local BLIPS = { 0.6, 0.72, 0.6 }
-local BLIP_UP, BLIP_DOWN, BLIP_GAP = 0.25, 0.45, 0.2   -- seconds up (at a drive inertia of 1), back down, and between two
+-- The coast
+local COAST_RATE = 0.36        -- the roller's speed lost a second, as a share of its speed on the limiter
+--- The engine's revs through the coast, a leg at a time down from the limiter: the revs each leg ends at (GTA's),
+--- the seconds it takes, and whether the pedal is down for it (a rev: its seconds are for a drive inertia of 1).
+--- The first rev comes while the revs are still falling, not once they have reached idle.
+local COAST_LEGS = {
+    { to = 0.45, secs = 0.45 },
+    { to = 0.70, secs = 0.22, pedal = true }, { to = 0.42, secs = 0.35 },
+    { to = 0.78, secs = 0.22, pedal = true }, { to = 0.40, secs = 0.38 },
+    { to = 0.65, secs = 0.22, pedal = true }, { to = IDLE_R, secs = 0.70 },
+}
 
 local CURVE_STEP = 50          -- rpm between the curve's points
 local SMOOTH = 3               -- points averaged either side
 
 --- A run's parts, as its `phase` list names them.
-Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST, Dyno.REVS = 1, 2, 3, 4, 5
-local SPIN, HOLD, PULL, COAST, REVS, DONE = 1, 2, 3, 4, 5, 6
+Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST = 1, 2, 3, 4
+local SPIN, HOLD, PULL, COAST, DONE = 1, 2, 3, 4, 5
 
 local function torqueShare(r)
     if r <= FALL_FROM then return 1.0 end
     return 1.0 - (1.0 - FALL_TO) * (r - FALL_FROM) / (1.0 - FALL_FROM)
 end
 
---- The engine revved after the run, `t` seconds after the coast ended: its revs and the pedal, or nil once the last
---- rev is over. A stab of the pedal takes the revs up quickly, easing off toward the top; lifting lets them fall.
+--- The engine `t` seconds into the coast: its revs and the pedal, or nil once its last leg is done. Every leg moves
+--- quickly at first and eases off; a fall the next rev cuts short is still falling when the pedal comes.
 ---@param t number
----@param up number  seconds a rev takes to its top
+---@param quick number  how quickly this engine revs (its drive inertia, kept sane)
 ---@return number|nil r, number throttle
-local function blip(t, up)
-    local into = t - ROLL_STOP
-    if into < 0 then return IDLE_R, 0.0 end
-    local each = up + BLIP_DOWN + BLIP_GAP
-    local which = math.floor(into / each) + 1
-    local top = BLIPS[which]
-    if not top then return nil, 0.0 end
-    local x = into - (which - 1) * each
-    if x < up then
-        local left = 1.0 - x / up
-        return IDLE_R + (top - IDLE_R) * (1.0 - left * left), 1.0
-    elseif x < up + BLIP_DOWN then
-        local left = 1.0 - (x - up) / BLIP_DOWN
-        return IDLE_R + (top - IDLE_R) * left * left, 0.0
+local function coastRevs(t, quick)
+    local from = 1.0
+    for n, leg in ipairs(COAST_LEGS) do
+        local secs = leg.pedal and leg.secs / quick or leg.secs
+        if t < secs then
+            local x = t / secs
+            local eased = 1.0 - (1.0 - x) * (1.0 - x)
+            if not leg.pedal and n < #COAST_LEGS then eased = 0.55 * x + 0.45 * eased end
+            return from + (leg.to - from) * eased, leg.pedal and 1.0 or 0.0
+        end
+        t, from = t - secs, leg.to
     end
-    return IDLE_R, 0.0
+    return nil, 0.0
 end
 
 --- Engine rpm at GTA revs `r`. From the cruise up it is a straight share of the limiter, so flat push reads as flat
@@ -90,7 +94,7 @@ end
 ---   step, count           seconds a step, and how many steps
 ---   t, phase, r, rpm, throttle, hp, tq, psi, mph, roll   a list each, one reading a step: hp at the wheels, tq in
 ---                         lb-ft, roll the roller's speed as a share of its speed on the limiter (the revs' share
----                         until the coast is done, then down to 0)
+---                         up to the coast; in it the roller runs down to 0 by itself)
 ---   curve                 the pull, a point every 50 rpm: { rpm, t, hp, tq, psi }, smoothed as a dyno's software does
 ---   peak                  { hp = the curve's point of most power, tq = its point of most torque, psi = the most boost }
 ---   pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
@@ -106,21 +110,20 @@ function Dyno.simulate(car)
     local turbo = type(car.turbo) == 'table' and car.turbo or nil
     local gain = turbo and turbo.gain or 0.0
     local spool = turbo and turbo.spool or 1.0
-    local blipUp = BLIP_UP / math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
+    local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
 
     local run = { step = STEP, t = {}, phase = {}, r = {}, rpm = {}, throttle = {}, hp = {}, tq = {}, psi = {}, mph = {}, roll = {} }
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
     local phase, phaseT, pullFrom, pullTo = SPIN, 0.0, 0.0, nil
 
     while phase ~= DONE and t < 240 do
-        local throttle = 0.0
+        local throttle, revsDone = 0.0, false
         if phase == SPIN then throttle = SPIN_THROTTLE
         elseif phase == HOLD then throttle = LOSS_SHARE          -- just enough to hold the roller's speed
         elseif phase == PULL then throttle = 1.0
-        elseif phase == REVS then
-            local revs, pedal = blip(phaseT, blipUp)
-            if not revs then break end
-            r, throttle = revs, pedal
+        elseif phase == COAST then
+            local revs, pedal = coastRevs(phaseT, quick)
+            r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
         end
 
         if turbo then
@@ -133,9 +136,9 @@ function Dyno.simulate(car)
             end
         end
 
-        -- Revved after the run, the engine drives nothing: the roller is stopping, then stopped.
-        local roll = phase == REVS and IDLE_R * math.max(0.0, 1.0 - phaseT / ROLL_STOP) or r
-        local force = phase == REVS and 0.0 or push * torqueShare(r) * (1.0 + gain * boost) * throttle
+        -- In the coast the clutch is in: the engine drives nothing, and the roller runs down by itself.
+        local roll = phase == COAST and math.max(0.0, 1.0 - COAST_RATE * phaseT) or r
+        local force = phase == COAST and 0.0 or push * torqueShare(r) * (1.0 + gain * boost) * throttle
         local ripple = 1.0 + 0.004 * math.sin(t * 37) + 0.003 * math.sin(t * 91 + 1.3)   -- a roller's reading is never dead still
         local rpm = Dyno.rpmOf(car, r)
         local hp = force * ripple * (roll * redline) / WATTS_PER_HP
@@ -148,9 +151,7 @@ function Dyno.simulate(car)
             run.psi[n] = 0.0
         end
 
-        if phase == COAST then
-            r = math.max(IDLE_R, r - COAST_RATE * STEP)
-        elseif phase ~= REVS then
+        if phase ~= COAST then
             r = math.max(IDLE_R, math.min(1.0, r + (force - drag) / car.rollerKg / redline * STEP))
         end
 
@@ -165,8 +166,8 @@ function Dyno.simulate(car)
             elseif phaseT >= LIMITER_SECONDS then
                 phase, phaseT = COAST, 0.0
             end
-        elseif phase == COAST and r <= IDLE_R + 0.002 then
-            phase, phaseT = REVS, 0.0
+        elseif phase == COAST and revsDone and roll <= 0.0 then
+            phase = DONE      -- the engine back at idle and the roller stopped
         end
     end
     run.count, run.length = n, t
