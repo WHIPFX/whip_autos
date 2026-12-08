@@ -8,8 +8,9 @@
 --     tyre until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing
 --     under it.
 --   * the awd bed's carriage, slid under the car's front axle
--- One bed at a time, on this player's game only: none of it is networked. /whiplashdyno bed (client/dyno_test.lua)
--- stands one.
+-- One bed at a time, on this player's game only: none of it is networked. The dyno's own place (Config.Dyno, at the
+-- foot of this file) stands one while this player is near it; /whiplashdyno bed (client/dyno_test.lua) stands one
+-- anywhere.
 
 DynoBay = {}
 
@@ -28,6 +29,7 @@ local function yes(v) return v == true or v == 1 end
 local bay = nil
 --- Is the bed standing the one of the dyno's own place (Config.Dyno), not one /whiplashdyno bed stood?
 local placed = false
+local stands = 0     -- bumped by every stand and every removal, so a stand still waiting on its models gives way
 
 --- A point of the bed's space, in the world.
 local function world(at, heading, x, y, z)
@@ -154,6 +156,7 @@ end
 function DynoBay.remove()
     local b = bay
     placed = false
+    stands = stands + 1
     if not b then return end
     bay = nil
     clearBed(b)
@@ -171,15 +174,22 @@ end
 function DynoBay.stand(at, heading, kind)
     if not DynoBed.MODEL[kind] then return false, 'No such dyno bed' end
     DynoBay.remove()
+    local mine = stands
     local b = { at = at, heading = heading + 0.0, drums = {}, drumY = {}, angle = 0.0 }
-    if not dress(b, kind) then
-        clearBed(b)
-        return false, 'The dyno\'s models are not on this server'
+    local ok = dress(b, kind)
+    if ok then
+        b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
+        -- the screen, its face (its own -Y) toward the bed's middle
+        local sx, sy = SCREEN_AT[1], SCREEN_AT[2]
+        b.screen = make(DynoBed.SCREEN.model, at, b.heading, sx, sy, 0.0, math.deg(math.atan(-sx, sy)))
     end
-    b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
-    -- the screen, its face (its own -Y) toward the bed's middle
-    local sx, sy = SCREEN_AT[1], SCREEN_AT[2]
-    b.screen = make(DynoBed.SCREEN.model, at, b.heading, sx, sy, 0.0, math.deg(math.atan(-sx, sy)))
+    if not ok or mine ~= stands then
+        -- no models, or another bed was stood (or this one called off) while its models loaded
+        clearBed(b)
+        drop(b.ramps)
+        drop(b.screen)
+        return false, ok and 'Another dyno bed was stood meanwhile' or 'The dyno\'s models are not on this server'
+    end
     if b.screen then DynoScreen.put(b.screen) end
     bay = b
     return true
