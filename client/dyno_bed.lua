@@ -4,9 +4,8 @@
 -- Stands dyno beds (shared/dyno_bed.lua has their measurements) with their moving parts, and says where a car sits
 -- on one:
 --   * the bed, its ramps, and the screen on its stand in front of it
---   * a drum at each axis: its own prop, turned by the rig during a run (client/dyno.lua). A drum carries a car's
---     tyre until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing
---     under it.
+--   * a drum at each axis: its own prop, turned by the rig during a run (client/dyno.lua). The bed carries a car
+--     until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing under it.
 --   * the awd bed's carriage, slid under the car's front axle
 -- Made on this player's game only: none of it is networked. The dyno's own places (Config.Dyno, at the foot of this
 -- file) stand a bed of each kind while this player is near them; /whiplashdyno bed (client/dyno_test.lua) stands one
@@ -298,14 +297,16 @@ function DynoBay.bottoms(veh, wheels)
     return front, rear
 end
 
---- Do a bed's drums carry a tyre? Off for a run, so a driven tyre hangs free over its drum; on again before the car
---- has its weight back.
+--- Does a bed carry a car? Off for a run: a hung car's wheels drop on their springs, and a tyre that drops onto the
+--- bed stops turning and twists the car. On again before the car has its weight back. Its ramps carry a car always.
 ---@param b table
 ---@param on boolean
 function DynoBay.grip(b, on)
     for _, d in ipairs(b.drums) do
         if DoesEntityExist(d) then SetEntityCollision(d, on, on) end
     end
+    if b.bed and DoesEntityExist(b.bed) then SetEntityCollision(b.bed, on, on) end
+    if b.carriage and DoesEntityExist(b.carriage) then SetEntityCollision(b.carriage, on, on) end
 end
 
 --- A bed's drums turned for one frame under a tyre running at `speed` m/s. Their own angle is kept here: a drum's
