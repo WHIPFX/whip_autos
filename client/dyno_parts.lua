@@ -9,7 +9,7 @@
 --   * the pop-up fan at the bed's front edge: it swings up as a run starts (flat where the car's nose is in its way),
 --     its rotors spin up, and once they have wound down after the run it folds away
 --   * the lead screw, turned as the carriage moves
---   * a strap hook on each strap's eye and a ratchet along it, while whip_rope has the run's straps out
+--   * a strap hook on each strap's eye, while whip_rope has the run's straps out (it carries each strap's ratchet)
 -- Every game moves them for every run it shows (client/dyno_live.lua calls DynoParts.run each frame of one), so all
 -- see the same. Between runs nothing here runs: once the needles and the fan have settled, the loop stops.
 
@@ -250,40 +250,27 @@ local function readings(b, run, look)
 end
 
 -- ============================================
--- The straps' hooks and ratchets
+-- The straps' hooks
 -- ============================================
 
---- Where each strap's hook and ratchet go, for the run's straps on this bed: DynoBay.fit's list.
+--- Where each strap's hook goes, on its eye bar, for the run's straps on this bed: DynoBay.fit's list. (The ratchet
+--- rides on the strap itself, where it hangs: whip_rope carries it, CreateRope's attach in server/dyno.lua.)
 local function strapParts(b, look)
     local list = {}
     local h = math.rad(b.heading)
     local bar = vector3(-math.sin(h), math.cos(h), 0.0)     -- the eye bars run along the bed
-    local up = vector3(0.0, 0.0, 1.0)
     for _, s in ipairs(look.straps) do
-        local eye, hookY, from, to = DynoBed.strapLine(b.at, b.heading, s, look)
+        local eye, hookY = DynoBed.strapLine(b.at, b.heading, s, look)
         if eye then
-            -- the hook: its X along the bar, its Y toward the car
+            -- its X along the bar, its Y toward the car
             local hz = vector3(bar.y * hookY.z - bar.z * hookY.y, bar.z * hookY.x - bar.x * hookY.z, bar.x * hookY.y - bar.y * hookY.x)
             list[#list + 1] = { model = STRAP.hook, at = eye, q = DynoParts.quatOf(bar, hookY, hz) }
-            -- the ratchet: along the strap toward the car, its X level (as whip_rope lays the webbing), handle up
-            local d = to - from
-            local len = #d
-            if len > STRAP.ratchetAt + 0.1 then
-                local y = d / len
-                local x = vector3(y.y * up.z - y.z * up.y, y.z * up.x - y.x * up.z, y.x * up.y - y.y * up.x)
-                local xl = #x
-                if xl > 0.001 then
-                    x = x / xl
-                    local z = vector3(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x)
-                    list[#list + 1] = { model = STRAP.ratchet, at = from + y * STRAP.ratchetAt, q = DynoParts.quatOf(x, y, z) }
-                end
-            end
         end
     end
     return list
 end
 
---- The run's straps' hooks and ratchets on this bed, once a run, while whip_rope has its straps out.
+--- The run's straps' hooks on this bed, once a run, while whip_rope has its straps out.
 local function fitStraps(b, look)
     if b.strapsFor == look then return end
     b.strapsFor = look
@@ -298,7 +285,7 @@ end
 -- ============================================
 
 --- A frame of a run on this bed: the needles follow its readings, the fan is up and running, the light is amber (red
---- once it is stopped short), and its straps have their hooks and ratchets.
+--- once it is stopped short), and its straps have their hooks.
 ---@param b table
 ---@param run table  Dyno.begin's, with its latest step in run.now
 ---@param look table  the run's (Dyno.checkLook's)
@@ -312,7 +299,7 @@ function DynoParts.run(b, run, look, dt)
 end
 
 --- The run on this bed is over: green when it played to its end, red when it was stopped or ended short. The needles
---- fall back, the fan winds down and folds, and the hooks and ratchets go with the straps.
+--- fall back, the fan winds down and folds, and the hooks go with the straps.
 ---@param b table
 ---@param whole boolean
 function DynoParts.ended(b, whole)

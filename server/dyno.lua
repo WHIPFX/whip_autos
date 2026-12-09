@@ -96,6 +96,8 @@ local function strapDown(place, r, source)
                     tail = { type = 'vehicle', netId = r.netId, offset = { x = s.x, y = s.y, z = s.z } },
                     length = gap * STRAP_SLACK + STRAP_SPARE,
                     player = source, kind = 'dyno_strap', locked = true, look = DynoBed.STRAP.look,
+                    -- its ratchet rides on it, where it hangs (a whip_rope without `attach` draws it without)
+                    attach = { { model = GetHashKey(DynoBed.STRAP.ratchet), at = DynoBed.STRAP.ratchetAt, from = 'origin' } },
                 })
             end)
             if ok and id then r.straps[#r.straps + 1] = id end

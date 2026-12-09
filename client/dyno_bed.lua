@@ -7,7 +7,7 @@
 --   * a drum at each axis: its own prop, turned by the rig during a run (client/dyno.lua). The bed carries a car
 --     until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing under it.
 --   * the carriage, slid under the car's front axle, and its lead screw
---   * the stand's gauges, stack light and readout, the pop-up fan, and a run's strap hooks and ratchets, moved by
+--   * the stand's gauges, stack light and readout, the pop-up fan, and a run's strap hooks, moved by
 --     client/dyno_parts.lua
 -- Made on this player's game only: none of it is networked. The dyno's own places (Config.Dyno, at the foot of this
 -- file) stand a bed each while this player is near them; /whiplashdyno bed (client/dyno_test.lua) stands one
@@ -125,7 +125,7 @@ local function clearBed(b)
     b.bed, b.carriage, b.drums, b.drumY, b.fan, b.fanRotors, b.screw = nil, nil, {}, {}, nil, {}, nil
 end
 
---- A run's strap hooks and ratchets (client/dyno_parts.lua works out where): made for its strap line, each at a
+--- A run's strap hooks (client/dyno_parts.lua works out where): made for its strap line, each at a
 --- point of the world and turned by a quaternion, local and still, nothing colliding with them. Waits for their
 --- models: from a thread. Any the bed had already go first.
 ---@async
@@ -152,7 +152,7 @@ function DynoBay.fit(b, list)
     end
 end
 
---- A run's strap hooks and ratchets taken away.
+--- A run's strap hooks taken away.
 ---@param b table
 function DynoBay.unfit(b)
     for _, obj in ipairs(b.strapParts or {}) do drop(obj) end
