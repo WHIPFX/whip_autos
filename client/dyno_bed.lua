@@ -34,8 +34,9 @@ local function yes(v) return v == true or v == 1 end
 local bays = {}
 
 --- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
---- deckRear: where the ramps meet the bed; a car whose origin is ahead of it is on the bed.
-local OUTLINE = { halfWidth = 1.6, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
+--- halfWidth takes in the brakes' guard (out to 1.737); deckRear: where the ramps meet the bed; a car whose origin
+--- is ahead of it is on the bed.
+local OUTLINE = { halfWidth = 1.8, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
 
 --- A point of a bed's space, in the world.
 local function world(at, heading, x, y, z)
