@@ -10,7 +10,10 @@
 -- Each dyno is on its own: a player may have runs going on several at once (one car to each), and starting or stopping
 -- one never touches another. Stop is a pull's end: the roller runs down, the engine is revved on the way down, the run
 -- ends by itself, and the screen says it is incomplete.
--- Both also have Dyno Settings: the dyno's own (server/dyno.lua keeps them), the same for whoever starts a run on it.
+-- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
+-- for whoever starts a run on it. Build boost is pressed on or off; the auto nitrous rpm is typed into its row, as a
+-- speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
+-- are the stand's alone.
 
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
 
@@ -67,33 +70,72 @@ local function wheelSelect(ctx)
     if not run then ctx.refuse(tostring(why)) end
 end
 
---- A dyno's settings, changed: its form, filled with what it has now, and the server told (it tells every game).
---- Only the shop's dynos have them.
----@async
-local function changeSettings(ctx, b)
-    if not (b and b.place) then return ctx.refuse('Only the shop\'s dynos have settings') end
-    local now = DynoLive.settingsOf(b.place)
-    local values = Whip.core:Input(SETTINGS, {
-        { label = 'Build boost', type = 'checkbox', default = now.buildBoost },
-        { label = 'Auto nitrous from rpm (0: off)', type = 'number', default = now.nosRpm, min = 0, max = Dyno.MOST_NOS_RPM },
-    })
-    if type(values) ~= 'table' then return end      -- closed, or another screen had the player
-    local build = values[1] == true or values[1] == 'true' or values[1] == 1
-    local nos = math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(tonumber(values[2]) or 0)))
-    TriggerServerEvent('whip_autos:server:dynoSettings', b.place, build, nos)
+-- ============================================
+-- Dyno Settings, a page of the button's prompt
+-- ============================================
+
+--- The shop's dyno whose stand the prompt is on, and its settings now; nil for a stand of none.
+---@return table|nil bed, table|nil settings
+local function settingsAt(ctx)
+    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    if not (b and b.place) then return nil, nil end
+    return b, DynoLive.settingsOf(b.place)
 end
+
+--- The dyno's settings, as the server is to keep them (it tells every game, these rows' labels with them).
+local function saveSettings(b, buildBoost, nosRpm)
+    TriggerServerEvent('whip_autos:server:dynoSettings', b.place, buildBoost == true,
+        math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(nosRpm))))
+end
+
+local function rpmText(rpm)
+    local s = tostring(math.floor(rpm))
+    return (s:reverse():gsub('(%d%d%d)', '%1,'):reverse():gsub('^,', ''))
+end
+
+--- The rows of the settings page: build boost pressed on or off, and the auto nitrous rpm typed into its row.
+local SETTINGS_PAGE = {
+    {
+        id = 'build', icon = 'turbo', stay = true,
+        label = function(ctx)
+            local _, s = settingsAt(ctx)
+            return 'Build boost  ' .. ((s and s.buildBoost) and 'On' or 'Off')
+        end,
+        onSelect = function(ctx)
+            local b, s = settingsAt(ctx)
+            if not (b and s) then return ctx.refuse('Only the shop\'s dynos have settings') end
+            saveSettings(b, not s.buildBoost, s.nosRpm)
+        end,
+    },
+    {
+        id = 'nitrous', icon = 'target', stay = true,
+        label = function(ctx)
+            if ctx.typed then return 'Auto nitrous  ' .. ctx.typed .. ' rpm' end
+            local _, s = settingsAt(ctx)
+            return 'Auto nitrous  ' .. ((s and s.nosRpm > 0) and (rpmText(s.nosRpm) .. ' rpm') or 'Off')
+        end,
+        onSelect = function(ctx)
+            local b, s = settingsAt(ctx)
+            if not (b and s) then return ctx.refuse('Only the shop\'s dynos have settings') end
+            -- typed into the row, as a speaker's volume is: 0 turns it off
+            ctx.beginInput({
+                max = 5, commas = true, title = 'Auto nitrous from rpm (0: off)',
+                value = s.nosRpm > 0 and tostring(s.nosRpm) or nil,
+                onSubmit = function(text)
+                    local rpm = tonumber((tostring(text or ''):gsub('[^%d]', '')))
+                    if not rpm then return end
+                    local now = DynoLive.settingsOf(b.place)
+                    saveSettings(b, now.buildBoost, rpm)
+                end,
+            })
+        end,
+    },
+}
 
 --- An action added, or F8 told why not.
 local function add(def)
     local id, why = Whip.core:AddAction(def)
     if not id then print(('[whip_autos] the dyno\'s %s could not be added: %s'):format(def.id, tostring(why))) end
-end
-
---- The bed of the shop's dyno the driven car is at, or nil.
-local function drivenAtDyno()
-    local veh = AutosDrivenCar()
-    local b = veh and DynoBay.at(veh)
-    return b and b.place and b or nil
 end
 
 Whip.register(function()
@@ -116,11 +158,13 @@ Whip.register(function()
                 press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
                 onSelect = pressButton,
             },
+            -- a page of the prompt: its rows in place of these, with Back first
             {
                 id = 'settings',
                 label = SETTINGS,
-                icon = 'settings',
-                onSelect = function(ctx) changeSettings(ctx, ctx.entity and DynoBay.ofScreen(ctx.entity)) end,
+                icon = 'devtools',
+                canInteract = function(ctx) return settingsAt(ctx) ~= nil end,
+                options = SETTINGS_PAGE,
             },
         },
     })
@@ -139,16 +183,5 @@ Whip.register(function()
             return veh ~= nil and DynoBay.at(veh) ~= nil
         end,
         onSelect = wheelSelect,
-    })
-
-    add({
-        id = 'dyno_wheel_settings',
-        at = { radial = true },
-        label = SETTINGS,
-        description = 'Build boost and auto nitrous',
-        icon = 'settings',
-        require = { vehicle = 'in' },
-        canInteract = function() return not DynoRig.driving() and drivenAtDyno() ~= nil end,
-        onSelect = function(ctx) changeSettings(ctx, drivenAtDyno()) end,
     })
 end)
