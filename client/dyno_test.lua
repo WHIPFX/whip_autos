@@ -607,9 +607,12 @@ end
 -- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
 -- ============================================
 
-RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
+RegisterNetEvent('whip_autos:client:dynoTest', function(what, option, extra)
     if what == 'stop' then
-        if busy then stopAsked = true else notify('No dyno test is running') end
+        if DynoCalibrate.stop() then notify('Calibration stopping')
+        elseif busy then stopAsked = true else notify('No dyno test is running') end
+    elseif what == 'calibrate' then
+        DynoCalibrate.command(type(option) == 'string' and option:lower() or nil, extra)
     elseif what == 'read' then
         run('read', testRead)
     elseif what == 'gears' then
@@ -630,7 +633,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
             notify('Usage: /whiplashdyno bed [rwd | fwd | awd | off]', 'info')
         end
     else
-        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · gears · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · gears · pull [gear] · calibrate [here [metres] | from] · stop', 'info')
     end
 end)
 

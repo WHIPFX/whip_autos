@@ -55,6 +55,7 @@ client_scripts {
     'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua
     'client/dyno_controls.lua', -- starting and stopping a run: the F1 wheel, and the red button on each screen stand
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
+    'client/dyno_calibrate.lua', -- /whiplashdyno calibrate: the road runs the top speed run is fitted to, a developer tool
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
     -- power
     'client/power/handling.lua',    -- the turbo's and nitrous's torque on the car
