@@ -824,12 +824,12 @@ Config.Dyno = {
     -- way a car on it faces. A bed is 3.1 m wide and 4.7 m long, its ramps 2.4 m more behind it, its stand 3.5 m ahead
     -- of its middle. /whiplashdyno bed tries a place out and prints both to F8. Stands = false: none.
     Stands     = true,
-    RwdCoords  = vector3(-332.102, -103.944, 37.697),
-    RwdHeading = 40.09,
-    AwdCoords  = vector3(-330.482, -99.471, 37.697),
-    AwdHeading = 40.09,
-    FwdCoords  = vector3(-328.862, -94.998, 37.697),
-    FwdHeading = 40.09,
+    RwdCoords  = vector3(-319.548, -92.429, 37.697),
+    RwdHeading = 310.09,
+    AwdCoords  = vector3(-315.075, -94.049, 37.697),
+    AwdHeading = 310.09,
+    FwdCoords  = vector3(-310.602, -95.669, 37.697),
+    FwdHeading = 310.09,
 }
 
 -- The engine list tool (/whiplashengines)
