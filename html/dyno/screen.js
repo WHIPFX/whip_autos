@@ -14,7 +14,7 @@
     'use strict';
 
     const FONT = "'Rajdhani', sans-serif";
-    const POWER = '#ffd200', TORQUE = '#22a8ee', NAVY = '#081a45';
+    const POWER = '#ffd200', TORQUE = '#22a8ee', BOOST = '#f0468c', NAVY = '#081a45';
     const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6';
     const NITROUS = 'rgba(180, 140, 255, 0.2)', NITROUS_TEXT = '#c9b0ff';
     const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', coast: 'COAST' };
@@ -62,15 +62,39 @@
         return m;
     }
 
+    /** The most boost in a list of points, psi. */
+    function mostPsi(points) {
+        let m = 0;
+        for (const p of points || []) m = Math.max(m, p[3] || 0);
+        return m;
+    }
+
+    /** The boost axis' step, so that `lines` steps of it (the power axis' grid) hold `psi` with room over it. */
+    function psiStepOf(psi, lines) {
+        for (const step of [0.5, 1, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20]) {
+            if (psi <= step * lines * 0.92) return step;
+        }
+        return Math.ceil(psi / 0.92 / lines / 10) * 10;
+    }
+
     /** A dyno's graph, drawn into a cell's canvas. */
     function draw(v, s) {
         const { c, W, H } = v;
-        const X0 = 104, X1 = W - 40, Y0 = 40, Y1 = H - 70;
-        c.clearRect(0, 0, W, H);
         const now = s.curve || s.trace;
+        // boost has its own axis on the right, its numbers on the power axis' grid lines: drawn for a turbo car, or
+        // once a run shows boost
+        const psiMost = Math.max(mostPsi(now), mostPsi(s.last));
+        const boosted = s.turbo > 0 || psiMost > 0.5;
+        const X0 = 104, X1 = W - (boosted ? 78 : 40), Y0 = boosted ? 58 : 40, Y1 = H - 70;
+        c.clearRect(0, 0, W, H);
         const top = topOf(Math.max(60, most(now), most(s.last)));
+        const step = stepOf(top);
+        const lines = Math.round(top / step);
+        const psiStep = psiStepOf(Math.max(psiMost, s.turbo || 0, 1), lines);
+        const psiTop = psiStep * lines;
         const xOf = (rpm) => X0 + (rpm - s.from) / (s.to - s.from) * (X1 - X0);
         const yOf = (val) => Y1 - val / top * (Y1 - Y0);
+        const yPsi = (psi) => Y1 - Math.max(0, psi) / psiTop * (Y1 - Y0);
 
         // where the bottle was open, behind everything
         let open = null;
@@ -92,20 +116,30 @@
         // grid and axes
         c.lineWidth = 2; c.lineCap = 'butt';
         c.font = `600 26px ${FONT}`; c.fillStyle = MID; c.textBaseline = 'middle'; c.textAlign = 'right';
-        const step = stepOf(top);
-        for (let val = 0; val <= top + 0.5; val += step) {
+        for (let k = 0; k <= lines; k++) {
+            const val = k * step;
             const y = Math.round(yOf(val)) + 1;
             c.beginPath(); c.moveTo(X0, y); c.lineTo(X1, y);
             c.strokeStyle = val === 0 ? AXIS : GRID; c.stroke();
+            c.fillStyle = MID; c.textAlign = 'right';
             c.fillText(num(val), X0 - 16, y);
+            if (boosted) {
+                c.fillStyle = BOOST; c.textAlign = 'left';
+                c.fillText(String(+(k * psiStep).toFixed(1)), X1 + 14, y);
+            }
         }
+        if (boosted) {
+            c.fillStyle = BOOST; c.textAlign = 'left';
+            c.fillText('psi', X1 + 14, Y0 - 32);
+        }
+        c.fillStyle = MID;
         c.textAlign = 'center';
         const xStep = s.to - s.from > 9000 ? 2000 : 1000;
         for (let rpm = Math.ceil(s.from / xStep) * xStep; rpm <= s.to; rpm += xStep) {
             const x = Math.round(xOf(rpm)) + 1;
             c.beginPath(); c.moveTo(x, Y0); c.lineTo(x, Y1);
             c.strokeStyle = GRID; c.stroke();
-            if (s.to - rpm >= 500 || rpm === s.to) c.fillText(num(rpm), x, Y1 + 34);
+            if (s.to - rpm >= xStep * 0.75 || rpm === s.to) c.fillText(num(rpm), x, Y1 + 34);   // clear of the limiter's
         }
         if (s.to % xStep !== 0) c.fillText(num(s.to), xOf(s.to), Y1 + 34);      // the limiter is always named
         c.textAlign = 'left';
@@ -113,23 +147,26 @@
 
         const line = (points, k, colour, width, dash, alpha) => {
             if (!points || points.length < 2) return;
+            const yAt = k === 3 ? yPsi : yOf;
             c.beginPath();
-            points.forEach((p, i) => { if (i === 0) c.moveTo(xOf(p[0]), yOf(p[k])); else c.lineTo(xOf(p[0]), yOf(p[k])); });
+            points.forEach((p, i) => { if (i === 0) c.moveTo(xOf(p[0]), yAt(p[k])); else c.lineTo(xOf(p[0]), yAt(p[k])); });
             c.lineWidth = width; c.lineJoin = 'round'; c.lineCap = 'round';
             c.strokeStyle = colour; c.globalAlpha = alpha; c.setLineDash(dash);
             c.stroke();
             c.setLineDash([]); c.globalAlpha = 1;
         };
-        const dot = (x, y, colour) => {
-            c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.fillStyle = NAVY; c.fill();
-            c.beginPath(); c.arc(x, y, 10, 0, Math.PI * 2); c.fillStyle = colour; c.fill();
+        const dot = (x, y, colour, r = 10) => {
+            c.beginPath(); c.arc(x, y, r + 4, 0, Math.PI * 2); c.fillStyle = NAVY; c.fill();
+            c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = colour; c.fill();
         };
 
         c.save();
         c.beginPath(); c.rect(X0 - 2, Y0 - 16, X1 - X0 + 20, Y1 - Y0 + 18); c.clip();
-        // the run before, dashed, under this one
+        // the run before, dashed, under this one; boost thinner, under power and torque
+        if (boosted) line(s.last, 3, BOOST, 3, [12, 11], 0.55);
         line(s.last, 2, TORQUE, 4, [16, 13], 0.55);
         line(s.last, 1, POWER, 4, [16, 13], 0.55);
+        if (boosted) line(now, 3, BOOST, 4, [], 1);
         line(now, 2, TORQUE, 6, [], 1);
         line(now, 1, POWER, 6, [], 1);
         c.restore();
@@ -139,6 +176,7 @@
             dot(xOf(s.peak.hpRpm), yOf(s.peak.hp), POWER);
         } else if (s.trace.length) {
             const head = s.trace[s.trace.length - 1];
+            if (boosted) dot(xOf(head[0]), yPsi(head[3]), BOOST, 8);
             dot(xOf(head[0]), yOf(head[2]), TORQUE);
             dot(xOf(head[0]), yOf(head[1]), POWER);
         }
