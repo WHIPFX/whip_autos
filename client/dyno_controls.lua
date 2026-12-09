@@ -2,7 +2,9 @@
 -- whip_autos — starting and stopping a dyno run (client)
 -- ============================================
 -- Two ways, both whip_core actions:
---   * The F1 wheel, in a car at a dyno: Start Dyno Run, or Stop Dyno Run while this player's run goes.
+--   * The F1 wheel, in a car at a dyno: Start Dyno Run, or Stop Dyno Run while a run goes on that car.
+-- Each dyno is on its own: a player may have runs going on several at once (one car to each), and starting or stopping
+-- one never touches another.
 --   * The red button on each dyno's screen stand (its emergency stop), for anyone at it: Start Dyno Run on the car on
 --     the dyno, which nobody need sit in (its key in the ignition; this game then runs it: client/dyno.lua, opts.empty),
 --     or Stop Dyno Run on whatever run is on it, whoever runs it and whoever owns the car (server/dyno.lua asks the
@@ -13,26 +15,30 @@
 local START, STOP = 'Start Dyno Run', 'Stop Dyno Run'
 
 -- The red button in the stand's own space (whip_dyno_screen faces -Y): the top of its cap, and which way it faces.
--- The prompt sits just off the cap, toward whoever presses it.
+-- The prompt is a sign just off the cap, facing whoever stands at the stand (180: the stand's back to its front).
 local BUTTON = vector3(0.0, 0.058, 1.14)
 local BUTTON_FACES = vector3(0.0, -1.0, 0.0)
 local PROMPT_AT = BUTTON + BUTTON_FACES * 0.03
+local PROMPT_HEADING = 180.0
+local SEEN_FROM, USABLE_FROM = 3.5, 1.5      -- metres, as a fuel pump's
 
 --- Is a run going on this bed, on this game's word: its own (starting or under way) or another game's?
 ---@param b table
 ---@return boolean
 local function busy(b)
-    return DynoRig.on() == b.key or DynoLive.busy(b.key)
+    return DynoRig.on(b.key) or DynoLive.busy(b.key)
 end
 
---- The red button: start a run on the car on the dyno, or stop the run on it.
+--- The red button: start a run on the car on the dyno, or stop the run on it. Only this dyno matters: any other run,
+--- this player's included, goes on.
 ---@async
 local function pressButton(ctx)
     local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
     if not b then return ctx.refuse('This dyno is not ready') end
     if busy(b) then
-        if DynoRig.on() == b.key then
-            DynoRig.cut()                                               -- this game runs it
+        if DynoRig.on(b.key) then
+            -- this game runs it; still being started, it cannot be stopped yet
+            if not DynoRig.cut(b.key) then ctx.refuse('The run is starting') end
         elseif b.place then
             TriggerServerEvent('whip_autos:server:dynoStop', b.place)   -- another game runs it: the server asks it
         end
@@ -48,11 +54,11 @@ local function pressButton(ctx)
     if not run then ctx.refuse(tostring(why)) end
 end
 
---- The F1 wheel in a car: start a run on the dyno it is at, or stop this player's run.
+--- The F1 wheel in a car: start a run on the dyno it is at, or stop the run on this car.
 ---@async
 local function wheelSelect(ctx)
-    if DynoRig.running() then
-        DynoRig.cut()
+    if DynoRig.driving() then
+        DynoRig.cutDriving()
         return
     end
     local veh = AutosDrivenCar()
@@ -70,7 +76,9 @@ end
 Whip.register(function()
     add({
         id = 'dyno_button',
-        at = { model = DynoBed.SCREEN.model, offset = PROMPT_AT, radius = 0.08, heading = false },
+        at = { model = DynoBed.SCREEN.model, offset = PROMPT_AT, heading = PROMPT_HEADING },
+        seeFrom = SEEN_FROM,
+        reach = USABLE_FROM,
         press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
         label = function(ctx)
             local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
@@ -84,13 +92,13 @@ Whip.register(function()
     add({
         id = 'dyno_wheel',
         at = { radial = true },
-        label = function() return DynoRig.running() and STOP or START end,
-        description = function() return DynoRig.running() and 'End the pull: the roller runs down' or 'Run the car on this dyno' end,
+        label = function() return DynoRig.driving() and STOP or START end,
+        description = function() return DynoRig.driving() and 'End the pull: the roller runs down' or 'Run the car on this dyno' end,
         icon = 'power',
         require = { vehicle = 'in' },
-        -- the driver, at a dyno, or with a run going
+        -- the driver, at a dyno, or with a run going on their car
         canInteract = function()
-            if DynoRig.running() then return true end
+            if DynoRig.driving() then return true end
             local veh = AutosDrivenCar()
             return veh ~= nil and DynoBay.at(veh) ~= nil
         end,

@@ -505,7 +505,7 @@ local function leave()
     arriving = arriving + 1
     here = false
     if #placed == 0 then return end
-    if DynoRig.running() then DynoRig.stop() end
+    DynoRig.stopAll()
     for _, b in ipairs(placed) do DynoBay.remove(b) end
     placed = {}
 end

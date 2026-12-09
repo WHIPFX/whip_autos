@@ -458,7 +458,7 @@ local function testRun(veh, spin, debug)
     end
     ---@cast car table
     undo[#undo + 1] = function() Whip.core:HideText() end
-    undo[#undo + 1] = function() DynoRig.stop() end      -- stopped half way, or the car left: the car comes down
+    undo[#undo + 1] = function() DynoRig.stop(veh) end      -- stopped half way, or the car left: the car comes down
 
     say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, %d gears, pulled in the top one (ratio %.3f), roller %.0f kg, turbo %s, nitrous x%.1f while its bottle is open',
         car.force, car.mass, car.flatVel, car.idle, car.limiter, car.gear, car.ratio, car.rollerKg,
@@ -495,6 +495,7 @@ end
 -- run then seats it on the drums. With one named, that bed is stood ahead of the car, to look at.
 
 local BED_AHEAD = 7.0      -- metres ahead of the car a named bed is stood
+local TEST_BED = 'test'    -- the key a bed stood with no place has (DynoBay.stand)
 local testBeds = {}        -- the beds this command stood, for `off`
 
 --- Every bed this command stood is taken away.
@@ -505,7 +506,7 @@ end
 
 local function testBed(veh, want)
     say('--- bed ---')
-    if DynoRig.running() then notify('A run is under way', 'error') return end
+    if DynoRig.driving() or DynoRig.on(TEST_BED) then notify('A run is under way', 'error') return end
     if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
     local at, heading = GetEntityCoords(veh), GetEntityHeading(veh)
     bedsOff()
@@ -618,7 +619,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
     elseif what == 'bed' then
         option = type(option) == 'string' and option:lower() or nil
         if option == 'off' then
-            if DynoRig.running() then notify('A run is under way', 'error') return end
+            if DynoRig.on(TEST_BED) then notify('A run is under way on it', 'error') return end
             bedsOff()
             notify('The dyno bed is gone')
         elseif option == nil or DynoBed.MODEL[option] then

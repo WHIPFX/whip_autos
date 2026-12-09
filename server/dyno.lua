@@ -149,7 +149,15 @@ local function onClaim(source, _, v, place, empty)
     end
     local c = holding(place)
     if c and c.source ~= source then return false, 'Someone else is using this dyno' end
-    dropAll(source)      -- one dyno to a game: one never given back is let go now
+    -- a game runs any number of dynos, one car to each: only this car's claim on another dyno matters
+    for other in pairs(claims) do
+        local o = other ~= place and holding(other)
+        if o and o.vehicleId == v.vehicleId then
+            if o.source ~= source then return false, 'This car is on another dyno' end
+            claims[other] = nil      -- never given back: let go now
+            endRun(other, nil, false)
+        end
+    end
     claims[place] = { source = source, vehicleId = v.vehicleId, at = os.time(), empty = empty == true }
     return true
 end

@@ -165,8 +165,9 @@ end
 -- A run on the car
 -- ============================================
 
---- The run under way, or nil:
----   veh, car, opts, turn     the car, as the model has it (DynoRig.read), the start's options, this run's number
+--- The runs this game runs, by car: one to a car and one to a dyno, any number at once (the driver's own, and empty
+--- cars started from dynos' buttons). A run:
+---   veh, car, opts           the car, as the model has it (DynoRig.read), the start's options
 ---   empty                    nobody at the wheel: started from the dyno, run by this game
 ---   cutAsked, cutDone        stopped as a pull's end (DynoRig.cut), and the coast begun for it
 ---   sim, run                 the model being stepped, and its readings so far
@@ -178,13 +179,33 @@ end
 ---   fightSince, fights, lostAt   when it was last put back outright and how often since, when control was lost
 ---   startedAt, going, n2o    the run's clock, whether it has started, the bottle as last told the server
 ---   asked                    the first driven wheel's turning last frame, for /whiplashdyno run debug
-local rig = nil
-local turns = 0      -- bumped by every start, so an older run's thread stops
-local starting = false   -- a start is waiting on the bed: no second one meanwhile
+local rigs = {}
+--- Starts waiting on the server, by car and by dyno: no second start on either meanwhile.
+local startingCar, startingBed = {}, {}
 
---- Is a run under way?
+--- The run on the dyno `key` this game runs, or nil.
+---@param key string
+---@return table|nil
+local function onBed(key)
+    for _, r in pairs(rigs) do
+        if r.key == key then return r end
+    end
+    return nil
+end
+
+--- Is this game running, or starting, a run on the dyno `key`?
+---@param key string
 ---@return boolean
-function DynoRig.running() return rig ~= nil end
+function DynoRig.on(key)
+    return startingBed[key] == true or onBed(key) ~= nil
+end
+
+--- Is the car this player drives on a run (theirs, at its wheel)?
+---@return boolean
+function DynoRig.driving()
+    local veh = AutosDrivenCar()
+    return veh ~= nil and rigs[veh] ~= nil
+end
 
 --- The car's nose up, in degrees.
 ---@param veh number
@@ -193,13 +214,12 @@ function DynoRig.pitchOf(veh)
     return math.deg(math.asin(math.max(-1.0, math.min(1.0, GetEntityForwardVector(veh).z))))
 end
 
---- The driven wheels turned with the roller, at `roll` of its speed on the limiter.
-local function turnWheels(roll)
-    ---@cast rig -nil
-    local speed = rig.spin * roll * rig.tyreRedline
-    local asked = rig.asked
-    for n, w in ipairs(rig.driven) do
-        local wrote = DynoWheels.spin(rig.veh, w.index, speed / w.radius)
+--- A run's driven wheels turned with the roller, at `roll` of its speed on the limiter.
+local function turnWheels(r, roll)
+    local speed = r.spin * roll * r.tyreRedline
+    local asked = r.asked
+    for n, w in ipairs(r.driven) do
+        local wrote = DynoWheels.spin(r.veh, w.index, speed / w.radius)
         if n == 1 then asked.index, asked.trueW, asked.drawnW = w.index, speed / w.radius, wrote or 0.0 end
     end
 end
@@ -277,21 +297,20 @@ function DynoRig.pin(veh, hold)
     return metres, degrees, 'held'
 end
 
---- The car kept at its hold for a frame of the run, and how far it drifted noted for the run's end.
+--- A run's car kept at its hold for a frame, and how far it drifted noted for the run's end.
 ---@return string|nil why  the car was taken away, or something else is holding it
-local function keep()
-    ---@cast rig -nil
-    local metres, degrees, how = DynoRig.pin(rig.veh, rig.hold)
+local function keep(r)
+    local metres, degrees, how = DynoRig.pin(r.veh, r.hold)
     if how == 'moved' then return MOVED_WHY end
-    local held = rig.held
+    local held = r.held
     if metres > held.metres then held.metres = metres end
     if degrees > held.degrees then held.degrees = degrees end
     if how == 'snapped' then
         held.snaps = held.snaps + 1
         local now = GetGameTimer()
-        if now - rig.fightSince > FIGHT_MS then rig.fightSince, rig.fights = now, 0 end
-        rig.fights = rig.fights + 1
-        if rig.fights >= FIGHT_SNAPS then return MOVED_WHY end
+        if now - r.fightSince > FIGHT_MS then r.fightSince, r.fights = now, 0 end
+        r.fights = r.fights + 1
+        if r.fights >= FIGHT_SNAPS then return MOVED_WHY end
     end
     return nil
 end
@@ -306,14 +325,13 @@ end
 --- The car held in `gear`, the way the gearbox computer holds one (client/power/gearbox.lua): GTA is given one gear
 --- and that gear the wanted one's ratio. Asking GTA's own box for a gear does not hold: it puts its own back within
 --- a few frames, and every change it makes is a gear change to the turbo, which dumps boost for it.
-local function holdGear(gear)
-    ---@cast rig -nil
-    local veh = rig.veh
-    if rig.inGear ~= gear or GetVehicleHighGear(veh) ~= 1 then
+local function holdGear(r, gear)
+    local veh = r.veh
+    if r.inGear ~= gear or GetVehicleHighGear(veh) ~= 1 then
         SetVehicleHighGear(veh, 1)
-        SetVehicleGearRatio(veh, 1, rig.car.ratios[gear] + 0.0)
-        if rig.inGear ~= gear then showGear(veh, gear) end
-        rig.inGear = gear
+        SetVehicleGearRatio(veh, 1, r.car.ratios[gear] + 0.0)
+        if r.inGear ~= gear then showGear(veh, gear) end
+        r.inGear = gear
     end
     if GetVehicleCurrentGear(veh) ~= 1 then
         SetVehicleNextGear(veh, 1)
@@ -325,11 +343,10 @@ end
 --- tops. Its wheels drop on their springs once it hangs, so its hold is moved over SETTLE_MS, from where the tyres
 --- are each frame.
 ---@return string|nil why  the car was taken away
-local function settle()
-    ---@cast rig -nil
-    local veh, seat, hold = rig.veh, rig.seat, rig.hold
+local function settle(r)
+    local veh, seat, hold = r.veh, r.seat, r.hold
     -- how this game turns a wheel, found while the car comes down, before the run needs it
-    if rig.driven[1] then DynoWheels.mode(veh, rig.driven[1].index) end
+    if r.driven[1] then DynoWheels.mode(veh, r.driven[1].index) end
     local front, rear = DynoBay.bottoms(veh, seat.wheels)
     local tilt = math.deg(math.atan(front - rear, seat.wheelbase))      -- nose up: the front tyres are the higher
     local wantPitch = math.max(-PITCH_MAX, math.min(PITCH_MAX, DynoRig.pitchOf(veh) - tilt))
@@ -341,19 +358,18 @@ local function settle()
     return nil
 end
 
---- The run's reading `i`, put on the car.
+--- A run's reading `i`, put on its car.
 ---@return string|nil why  the car was taken away, or something else is holding it
-local function frame(i)
-    ---@cast rig -nil
-    local veh, run = rig.veh, rig.run
-    if rig.opts.beforeFrame then rig.opts.beforeFrame(veh, i) end     -- the car as the game left it, before it is set
-    local why = keep()
+local function frame(r, i)
+    local veh, run = r.veh, r.run
+    if r.opts.beforeFrame then r.opts.beforeFrame(veh, i) end     -- the car as the game left it, before it is set
+    local why = keep(r)
     if why then return why end
-    if rig.own then holdGear(run.gear[i]) end
+    if r.own then holdGear(r, run.gear[i]) end
     SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     -- the pedal is the driver's: an empty car's engine is revved with no foot on it
-    if not rig.empty and run.throttle[i] > 0.05 then SetControlNormal(0, ACCELERATE, run.throttle[i] + 0.0) end
-    turnWheels(run.roll[i])     -- with the revs up to the coast; in it the roller runs down by itself
+    if not r.empty and run.throttle[i] > 0.05 then SetControlNormal(0, ACCELERATE, run.throttle[i] + 0.0) end
+    turnWheels(r, run.roll[i])     -- with the revs up to the coast; in it the roller runs down by itself
     -- (the drums and the screen are every game's: client/dyno_live.lua shows this run on them as on any other)
     return nil
 end
@@ -366,15 +382,15 @@ local function giveBack(place, step, finished)
     if place then TriggerServerEvent('whip_autos:server:dynoRelease', place, step or 0, finished == true) end
 end
 
---- Ends the run: the car comes down and is the driver's again. Every exit comes here; safe to call twice, and it
---- never waits. The car is seen to first and whip_core last, each part on its own: whip_core stopping may be why the
---- run ends.
+--- Ends a run: the car comes down and is its driver's again. Every exit comes here; safe to call twice, and it never
+--- waits. The car is seen to first and whip_core last, each part on its own: whip_core stopping may be why the run
+--- ends.
+---@param r table|nil  the run
 ---@param finished boolean|nil  the run played to its end
----@param why string|nil  why it ended, told to the driver; '' or nil tells them nothing
-local function release(finished, why)
-    local r = rig
-    if not r then return end
-    rig = nil
+---@param why string|nil  why it ended, told to the player; '' or nil tells them nothing
+local function release(r, finished, why)
+    if not r or rigs[r.veh] ~= r then return end
+    rigs[r.veh] = nil
     local veh = r.veh
     local here = DoesEntityExist(veh)
     if here then
@@ -426,6 +442,7 @@ local function refusal(veh, empty)
     if not rigOk then return 'This game cannot run the dyno' end
     if yes(IsEntityDead(PlayerPedId())) or Whip.core:IsPlayerDead() == true then return 'Not while you are down' end
     if not veh or not DoesEntityExist(veh) then return 'There is no car on the dyno' end
+    if rigs[veh] then return 'This car is on a run already' end
     if empty then
         if GetPedInVehicleSeat(veh, -1) ~= 0 then return 'Someone is at the wheel' end
     else
@@ -443,11 +460,11 @@ end
 --- Must the run end, this frame? Asked every frame of it, before the car is touched. A sentence to show, '' for an
 --- ending the player chose or already knows of, or nil to go on.
 ---@return string|nil why
-local function ending(veh)
-    ---@cast rig -nil
+local function ending(r)
+    local veh = r.veh
     if GetResourceState('whip_core') ~= 'started' then return '' end
     if not DoesEntityExist(veh) then return 'The vehicle is gone' end
-    if rig.empty then
+    if r.empty then
         if GetPedInVehicleSeat(veh, -1) ~= 0 then return 'Someone got in at the wheel' end
     else
         if yes(IsEntityDead(PlayerPedId())) then return '' end     -- a dead driver still sits in the seat
@@ -456,13 +473,13 @@ local function ending(veh)
     if yes(IsEntityDead(veh)) then return 'The vehicle is wrecked' end
     if not yes(GetIsVehicleEngineRunning(veh)) then return 'The engine stopped' end
     if yes(IsEntityAttached(veh)) or yes(IsVehicleAttachedToTrailer(veh)) then return MOVED_WHY end   -- a tow, a flatbed, a trailer
-    if rig.seat and rig.seat.bay.gone then return 'The dyno was taken away' end
+    if r.seat and r.seat.bay.gone then return 'The dyno was taken away' end
     if NetworkHasControlOfEntity(veh) then
-        rig.lostAt = nil
+        r.lostAt = nil
     else
         local now = GetGameTimer()
-        rig.lostAt = rig.lostAt or now
-        if now - rig.lostAt > CONTROL_MS then return 'Lost control of the vehicle' end
+        r.lostAt = r.lostAt or now
+        if now - r.lostAt > CONTROL_MS then return 'Lost control of the vehicle' end
     end
     return nil
 end
@@ -471,16 +488,16 @@ end
 -- Starting a run
 -- ============================================
 
-local claiming = nil     -- a dyno asked of the server while a start waits: given back if the start fails
-
 --- Everything a run needs before the car is touched: the checks, the car read, its seat on a bed, the bed asked of the
 --- server, control of the car, and for an empty car its engine. Waits. Answers { car, seat, claim }, or false and why
---- with nothing left changed: the bed is only set for the car (DynoBay.arrange) once the run starts.
+--- with nothing left changed: the bed is only set for the car (DynoBay.arrange) once the run starts. `pending.claim`
+--- holds a dyno asked of the server meanwhile, so a start that fails on an error gives it back too.
 ---@async
 ---@param anywhere boolean  no bed needed (the test bench's)
 ---@param empty boolean  nobody at the wheel: started from the dyno
+---@param pending table
 ---@return table|false ready, string|nil why
-local function prepare(veh, anywhere, empty)
+local function prepare(veh, anywhere, empty, pending)
     local refused = refusal(veh, empty)
     if refused then return false, refused end
 
@@ -489,8 +506,8 @@ local function prepare(veh, anywhere, empty)
     if not empty then GearboxPause(true) end
     local function undo(why)
         if not empty then GearboxPause(false) end
-        giveBack(claiming)
-        claiming = nil
+        giveBack(pending.claim)
+        pending.claim = nil
         return false, why
     end
 
@@ -502,7 +519,9 @@ local function prepare(veh, anywhere, empty)
     local bed = DynoBay.at(veh)
     if not bed and not anywhere then return undo('Drive onto a dyno first') end
     if bed then
-        if bed.inUse or DynoLive.busy(bed.key) then return undo('This dyno is in use') end
+        if bed.inUse or onBed(bed.key) or DynoLive.busy(bed.key) then return undo('This dyno is in use') end
+        if startingBed[bed.key] and pending.bed ~= bed.key then return undo('This dyno is being started') end
+        startingBed[bed.key], pending.bed = true, bed.key
         local fits, whyNot = DynoBay.seatFor(veh, bed)
         if not fits then return undo(whyNot or 'This vehicle cannot go on the dyno') end
         seat = fits
@@ -511,7 +530,7 @@ local function prepare(veh, anywhere, empty)
             -- one run to each of the shop's dynos: the server keeps who runs which, and sees an empty car's key
             local vehicleId, whyId = Whip.core:ResolveVehicle(veh)
             if not vehicleId then return undo(whyId or 'This vehicle cannot go on the dyno') end
-            claiming = bed.place
+            pending.claim = bed.place
             local got, whyClaim = Whip.core:Callback('whip_autos:dynoClaim', vehicleId, bed.place, empty == true)
             if not got then return undo(whyClaim or 'Someone else is using this dyno') end
         end
@@ -532,8 +551,8 @@ local function prepare(veh, anywhere, empty)
     if refused then return undo(refused) end
     if empty and not yes(GetIsVehicleEngineRunning(veh)) then return undo('The engine would not start') end
     if seat and (seat.bay.gone or seat.bay.inUse) then return undo('The dyno was taken away') end
-    local claim = claiming
-    claiming = nil
+    local claim = pending.claim
+    pending.claim = nil
     return { car = car, seat = seat, claim = claim }
 end
 
@@ -557,16 +576,18 @@ end
 ---@param opts table|nil
 ---@return table|false run, table|string car  the run and the car it is worked out from; or false and why not
 function DynoRig.start(veh, opts)
-    if rig or starting then return false, 'A run is under way' end
+    if not veh then return false, 'There is no car on the dyno' end
+    if rigs[veh] or startingCar[veh] then return false, 'This car is on a run already' end
     local empty = type(opts) == 'table' and opts.empty == true
-    starting = true
-    local ok, ready, why = pcall(prepare, veh, type(opts) == 'table' and opts.anywhere == true, empty)
-    starting = false
+    local pending = {}
+    startingCar[veh] = true
+    local ok, ready, why = pcall(prepare, veh, type(opts) == 'table' and opts.anywhere == true, empty, pending)
+    startingCar[veh] = nil
+    if pending.bed then startingBed[pending.bed] = nil end
     if not ok then
         print(('[whip_autos] the dyno could not start: %s'):format(tostring(ready)))
         if not empty then GearboxPause(false) end
-        giveBack(claiming)
-        claiming = nil
+        giveBack(pending.claim)
         return false, 'The dyno could not start'
     end
     if not ready then return false, why or 'The dyno could not start' end
@@ -577,10 +598,8 @@ function DynoRig.start(veh, opts)
     local sim = Dyno.begin(model)
     local run = sim.run
 
-    turns = turns + 1
-    local me = turns
-    rig = {
-        veh = veh, sim = sim, run = run, car = car, opts = type(opts) == 'table' and opts or {}, turn = me, empty = empty,
+    local rig = {
+        veh = veh, sim = sim, run = run, car = car, opts = type(opts) == 'table' and opts or {}, empty = empty,
         claim = ready.claim, fightSince = 0, fights = 0, n2o = false,
         asked = { index = 0, trueW = 0.0, drawnW = 0.0 },
         key = seat and seat.bay.key or nil,
@@ -593,6 +612,7 @@ function DynoRig.start(veh, opts)
         own = gearsOk and { high = GetVehicleHighGear(veh), first = GetVehicleGearRatio(veh, 1) } or nil,
     }
     if rig.own and not (type(rig.own.high) == 'number' and type(rig.own.first) == 'number' and rig.own.first > 0) then rig.own = nil end
+    rigs[veh] = rig
 
     if empty then
         SetVehicleKeepEngineOnWhenAbandoned(veh, true)      -- nobody at the wheel, and its engine runs on
@@ -626,13 +646,12 @@ function DynoRig.start(veh, opts)
         local finished, stop = false, nil
         --- One frame of the run: true once it has ended (`finished` and `stop` say how).
         local function tick()
-            stop = ending(veh)
+            stop = ending(rig)
             if stop then return true end
             local now = GetGameTimer()
-            ---@cast rig -nil
             if rig.settleUntil then
                 -- still being brought down onto the drums: the run's clock starts when that is done
-                stop = settle()
+                stop = settle(rig)
                 if stop then return true end
                 if now >= rig.settleUntil then
                     rig.settleUntil, rig.startedAt, rig.going = nil, now, true
@@ -661,17 +680,17 @@ function DynoRig.start(veh, opts)
                     return true
                 end
             end
-            stop = frame(run.count)
+            stop = frame(rig, run.count)
             if stop then return true end
             if rig.opts.onFrame then rig.opts.onFrame(run, run.count, t, rig.asked) end
             return false
         end
 
         local ok2, err = pcall(function()
-            while rig and rig.turn == me do
+            while rigs[veh] == rig do
                 local cost = WhipCost.start()   -- /whipcost
                 local over = tick()
-                WhipCost.stop('dyno: the run on the car', cost)
+                WhipCost.stop('dyno: a run on a car', cost)
                 if over then return end
                 Wait(0)
             end
@@ -680,47 +699,65 @@ function DynoRig.start(veh, opts)
             print(('[whip_autos] the dyno stopped on an error: %s'):format(tostring(err)))
             stop = 'The dyno stopped on an error'
         end
-        if rig and rig.turn == me then release(finished, stop) end
+        release(rig, finished, stop)
     end)
     return run, car
 end
 
---- Stops the run under way, if any: the car comes down at once.
----@param why string|nil  told to the driver
-function DynoRig.stop(why)
-    release(false, why)
+--- Stops the run on this car at once, if there is one: the car comes down.
+---@param veh number
+---@param why string|nil  told to the player
+function DynoRig.stop(veh, why)
+    release(rigs[veh], false, why)
 end
 
---- The run under way stopped as if its pull ended now: the roller runs down, the engine is revved on the way down as
---- after any pull, and the run ends by itself, its sheet saying it is incomplete. False when there is no run, or it
---- is already coasting.
+--- Stops every run this game runs, at once.
+function DynoRig.stopAll()
+    for _, r in pairs(rigs) do release(r, false) end
+end
+
+--- The run on the dyno `key` stopped as if its pull ended now: the roller runs down, the engine is revved on the way
+--- down as after any pull, and the run ends by itself, its sheet saying it is incomplete. False when this game runs
+--- no run there, or it is already coasting.
+---@param key string
 ---@return boolean
-function DynoRig.cut()
-    if not rig or rig.cutAsked then return false end
-    rig.cutAsked = true
+function DynoRig.cut(key)
+    local r = onBed(key)
+    if not r or r.cutAsked then return false end
+    r.cutAsked = true
     return true
 end
 
---- The dyno the run under way is on (its bed's key), or nil.
----@return string|nil key
-function DynoRig.on()
-    return rig and rig.key or nil
+--- The run on the car this player drives, stopped the same way (DynoRig.cut). False when it is on none.
+---@return boolean
+function DynoRig.cutDriving()
+    local veh = AutosDrivenCar()
+    local r = veh and rigs[veh]
+    if not r or r.cutAsked then return false end
+    r.cutAsked = true
+    return true
 end
 
 --- Someone at the dyno pressed stop (server/dyno.lua): the run this game runs there is cut short.
 RegisterNetEvent('whip_autos:client:dynoCut', function(place)
-    if rig and rig.claim == place then DynoRig.cut() end
+    for _, r in pairs(rigs) do
+        if r.claim == place and not r.cutAsked then r.cutAsked = true end
+    end
 end)
 
 -- This resource stopping mid-run: the car is let down. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
-    if res == GetCurrentResourceName() then release(false) end
+    if res == GetCurrentResourceName() then DynoRig.stopAll() end
 end)
 
 -- The driver died, or this player went back to character select, mid-run: the car comes down. An empty car's run
 -- goes on when the player who started it dies; anyone at the dyno can stop it. (whip_core's events on this game.)
-AddEventHandler('whip_core:player:died', function() if rig and not rig.empty then release(false) end end)
-AddEventHandler('whip_core:player:logout', function() release(false) end)
+AddEventHandler('whip_core:player:died', function()
+    for _, r in pairs(rigs) do
+        if not r.empty then release(r, false) end
+    end
+end)
+AddEventHandler('whip_core:player:logout', function() DynoRig.stopAll() end)
 
 --- A driver left the game mid-run, and this game has their car now: it may still hang with its weight taken away.
 --- Let down. Sent by the server only (server/dyno.lua).
@@ -728,7 +765,7 @@ RegisterNetEvent('whip_autos:client:dynoLetDown', function(netId)
     if type(netId) ~= 'number' or not NetworkDoesNetworkIdExist(netId) then return end
     local veh = NetworkGetEntityFromNetworkId(netId)
     if not veh or veh == 0 or not DoesEntityExist(veh) or not NetworkHasControlOfEntity(veh) then return end
-    if rig and rig.veh == veh then return end     -- this game's own run on it
+    if rigs[veh] then return end     -- this game's own run on it
     SetEntityVelocity(veh, 0.0, 0.0, 0.0)
     SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
     SetVehicleGravity(veh, true)
