@@ -17,7 +17,7 @@ DynoLive = {}
 
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
 local PLACES = { 'rwd', 'awd', 'fwd' }
-local FORWARD = 1              -- the sign of a wheel turning forward (client/dyno.lua's)
+local FORWARD = -1             -- the sign of a wheel turning forward (client/dyno.lua's)
 
 --- [key] = { id = the server's for it, car = the model's, look, at = this game's time its clock started, toggles = { { step, on } },
 --- endStep, finished, netId, own = this game's own run, sim, run, p = the next toggle, on = the bottle now,

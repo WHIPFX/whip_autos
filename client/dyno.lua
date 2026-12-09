@@ -26,9 +26,9 @@ DynoRig = {}
 
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 local LIFT = 0.25              -- metres the car hangs off the ground, with no bed under it
--- The sign of a wheel turning forward: the game's own engine drives a wheel this way. Turned the other way, the
--- engine pulls the wheel back toward it every frame (/whiplashdyno run debug shows it).
-local FORWARD = 1.0
+-- The sign of a wheel turning forward, as the game keeps it: FiveM's GetVehicleWheelSpeed is minus the turning speed
+-- times the tyre's radius.
+local FORWARD = -1.0
 
 -- On a bed: the car is put over its seat, then brought down onto the drum tops as its wheels drop on their springs.
 local HOVER = 0.01             -- metres of air left between a tyre and its drum

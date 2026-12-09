@@ -563,6 +563,7 @@ end
 ---   wheel    asked last frame (as drawn) > the game's turning speed now, rad/s; true = the run's speed this frame
 ---   tyre     the game's tyre speed, m/s;  press  its spring's compression (above 0: touching something)
 ---   bone     how far the wheel's picture turned since the last frame, degrees (+-180: no telling past half a turn)
+---   pedal    the car's throttle as the game has it;  brake  the wheel's brake pressure;  hand  the handbrake on (1)
 local function debugFrames(veh)
     local w = nil
     for _, wheel in ipairs(DynoBay.wheels(veh) or {}) do
@@ -571,10 +572,11 @@ local function debugFrames(veh)
     if not w then return nil end
     local canRot, canClutch = has('GetEntityBoneObjectRotation'), has('GetVehicleClutch')
     local canTyre, canPress = has('GetVehicleWheelSpeed'), has('GetVehicleWheelSuspensionCompression')
+    local canPedal, canBrake, canHand = has('GetVehicleThrottleOffset'), has('GetVehicleWheelBrakePressure'), has('GetVehicleHandbrake')
     local now = {}             -- this frame's reading, refilled each frame
     local lastRot, lastAsk, lastRevs = nil, nil, nil
-    local n, overridden, worst, still = 0, 0, 0.0, 0
-    say('dbg columns: t dt | phase | gear run game/top | clutch | revs asked>game | wheel asked>game (true) | tyre | press | bone')
+    local n, overridden, worst, still, braked, pedalMost = 0, 0, 0.0, 0, 0, 0.0
+    say('dbg columns: t dt | phase | gear run game/top | clutch | revs asked>game | wheel asked>game (true) | tyre | press | bone | pedal | brake | hand')
     return {
         before = function(v)
             now.wheel = GetVehicleWheelRotationSpeed(v, w.index)
@@ -583,6 +585,9 @@ local function debugFrames(veh)
             now.revs = GetVehicleCurrentRpm(v)
             now.gear, now.high = GetVehicleCurrentGear(v), GetVehicleHighGear(v)
             now.clutch = canClutch and GetVehicleClutch(v) or -1.0
+            now.pedal = canPedal and GetVehicleThrottleOffset(v) or -1.0
+            now.brake = canBrake and GetVehicleWheelBrakePressure(v, w.index) or -1.0
+            now.hand = canHand and (yes(GetVehicleHandbrake(v)) and 1 or 0) or -1
             local rot = canRot and GetEntityBoneObjectRotation(v, w.bone) or nil
             now.bone = 0.0
             if rot and lastRot then
@@ -601,14 +606,17 @@ local function debugFrames(veh)
                 if off > 1.0 then overridden = overridden + 1 end
             end
             if math.abs(now.bone) < 0.5 then still = still + 1 end
-            say('dbg %7.3f %.4f | %-5s | %d %d/%d | %.2f | %.3f>%.3f | %7.1f>%7.1f (%7.1f) | %5.1f | %.3f | %+6.1f',
+            if now.brake > 0.001 then braked = braked + 1 end
+            pedalMost = math.max(pedalMost, now.pedal)
+            say('dbg %7.3f %.4f | %-5s | %d %d/%d | %.2f | %.3f>%.3f | %7.1f>%7.1f (%7.1f) | %5.1f | %.3f | %+6.1f | %.2f | %.3f | %d',
                 t, GetFrameTime(), PHASE[r.phase[i]] or '?', r.gear[i], now.gear, now.high, now.clutch,
-                lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, asked.trueW, now.tyre, now.press, now.bone)
+                lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, asked.trueW, now.tyre, now.press, now.bone,
+                now.pedal, now.brake, now.hand)
             lastAsk, lastRevs = asked.drawnW, r.r[i]
         end,
         said = function()
-            return ('%d frames; the game had moved the wheel off what was asked (by over 1 rad/s) in %d, at most %.1f rad/s; the wheel\'s picture stood still in %d'):format(
-                n, overridden, worst, still)
+            return ('%d frames; the game had moved the wheel off what was asked (by over 1 rad/s) in %d, at most %.1f rad/s; the wheel\'s picture stood still in %d; the wheel was braked in %d; the game\'s throttle reached %.2f'):format(
+                n, overridden, worst, still, braked, pedalMost)
         end,
     }
 end
