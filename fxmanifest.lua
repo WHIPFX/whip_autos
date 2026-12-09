@@ -49,6 +49,7 @@ client_scripts {
     'client/main.lua',
     'client/dyno_screen.lua', -- the pictures on the dynos' screen stands (html/dyno/screen.html)
     'client/dyno_wheels.lua', -- a car's wheels on the dyno: which are driven, and turning them as this game takes it
+    'client/dyno_parts.lua', -- the dyno's moving parts: gauge needles, stack light, fan, lead screw; before dyno_bed.lua
     'client/dyno_bed.lua',  -- the dyno's bed stood in the world, with its drums and carriage; after dyno_screen.lua
     'client/dyno_live.lua', -- every dyno's run, worked out and shown on every game near it; after dyno_bed.lua
     'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua

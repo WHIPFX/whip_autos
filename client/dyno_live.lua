@@ -90,11 +90,12 @@ local function catchUp(r, upTo)
     return true
 end
 
---- Another game's run has ended here: its end told to the screen, its car let go of, and the run let go of (it is
---- worked out again if it is shown again).
-local function drawEnd(key, r)
+--- Another game's run has ended here: its end told to the screen and the bed's parts, its car let go of, and the run
+--- let go of (it is worked out again if it is shown again).
+local function drawEnd(key, r, b)
     r.drawn = true
     letGo(r)
+    DynoParts.ended(b, r.finished == true and r.cutStep == nil)
     local ok, err = pcall(r.sim.finish)
     if ok then DynoScreen.finish(key, r.run, r.finished == true)
     else print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
@@ -114,7 +115,7 @@ local function show(key, r, b, dt)
         end
         if not going or (r.endStep and r.run.count >= r.endStep) then
             if not going then r.finished = true end     -- played to its end here before the server said so
-            return drawEnd(key, r)
+            return drawEnd(key, r, b)
         end
     end
     local run = r.run
@@ -123,6 +124,7 @@ local function show(key, r, b, dt)
     if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
     local speed = now.roll * r.look.tyre
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
+    DynoParts.run(b, run, dt)       -- its gauges, its fan and its light
     DynoScreen.live(key, run)
     local veh = carOn(r)
     if veh then
@@ -320,6 +322,8 @@ function DynoLive.ownEnd(key, run, finished)
     local r = runs[key]
     if not r or not r.own then return end
     r.ended, r.drawn = true, true
+    local b = DynoBay.byKey(key)
+    if b then DynoParts.ended(b, finished and run.cut == nil) end
     DynoScreen.finish(key, run, finished)
     if r.final then adopt(key, r) end
 end

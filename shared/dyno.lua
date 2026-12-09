@@ -414,17 +414,32 @@ function Dyno.checkFigures(t)
     return f
 end
 
+local MAX_STRAPS = 4
+
 --- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
---- where the drums and the carriage go and which drums turn.
+--- where the drums and the carriage go and which drums turn, and its straps (DynoBay.straps: an eye's number each,
+--- and the car's end in the car's own space). A strap that does not check out is left off; the rest stand.
 ---@return table|nil look
 function Dyno.checkLook(t)
     if type(t) ~= 'table' then return nil end
     local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
-                   carriage = within(t.carriage, -5, 5), turns = {} }
+                   carriage = within(t.carriage, -5, 5), turns = {}, straps = {} }
     if not look.tyre then return nil end
     for i = 1, 2 do
         look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
         look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false
+    end
+    if type(t.straps) == 'table' then
+        for i = 1, MAX_STRAPS do
+            local s = t.straps[i]
+            if type(s) == 'table' then
+                local eye = math.tointeger(tonumber(s.eye) or 0)
+                local x, y, z = within(s.x, -2, 2), within(s.y, -4, 4), within(s.z, -1.5, 2.5)
+                if eye and eye >= 1 and eye <= 12 and x and y and z then
+                    look.straps[#look.straps + 1] = { eye = eye, x = x, y = y, z = z }
+                end
+            end
+        end
     end
     return look
 end

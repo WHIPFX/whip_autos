@@ -58,12 +58,65 @@ local function stepOf(r, step)
     return math.max(0, math.min(MAX_STEPS, stepNow(r) + SLACK_STEPS, math.floor(tonumber(step) or stepNow(r))))
 end
 
+-- ============================================
+-- The straps
+-- ============================================
+-- A run's car tied down to its bed's eyes while it runs, by whip_rope when it is running (none without it). The
+-- bed is every game's own prop, so the bed's end of each strap is a fixed point in the world, worked out here from
+-- the dyno's place; the car's end is on the car. Each is a little longer than the gap, so it hangs slack and never
+-- pulls on the car the rig holds.
+
+local STRAP_SLACK, STRAP_SPARE = 1.05, 0.05     -- a strap's length: the gap, this much longer, and this much more
+
+--- A point of a dyno's space, or a car's, in the world: turned by its heading about the upright, from its origin.
+local function turned(at, heading, p)
+    local h = math.rad(heading)
+    local c, s = math.cos(h), math.sin(h)
+    return vector3(at.x + p.x * c - p.y * s, at.y + p.x * s + p.y * c, at.z + p.z)
+end
+
+--- The run's straps, made: their ids on the run. Its game builds them first (`source`), as whip_rope does a player's.
+local function strapDown(place, r, source)
+    if GetResourceState('whip_rope') ~= 'started' or not r.netId or #r.look.straps == 0 then return end
+    local where = DynoBed.PLACE[place]
+    local at, heading = Config.Dyno[where.coords], tonumber(Config.Dyno[where.heading])
+    local eyes = DynoBed.STRAP.eyes[place]      -- a place's key is its bed's kind
+    local car = NetworkGetEntityFromNetworkId(r.netId)
+    if type(at) ~= 'vector3' or not heading or not eyes or not car or car == 0 or not DoesEntityExist(car) then return end
+    local carAt, carHeading = GetEntityCoords(car), GetEntityHeading(car)
+    r.straps = {}
+    for _, s in ipairs(r.look.straps) do
+        local eye = eyes[s.eye]
+        if eye then
+            local from = turned(at, heading, eye)
+            local gap = #(from - turned(carAt, carHeading, vector3(s.x, s.y, s.z)))
+            local ok, id = pcall(function()
+                return exports.whip_rope:CreateRope({
+                    origin = { type = 'fixed', pos = { x = from.x, y = from.y, z = from.z } },
+                    tail = { type = 'vehicle', netId = r.netId, offset = { x = s.x, y = s.y, z = s.z } },
+                    length = gap * STRAP_SLACK + STRAP_SPARE,
+                    player = source, kind = 'dyno_strap', locked = true, look = DynoBed.STRAP.look,
+                })
+            end)
+            if ok and id then r.straps[#r.straps + 1] = id end
+        end
+    end
+end
+
+--- A run's straps taken off.
+local function strapsOff(r)
+    if not r.straps then return end
+    for _, id in ipairs(r.straps) do pcall(function() exports.whip_rope:RemoveRope(id) end) end
+    r.straps = nil
+end
+
 --- A run ends at `step` (nil: where its clock is now), and every game is told.
 local function endRun(place, step, finished)
     local r = runs[place]
     if not r or r.endStep then return end
     r.endStep = stepOf(r, step)
     r.finished = finished == true
+    strapsOff(r)
     tellAll(place)
 end
 
@@ -173,9 +226,11 @@ local function onGo(source, _, place, figures, look)
     figures, look = Dyno.checkFigures(figures), Dyno.checkLook(look)
     if not figures or not look then return false, 'The dyno could not read this vehicle' end
     local def = exports.whip_core:GetVehicle(c.vehicleId)
+    if runs[place] then strapsOff(runs[place]) end
     lastId = lastId + 1
     runs[place] = { id = lastId, source = source, netId = def and def.netId or nil, car = figures, look = look,
                     at = GetGameTimer(), toggles = {} }
+    strapDown(place, runs[place], source)
     tellAll(place)
     return true
 end

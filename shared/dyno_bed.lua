@@ -35,6 +35,49 @@ DynoBed.MODEL = { rwd = 'whip_dyno_rwd', fwd = 'whip_dyno_fwd', awd = 'whip_dyno
 --- picture is a render target named like it without 'face_' (whip_dyno_rwd), drawn on by the script each frame.
 DynoBed.FACE = { rwd = 'whip_dyno_face_rwd', fwd = 'whip_dyno_face_fwd', awd = 'whip_dyno_face_awd' }
 
+-- The moving parts (client/dyno_parts.lua turns them). Each turns about its own Z: in the world it is the bed's or
+-- the stand's heading, then `tilt` about X, then its angle about Z.
+
+--- The stand's gauges, left to right from the front: a needle each, its pivot in the stand's space. A value `v` reads
+--- at 225 - 270 (v - lo) / (hi - lo) degrees from the needle's +X. AFR is not worked out by the model: the gauge
+--- shows a believable mixture from the pedal (client/dyno_parts.lua).
+DynoBed.NEEDLE = {
+    model = 'whip_dyno_needle', tilt = 21.24,
+    gauges = {
+        { key = 'rpm', at = vector3(-0.315, 0.0249, 1.0245), lo = 0.0, hi = 8.0 },     -- thousands
+        { key = 'boost', at = vector3(-0.225, 0.0249, 1.0245), lo = 0.0, hi = 30.0 },  -- psi
+        { key = 'afr', at = vector3(-0.135, 0.0249, 1.0245), lo = 10.0, hi = 20.0 },   -- air to fuel
+    },
+}
+--- The stand's stack light: a lit shell for each state, at the stand's origin; one shows at a time.
+DynoBed.LAMP = { ready = 'whip_dyno_lamp_green', run = 'whip_dyno_lamp_amber', stop = 'whip_dyno_lamp_red' }
+--- The fan at every bed's front edge: two rotors turning about the upright, their hubs in the bed's space.
+DynoBed.ROTOR = { model = 'whip_dyno_fan_rotor', at = { vector3(-0.45, 2.715, 0.44), vector3(0.45, 2.715, 0.44) } }
+--- The awd bed's lead screw, turned as the carriage moves: `lead` metres a turn, square at the carriage's `zeroAt`.
+DynoBed.SCREW = { model = 'whip_dyno_screw', at = vector3(0.0, 1.185, 0.115), tilt = -90.0, lead = 0.12, zeroAt = 1.30 }
+--- The straps that tie a car down for a run, made by whip_rope when it is running (server/dyno.lua): its look, and
+--- each bed's tie-down eyes in the bed's space.
+DynoBed.STRAP = {
+    look = { model = 'whip_dyno_strap', modelNoShadow = 'whip_dyno_strap_ns', thickness = 0.6 },
+    eyes = {},
+}
+do
+    local Z = 0.499
+    local alongBy = {
+        rwd = { -2.08, -1.05, -0.3, 0.5, 1.3, 2.1 },
+        fwd = { -1.9, -1.1, -0.3, 0.5, 1.2, 2.2 },
+        awd = { -2.08, -1.05, -0.45, 0.08 },      -- the rear half only: the front axle rides the carriage
+    }
+    for kind, along in pairs(alongBy) do
+        local eyes = {}
+        for _, y in ipairs(along) do
+            eyes[#eyes + 1] = vector3(-1.36, y, Z)
+            eyes[#eyes + 1] = vector3(1.36, y, Z)
+        end
+        DynoBed.STRAP.eyes[kind] = eyes
+    end
+end
+
 --- The shop's dynos: each one's key (its bed's kind) and where Config.Dyno keeps its place and its facing. A list, in
 --- the order they stand; DynoBed.PLACE has the same by key.
 DynoBed.PLACES = {

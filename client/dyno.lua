@@ -712,7 +712,8 @@ function DynoRig.start(veh, opts)
         DynoBay.grip(seat.bay, false)       -- nothing under the car from here to the end of the run
         rig.seat, rig.settleUntil = seat, GetGameTimer() + SETTLE_MS
         rig.hold = DynoRig.place(seat.x, seat.y, z, 0.0, seat.heading)
-        rig.look = { tyre = rig.tyreRedline, spin = rig.spin, drums = seat.drums, carriage = seat.carriage, turns = seat.turns }
+        rig.look = { tyre = rig.tyreRedline, spin = rig.spin, drums = seat.drums, carriage = seat.carriage, turns = seat.turns,
+                     straps = rig.claim and DynoBay.straps(seat) or nil }     -- the shop's dynos: the server ties it down
     else
         local pitch = DynoRig.pitchOf(veh)
         SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + LIFT, false, false, false)
