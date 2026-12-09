@@ -450,10 +450,11 @@ function engineByModel(model) {
     return engines.find((e) => e.model === model) || null;
 }
 
-// "344 hp · 608 Nm" (server/engines.lua works both out), or '' when the list has no figures.
+// "344 hp · 282 lb-ft", as the dyno reads the engine (server/engines.lua and client/tuning.lua work them out), or ''
+// when the list has no figures.
 function enginePower(e) {
     if (!e || !(e.hp > 0) || !(e.torque > 0)) return '';
-    return `${e.hp.toLocaleString('en-US')} hp · ${e.torque.toLocaleString('en-US')} Nm`;
+    return `${e.hp.toLocaleString('en-US')} hp · ${e.torque.toLocaleString('en-US')} lb-ft`;
 }
 
 // While the search box has focus, Lua stops passing keys to the game (else W would rev the car).

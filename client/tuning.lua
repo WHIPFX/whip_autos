@@ -658,16 +658,40 @@ end
 -- The shop's engine list
 
 --- { model, label, class, hp, torque, soundOnly } per engine, fetched once from the server, and again
---- after the hidden or sound-only classes change in /whip.
+--- after the hidden or sound-only classes change in /whip. The server works out hp; torque is added here.
 local _engineList = nil
 Whip.onConfigChanged('Tuning.HiddenEngineClasses', function() _engineList = nil end)
 Whip.onConfigChanged('Tuning.SoundOnlyEngineClasses', function() _engineList = nil end)
 
+-- An engine's torque as the dyno reads it (client/dyno.lua): lb-ft, flat up to TORQUE_AT of the revs, where its
+-- horsepower (server/engines.lua) peaks, so hp x 5252 / the rpm there. The rpm go by the engine's own rev range
+-- (whip_core's, as its dial has it), LIMITER_RPM when whip_core cannot say.
+local TORQUE_AT, LIMITER_RPM = 0.8, 8000
+local TORQUE_BATCH = 100        -- engines worked out between frames (each asks whip_core once)
+
+---@async
+local function addTorque(list)
+    local ranges = Whip.has('GetEngineRevRange')
+    for i, e in ipairs(list) do
+        local limiter = LIMITER_RPM
+        if ranges and type(e.model) == 'string' then
+            local range = Whip.core:GetEngineRevRange(e.model)     -- a local first: false or a table
+            if type(range) == 'table' and type(range.max) == 'number' and range.max > 0 then limiter = range.max * 1000 end
+        end
+        e.torque = type(e.hp) == 'number' and math.floor(e.hp * 5252 / (TORQUE_AT * limiter) + 0.5) or nil
+        if i % TORQUE_BATCH == 0 then Wait(0) end
+    end
+end
+
 --- The engine list, fetched the first time. Waits on the server; Session.open may.
+---@async
 function Tuning.engineList()
     if _engineList then return _engineList end
     local list = Whip.core:Callback('whip_autos:engineList')
-    if type(list) == 'table' and #list > 0 then _engineList = list end
+    if type(list) == 'table' and #list > 0 then
+        addTorque(list)
+        _engineList = list
+    end
     return _engineList
 end
 

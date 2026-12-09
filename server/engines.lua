@@ -10,8 +10,8 @@ local SCHEMA = 1
 
 local store = { schema = SCHEMA, engines = {} }
 
---- The shop's list (model, label, class, hp, torque), built once per change (of engines.json, or of the
---- hidden or sound-only classes in /whip).
+--- The shop's list (model, label, class, hp), built once per change (of engines.json, or of the hidden or
+--- sound-only classes in /whip).
 local listCache = nil
 Whip.onConfigChanged('Tuning.HiddenEngineClasses', function() listCache = nil end)
 Whip.onConfigChanged('Tuning.SoundOnlyEngineClasses', function() listCache = nil end)
@@ -39,21 +39,19 @@ function Engines.data(model)
     return TuningEngineData(model, e, TuningEngineSound(model))
 end
 
---- An engine's horsepower and torque (Nm), worked out from its handling: GTA keeps neither. Torque is
---- the community's reading of drive force (GTAMods wiki: fInitialDriveForce = wheel torque Nm ÷ weight kg),
---- so drive force × the donor's weight, which an engine swap carries over (TuningEngineSet). Horsepower
---- is that torque pushing (× g × 0.9, the top gear) at 80% of the top-gear redline speed
---- (fInitialDriveMaxFlatVel × 1.2 ÷ 0.9 km/h), where GTA's flat torque curve starts to fall.
---- nil, nil when engines.json lacks a figure.
----@return integer|nil hp, integer|nil torque
+--- An engine's horsepower, worked out from its handling (GTA keeps none) as the dyno reads it at its peak
+--- (shared/dyno.lua): the drive force × the donor's weight (which an engine swap carries over: TuningEngineSet)
+--- × g × 0.9 (the top gear), pushing at 80% of the top-gear redline speed (fInitialDriveMaxFlatVel × 1.2 ÷ 0.9
+--- km/h), where GTA's flat push starts to fall. Its torque goes by its rev range, which each player's game knows
+--- (client/tuning.lua). nil when engines.json lacks a figure.
+---@return integer|nil hp
 local function power(e)
     local drive = type(e.drive) == 'table' and e.drive or {}
     local force, flatVel, mass = tonumber(drive.fInitialDriveForce), tonumber(drive.fInitialDriveMaxFlatVel), tonumber(e.mass)
-    if not force or not flatVel or not mass then return nil, nil end
-    local torque = force * mass
+    if not force or not flatVel or not mass then return nil end
     local metresPerSecond = 0.8 * flatVel * 1.2 / 0.9 / 3.6
-    local watts = torque * 9.81 * 0.9 * metresPerSecond
-    return math.floor(watts / 745.7 + 0.5), math.floor(torque + 0.5)
+    local watts = force * mass * 9.81 * 0.9 * metresPerSecond
+    return math.floor(watts / 745.7 + 0.5)
 end
 
 --- Every engine the shop lists, sorted by label.
@@ -64,8 +62,7 @@ function Engines.list()
     local out = {}
     for model, e in pairs(store.engines) do
         if not hidden[e.class] then
-            local hp, torque = power(e)
-            out[#out + 1] = { model = model, label = e.label, class = e.class, hp = hp, torque = torque,
+            out[#out + 1] = { model = model, label = e.label, class = e.class, hp = power(e),
                               soundOnly = TuningSoundOnlyClass(e.class) or nil }
         end
     end
