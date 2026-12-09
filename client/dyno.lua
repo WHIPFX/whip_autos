@@ -27,6 +27,8 @@
 DynoRig = {}
 
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
+local TURBO_SLOT = 18          -- GTA's own turbo part (a mod slot)
+local TURBO_PART = 0.1         -- the drive force it adds, on top of the engine upgrades (measured)
 local LIFT = 0.25              -- metres the car hangs off the ground, with no bed under it (the test bench's)
 local FORWARD = DynoWheels.FORWARD
 
@@ -102,10 +104,33 @@ local function rollerKg(class)
     return math.max(20, math.min(20000, kg))
 end
 
---- The car as the model wants it (shared/dyno.lua), read from the game.
+--- The car's engine as its driver has it. whip_autos' engine swap and the top speed bonus are handling layers on the
+--- car a player drives (client/tuning.lua, client/power/top_speed.lua): with this player at the wheel the game has
+--- them on; a car nobody sits in has its stock handling here, so they are worked out the same way the layers work
+--- them (TuningEngineSet, TopSpeedFlatVel), and the run reads the same either way. Its gears are the game's: the
+--- swap's gear count is not, but the pull's power and torque do not depend on the gearing (only how long it takes).
+---   force       the drive force as fitted: GTA multiplies the handling's by the engine upgrades and adds its own
+---               turbo part's on top (measured with /whiplashdyno read)
+---   flatVel     the engine's own, without the top speed bonus, so the power agrees with the engine swap list's
+---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
+---@return number force, number flatVel, number gearFlatVel, number inertia
+local function engineOf(veh, mass)
+    local driven = AutosDrivenCar() == veh
+    local set = not driven and TuningEngineSet(Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY), mass) or nil
+    local bonus = TopSpeedFlatVel(veh)
+    local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
+    local fitted = type(GetVehicleAcceleration) == 'function' and GetVehicleAcceleration(veh) or live
+    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia') end
+    if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia') end
+    local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
+    local upgrades = live > 0 and (fitted - turboPart) / live or 1.0
+    return set.fInitialDriveForce * upgrades + turboPart, set.fInitialDriveMaxFlatVel,
+        set.fInitialDriveMaxFlatVel + bonus, set.fDriveInertia
+end
+
+--- The car as the model wants it (shared/dyno.lua), read from the game, as its driver has it (engineOf).
 ---   idle, limiter   the engine's rev range, whip's rev dial's for it
----   force     the drive force as fitted: GTA counts engine upgrades and its own turbo part into it
----   flatVel   the engine's own: without whip's top speed bonus, so the power agrees with the engine swap list's
+---   force, flatVel, gearFlatVel, inertia   engineOf's
 ---   nitrous   the torque a bottle gives while it is open (the Nitrous settings'), whether or not the car has one
 ---   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`
 ---@param veh number
@@ -114,10 +139,10 @@ function DynoRig.read(veh)
     local class = GetVehicleClass(veh)
     if not PowerClasses[class] then return false, 'The dyno takes cars and motorbikes' end
 
-    local force = type(GetVehicleAcceleration) == 'function' and GetVehicleAcceleration(veh) or handling(veh, 'fInitialDriveForce')
     local mass = handling(veh, 'fMass')
-    local flatVel = handling(veh, 'fInitialDriveMaxFlatVel') - TopSpeedFlatVel(veh)
-    if not (type(force) == 'number' and force > 0 and type(mass) == 'number' and mass > 0 and flatVel > 0) then
+    if not (type(mass) == 'number' and mass > 0) then return false, 'This vehicle has no engine to measure' end
+    local force, flatVel, gearFlatVel, inertia = engineOf(veh, mass)
+    if not (type(force) == 'number' and force > 0 and flatVel > 0) then
         return false, 'This vehicle has no engine to measure'
     end
 
@@ -125,7 +150,7 @@ function DynoRig.read(veh)
     local ratios = gearRatios(veh)
     local idle, limiter = revRange(veh)
     return {
-        force = force, mass = mass, flatVel = flatVel, inertia = handling(veh, 'fDriveInertia'),
+        force = force, mass = mass, flatVel = flatVel, gearFlatVel = gearFlatVel, inertia = inertia,
         idle = idle, limiter = limiter,
         turbo = TuningTurboStage(turbo), nitrous = PowerNitrous.torque,
         ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
@@ -560,7 +585,7 @@ function DynoRig.start(veh, opts)
         spin = (type(opts) == 'table' and opts.spin == -1) and -FORWARD or FORWARD,
         -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
         -- revs the game reads off the wheels are the revs set
-        tyreRedline = handling(veh, 'fInitialDriveMaxFlatVel') * 1.2 / (3.6 * car.ratio),
+        tyreRedline = car.gearFlatVel * 1.2 / (3.6 * car.ratio),
         -- the car's gearbox as GTA has it, put back when the run ends; nil for a game that cannot hold a gear
         own = gearsOk and { high = GetVehicleHighGear(veh), first = GetVehicleGearRatio(veh, 1) } or nil,
     }
