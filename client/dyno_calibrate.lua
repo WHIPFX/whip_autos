@@ -20,6 +20,7 @@ DynoCalibrate = {}
 local KVP = 'whip_autos:dyno_calibrate'
 local SAMPLE_MS = 50
 local MAX_S = 75                  -- the longest a run goes on
+local PAST_100_S = 1.0            -- how long a run goes on once past 100 mph
 -- At top speed: on the limiter in its top gear for LIMITER_S, or gaining less than PLATEAU_MS over PLATEAU_S with the
 -- throttle down all that time and no gear change in it (a change loses speed while the clutch is in), after MIN_S.
 local PLATEAU_S = 4.0
@@ -275,6 +276,8 @@ local function runOne(n, c, start)
         if v > top then top = v end
         if not t60 and v * MPH >= 60.0 then t60 = t end
         if not t100 and v * MPH >= 100.0 then t100 = t end
+        -- the dyno's road run is 0-30, 0-60 and 0-100: a little past 100 is all the fit needs
+        if t100 and t - t100 >= PAST_100_S then ended = 'reached 100' break end
         if now >= nextAt then
             nextAt = now + SAMPLE_MS
             local throttle = GetVehicleThrottleOffset(veh)
