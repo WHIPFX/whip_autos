@@ -17,7 +17,8 @@
 --   * Anyone at a dyno can stop its run (whip_autos:server:dynoStop): the game running it is asked to cut it short.
 --   * Its settings (whip_autos:server:dynoSettings, set by anyone at it): build boost, and auto nitrous from an rpm.
 --     A run takes them as it claims the dyno, with the seconds the car's real bottle holds, and every game works the
---     run out with them; what auto nitrous burned is worked out again here at the run's end and taken off the bottle.
+--     run out with them. What auto nitrous burns comes off the bottle as it burns: this file steps its own copy of
+--     the run a little behind its clock and bills it every BILL_MS, and settles it exactly at the run's end.
 -- Every way a run's game goes ends it and gives the dyno back: a release, the driver leaving the seat or dying,
 -- logging out, disconnecting. A game that disconnects mid-run left the car hung with its weight taken away; the game
 -- that takes the car over is asked to let it down (whip_autos:client:dynoLetDown).
@@ -115,18 +116,88 @@ end
 --- What auto nitrous burned of the car's real bottle, taken off it: the run worked out again here from what every
 --- game has (never the client's count), as the bottle's own burn is billed on the road. An emptied bottle comes off
 --- the car, as one burned dry on the road does.
-local function billNitrous(r)
+local BILL_MS = 250
+local BILL_LAG = math.floor(0.4 / Dyno.STEP)    -- steps behind the run's clock: a stop is heard before it is billed past
+local billing = false
+
+--- Seconds of nitrous taken off a car's bottle (negative: put back). An emptied bottle comes off the car, as one burned
+--- dry on the road does; nothing is put back on a car whose bottle has gone.
+local function bottleTake(vehicleId, seconds)
+    if seconds == 0 or exports.whip_core:HasVehicleStat(vehicleId, 'nitro') ~= true then return end
+    local amount = seconds * PowerNitrous.burnPerSec
+    local left = (tonumber(exports.whip_core:GetVehicleStat(vehicleId, 'nitro')) or 0) - amount
+    if left <= 0.01 then
+        exports.whip_core:ClearVehicleStat(vehicleId, 'nitro')
+    else
+        exports.whip_core:AddVehicleStat(vehicleId, 'nitro', -amount, 'whip_autos:dyno')
+    end
+end
+
+--- A run's own copy stepped to `upTo`, its bottle opened and shut and cut short at the steps it was, as every game
+--- steps it (Dyno.replay's way); one marked `redo` is worked out again from its start first.
+local function stepBill(r, upTo)
+    local b = r.bill
+    if b.redo then b.sim, b.p, b.on, b.redo = Dyno.begin(Dyno.carOf(r.car), r.settings), 1, false, false end
+    local sim = b.sim
+    local run = sim.run
+    while run.count < upTo do
+        local k = run.count + 1
+        while r.toggles[b.p] and r.toggles[b.p].step <= k do
+            b.on = r.toggles[b.p].on == true
+            b.p = b.p + 1
+        end
+        if r.cutStep and k >= r.cutStep and not run.cut then sim.cut() end
+        if not sim.step(b.on) then break end
+    end
+end
+
+--- What a run's auto nitrous has burned up to `upTo`, taken off the bottle less what was taken already.
+local function billTo(r, upTo)
+    if r.bill.sim.run.count > upTo then r.bill.redo = true end     -- billed past its end: worked out again
+    stepBill(r, upTo)
+    local used = r.bill.sim.run.autoNitrous
+    bottleTake(r.vehicleId, used - r.bill.billed)
+    r.bill.billed = used
+end
+
+--- Every BILL_MS while a run with auto nitrous goes: each billed up to BILL_LAG behind its clock.
+local function billLoop()
+    if billing then return end
+    billing = true
+    CreateThread(function()
+        while true do
+            Wait(BILL_MS)
+            local any = false
+            for place, r in pairs(runs) do
+                if r.bill and not r.endStep then
+                    any = true
+                    local ok, err = pcall(billTo, r, stepNow(r) - BILL_LAG)
+                    if not ok then
+                        print(('[whip_autos] the %s dyno\'s nitrous could not be billed: %s'):format(place, tostring(err)))
+                        r.bill = nil
+                    end
+                end
+            end
+            if not any then break end
+        end
+        billing = false
+    end)
+end
+
+--- A run's auto nitrous billed as it burns, from its start (onGo).
+local function startBill(r)
     local s = r.settings
     if not (s and s.nosRpm > 0 and s.bottle > 0 and r.vehicleId) then return end
-    local ok, run = pcall(Dyno.replay, Dyno.carOf(r.car), s, r.toggles, r.cutStep, r.endStep)
-    if not ok or type(run) ~= 'table' or not (run.autoNitrous > 0) then return end
-    local burned = run.autoNitrous * PowerNitrous.burnPerSec
-    local left = (tonumber(exports.whip_core:GetVehicleStat(r.vehicleId, 'nitro')) or 0) - burned
-    if left <= 0.01 then
-        exports.whip_core:ClearVehicleStat(r.vehicleId, 'nitro')
-    else
-        exports.whip_core:AddVehicleStat(r.vehicleId, 'nitro', -burned, 'whip_autos:dyno')
-    end
+    r.bill = { sim = Dyno.begin(Dyno.carOf(r.car), s), p = 1, on = false, billed = 0.0 }
+    billLoop()
+end
+
+--- The run's end: its auto nitrous billed to the end exactly, and the difference settled.
+local function billNitrous(r)
+    if not r.bill then return end
+    local ok, err = pcall(billTo, r, r.endStep)
+    if not ok then print(('[whip_autos] a dyno run\'s nitrous could not be billed: %s'):format(tostring(err))) end
+    r.bill = nil
 end
 
 --- A run ends at `step` (nil: where its clock is now), and every game is told.
@@ -264,6 +335,7 @@ local function onGo(source, _, place, figures, look)
     runs[place] = { id = lastId, source = source, netId = def and def.netId or nil, vehicleId = c.vehicleId, car = figures,
                     look = look, settings = c.settings, at = GetGameTimer(), toggles = {} }
     strapDown(place, runs[place], source)
+    startBill(runs[place])
     tellAll(place)
     return true
 end
@@ -284,6 +356,7 @@ local function onNitrous(source, _, place, step, on)
     step = stepOf(r, step)
     if last and step < last.step then step = last.step end
     r.toggles[#r.toggles + 1] = { step = step, on = on }
+    if r.bill and r.bill.sim.run.count >= step then r.bill.redo = true end     -- heard after it was billed past
     TriggerClientEvent('whip_autos:client:dynoNitrous', -1, place, step, on)
 end
 
@@ -292,6 +365,8 @@ local function onCut(source, _, place, step)
     local r = ownRun(source, place)
     if not r or r.cutStep then return end
     r.cutStep = stepOf(r, step)
+    -- its nitrous billed past the cut: worked out again (what it took past it goes back)
+    if r.bill and r.bill.sim.run.count >= r.cutStep then r.bill.redo = true end
     tellAll(place)
 end
 
