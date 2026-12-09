@@ -47,8 +47,18 @@ local function carOn(r)
     return veh
 end
 
+--- The nitrous flames on a run's car while its bottle is open (client/power/nitrous.lua), asked for as the dyno's:
+--- every game that shows the run draws them itself, from the run. `veh` nil: none.
+local function flames(r, veh)
+    if veh == r.flaming then return end
+    if r.flaming then NitrousFlames(r.flaming, 'dyno', false) end
+    if veh then NitrousFlames(veh, 'dyno', true) end
+    r.flaming = veh
+end
+
 --- Another game's car let go of: its weight back, its wheels still.
 local function letGo(r)
+    flames(r, nil)
     if r.veh and DoesEntityExist(r.veh) and r.light then
         SetVehicleGravity(r.veh, true)
         for _, w in ipairs(r.wheels or {}) do DynoWheels.stop(r.veh, w.index) end
@@ -131,6 +141,9 @@ local function show(key, r, b, dt)
         for _, w in ipairs(r.wheels) do DynoWheels.spin(veh, w.index, r.look.spin * speed / w.radius) end
         SetVehicleCurrentRpm(veh, now.r + 0.0)
     end
+    -- the bottle's flames on the car: another game's (as this game has it) or this game's own
+    local car = veh or (r.own and r.ownVeh) or nil
+    flames(r, (car and now.nitrous and DoesEntityExist(car)) and car or nil)
 end
 
 --- Each frame while a run is going on a bed standing here, or one's end is still to be worked out.
@@ -330,10 +343,12 @@ end
 ---@param run table  the rig's (Dyno.begin's), filled as it goes
 ---@param car table  the model's car (Dyno.carOf)
 ---@param look table  { tyre, spin, drums, carriage, turns }
-function DynoLive.own(key, run, car, look)
+---@param veh number  the car itself, for its nitrous flames
+function DynoLive.own(key, run, car, look, veh)
     local old = runs[key]
     if old then letGo(old) end
-    runs[key] = { own = true, run = run, car = car, look = look, at = GetGameTimer(), toggles = {}, shown = true }
+    runs[key] = { own = true, run = run, car = car, look = look, at = GetGameTimer(), toggles = {}, shown = true,
+                  ownVeh = veh }
     DynoScreen.start(key, run, car)
     loop()
 end
@@ -346,6 +361,7 @@ function DynoLive.ownEnd(key, run, finished)
     local r = runs[key]
     if not r or not r.own then return end
     r.ended, r.drawn = true, true
+    flames(r, nil)
     local b = DynoBay.byKey(key)
     if b then DynoParts.ended(b, finished and run.cut == nil) end
     DynoScreen.finish(key, run, finished)

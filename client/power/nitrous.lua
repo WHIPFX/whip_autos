@@ -72,13 +72,14 @@ end
 -- time (citizenfx/fivem#2482). Every client draws them itself, because the networked looped ptfx
 -- native draws for its caller only on FiveM: the driver announces on/off and the server relays it to
 -- players near the car (server/power/nitrous.lua). Decoration only; every call is guarded.
+-- Anything that opens a bottle asks for them through NitrousFlames (one set a car, however many ask):
+-- this player's key, another player's relayed burn, a dyno run's bottle on every game showing it.
 
 local FLAME_ASSET = 'veh_xs_vehicle_mods'
 local FLAME_FX    = 'veh_nitrous'
-local flames       = {}         -- looped effect handles on the car this client is boosting
-local remoteFlames = {}         -- [netId] = { handles, entity, at }: other players' boosting cars
 local REMOTE_MAX_MS   = 25000   -- a remote car's flames go out after this: covers a lost "off"
 local ANNOUNCE_GAP_MS = 150     -- at most one on/off per this, matching the server's rateLimit
+local LIT_CHECK_MS    = 1000    -- how often the burning cars are looked at: gone, a lost "off", flames still to draw
 
 --- Is this bone somewhere other than the car's own origin? No exhaust sits on the root: on Enhanced
 --- _GET_VEHICLE_EXHAUST_BONE can answer it, and the flames then come out of the middle of the car.
@@ -170,6 +171,65 @@ local function putOut(handles)
     for _, h in ipairs(handles) do pcall(StopParticleFxLooped, h, false) end
 end
 
+-- ---- Who wants flames on a car ----
+--
+-- Anything in whip_autos that opens a bottle asks for the flames on that car under a name of its own: 'key' (this
+-- player's boost), 'remote' (another player's, relayed by the server), 'dyno' (a dyno run's bottle, on every game
+-- that shows the run: client/dyno_live.lua). They burn while anything asks and go out when the last lets go, so two
+-- asking at once draw one set.
+
+local lit = {}            -- [car] = { who = { [name] = true }, handles, remoteAt = when a remote "on" came }
+local litWatch = false
+
+--- Every LIT_CHECK_MS while a car burns: a car gone is forgotten, a remote "on" whose "off" was lost goes out, and a
+--- car whose flames could not be drawn yet (the effect still loading) gets them.
+local function watchLit()
+    if litWatch then return end
+    litWatch = true
+    CreateThread(function()
+        while next(lit) do
+            Wait(LIT_CHECK_MS)
+            local now = GetGameTimer()
+            for veh, c in pairs(lit) do
+                if not DoesEntityExist(veh) then
+                    putOut(c.handles)
+                    lit[veh] = nil
+                else
+                    if c.who.remote and now - (c.remoteAt or now) > REMOTE_MAX_MS then NitrousFlames(veh, 'remote', false) end
+                    if lit[veh] and #c.handles == 0 then c.handles = drawFlames(veh) end
+                end
+            end
+        end
+        litWatch = false
+    end)
+end
+
+--- The nitrous flames on a car, on this game, asked for or let go by `who` ('key', 'remote', 'dyno', ...). They burn
+--- while anything asks.
+---@param veh number
+---@param who string
+---@param on boolean
+function NitrousFlames(veh, who, on)
+    if not veh or veh == 0 then return end
+    local c = lit[veh]
+    if on then
+        if not DoesEntityExist(veh) then return end
+        if not c then
+            c = { who = {}, handles = drawFlames(veh) }
+            lit[veh] = c
+            watchLit()
+        end
+        c.who[who] = true
+        if who == 'remote' then c.remoteAt = GetGameTimer() end
+    elseif c then
+        c.who[who] = nil
+        if next(c.who) == nil then
+            putOut(c.handles)
+            lit[veh] = nil
+        end
+    end
+end
+
 local announced, wantAnnounced, announcedAt, announceQueued = false, false, -1e9, false
 
 --- Tell the server this car's flames are on or off: at most one message per ANNOUNCE_GAP_MS, and the
@@ -192,59 +252,42 @@ local function announceFlames(on)
     TriggerServerEvent('whip_autos:server:nitroFlames', on)
 end
 
+local keyFlames = nil    -- the car this player's own boost has asked flames for
+
 local function stopFlames()
-    putOut(flames)
-    flames = {}
+    if keyFlames then NitrousFlames(keyFlames, 'key', false) end
+    keyFlames = nil
     announceFlames(false)
 end
 
 local function startFlames(veh)
-    putOut(flames)
-    flames = drawFlames(veh)
+    if keyFlames and keyFlames ~= veh then NitrousFlames(keyFlames, 'key', false) end
+    keyFlames = veh
+    NitrousFlames(veh, 'key', true)
     announceFlames(true)
 end
 
-local function putOutRemote(netId)
-    local r = remoteFlames[netId]
-    if not r then return end
-    remoteFlames[netId] = nil
-    putOut(r.handles)
-end
-
---- Puts out remote flames whose car went or whose "off" was lost. Runs only while there are some.
-local remoteWatch = false
-local function watchRemote()
-    if remoteWatch then return end
-    remoteWatch = true
-    CreateThread(function()
-        while next(remoteFlames) do
-            Wait(1000)
-            local now = GetGameTimer()
-            for netId, r in pairs(remoteFlames) do
-                if not DoesEntityExist(r.entity) or now - r.at > REMOTE_MAX_MS then putOutRemote(netId) end
-            end
-        end
-        remoteWatch = false
-    end)
-end
+local remoteCars = {}     -- [netId] = the car a relayed "on" lit, so its "off" finds it after it streams out
 
 --- A player near us started or stopped a burn (relayed by the server; never our own car).
 RegisterNetEvent('whip_autos:client:nitroFlames', function(netId, on)
     if type(netId) ~= 'number' then return end
-    putOutRemote(netId)
+    local was = remoteCars[netId]
+    if was then
+        NitrousFlames(was, 'remote', false)
+        remoteCars[netId] = nil
+    end
     if on ~= true or not NetworkDoesEntityExistWithNetworkId(netId) then return end
     local veh = NetworkGetEntityFromNetworkId(netId)
     if not veh or veh == 0 or not DoesEntityExist(veh) then return end
-    local handles = drawFlames(veh)
-    if #handles == 0 then return end
-    remoteFlames[netId] = { handles = handles, entity = veh, at = GetGameTimer() }
-    watchRemote()
+    remoteCars[netId] = veh
+    NitrousFlames(veh, 'remote', true)
 end)
 
 AddEventHandler('onResourceStop', function(res)
     if res ~= GetCurrentResourceName() then return end
-    putOut(flames)
-    for netId in pairs(remoteFlames) do putOutRemote(netId) end
+    for _, c in pairs(lit) do putOut(c.handles) end
+    lit, remoteCars = {}, {}
 end)
 
 -- Every client loads the effect at start, to draw anyone's flames. Bounded: a build without it gives up.

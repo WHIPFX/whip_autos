@@ -510,7 +510,7 @@ local function tick(r, at)
             -- down on the drums: its height on the bed, where its straps meet it
             if r.look and r.seat then r.look.carZ = r.hold.z - r.seat.bay.at.z end
             -- shown on its bed like any other run, and every game told (the car is the claimed one)
-            if r.key then DynoLive.own(r.key, run, r.model, r.look) end
+            if r.key then DynoLive.own(r.key, run, r.model, r.look, r.veh) end
             if r.claim then TriggerServerEvent('whip_autos:server:dynoGo', r.claim, r.fig, r.look) end
         end
         return false, false, nil
