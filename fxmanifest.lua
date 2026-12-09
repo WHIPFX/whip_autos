@@ -49,6 +49,7 @@ client_scripts {
     'client/main.lua',
     'client/dyno_screen.lua', -- the pictures on the dynos' screen stands (html/dyno/screen.html)
     'client/dyno_bed.lua',  -- the dyno's bed stood in the world, with its drums and carriage; after dyno_screen.lua
+    'client/dyno_live.lua', -- every dyno's run, worked out and shown on every game near it; after dyno_bed.lua
     'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua

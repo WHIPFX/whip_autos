@@ -32,6 +32,7 @@ local IDLE_R = 0.2             -- GTA's revs at idle
 local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
 local STEP = 1 / 120           -- seconds a step
+Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
 
 -- The spin up: from rest in first, up through every gear to the top one
 local SPIN_THROTTLE = 0.7      -- how far the pedal is down for it

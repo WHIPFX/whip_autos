@@ -222,19 +222,45 @@ end
 ---@param heading number  the way a car on it faces
 ---@param kind 'rwd'|'fwd'|'awd'
 ---@param fixed boolean|nil  true: this bed stays the kind it is; else it is changed for the car that goes on it
+---@param where string|nil  which of Config.Dyno's places it stands at: its runs are every game's. nil: this game's alone
 ---@return table|false bed, string|nil why
-function DynoBay.stand(at, heading, kind, fixed)
+function DynoBay.stand(at, heading, kind, fixed, where)
     if not DynoBed.MODEL[kind] then return false, 'No such dyno bed' end
-    local b = { at = at, heading = heading + 0.0, fixed = fixed == true, drums = {}, drumY = {}, turns = {}, angle = 0.0 }
+    local b = { at = at, heading = heading + 0.0, fixed = fixed == true, place = where, key = where or 'test',
+                drums = {}, drumY = {}, turns = {}, angle = 0.0 }
     if not dress(b, kind) then
         clearBed(b)
         return false, 'The dyno\'s models are not on this server'
     end
     b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
     b.screen = make(DynoBed.SCREEN.model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
-    if b.screen then DynoScreen.put(b.screen) end
+    if b.screen then DynoScreen.put(b.screen, b.key) end
     bays[#bays + 1] = b
     return b
+end
+
+--- The bed standing for a dyno's key (its place, or 'test'), or nil.
+---@param key string
+---@return table|nil
+function DynoBay.byKey(key)
+    for i = #bays, 1, -1 do
+        if bays[i].key == key then return bays[i] end
+    end
+    return nil
+end
+
+--- A bed set for a car another game seated on it: its drums and its carriage where that car's axles are, and the
+--- drums that car drives turning.
+---@param b table
+---@param look table  a run's: { drums = { y }, carriage = y or nil, turns = { bool } }
+function DynoBay.arrange(b, look)
+    local drums = {}
+    for i = 1, #b.drums do drums[i] = type(look.drums) == 'table' and tonumber(look.drums[i]) or b.drumY[i] end
+    place(b, drums, tonumber(look.carriage))
+    if type(look.turns) == 'table' then
+        b.turns = {}
+        for i = 1, #b.drums do b.turns[i] = look.turns[i] == true end
+    end
 end
 
 --- A vehicle's wheels, as a bed needs them: each { index, bone, x, y, front, radius, width, driven }, x and y in
@@ -321,7 +347,8 @@ function DynoBay.take(veh, b)
     if b.kind == 'awd' then b.turns = { rear, front } else b.turns = { true } end
 
     local x, y = world(b.at, b.heading, 0.0, seat.y, 0.0)
-    return { x = x, y = y, heading = b.heading, top = b.at.z + DynoBed.TOP, wheels = wheels, wheelbase = car.frontY - car.rearY, bay = b }
+    return { x = x, y = y, heading = b.heading, top = b.at.z + DynoBed.TOP, wheels = wheels, wheelbase = car.frontY - car.rearY, bay = b,
+             drums = seat.drums, carriage = seat.carriage, turns = b.turns }
 end
 
 --- How high the tyres' bottoms are in the world, the lower one of each axle: the front's and the rear's.
@@ -396,7 +423,7 @@ end
 ---@async
 ---@return table|nil bed
 local function standAt(p, at, heading, turn)
-    local b, why = DynoBay.stand(at, heading, p.kind, true)
+    local b, why = DynoBay.stand(at, heading, p.kind, true, p.kind)
     if turn ~= arriving then
         if b then DynoBay.remove(b) end
         return nil
@@ -405,7 +432,6 @@ local function standAt(p, at, heading, turn)
         print(('[whip_autos] the %s dyno could not be stood: %s'):format(p.kind, tostring(why)))
         return nil
     end
-    b.place = p.kind
     return b
 end
 
@@ -424,6 +450,7 @@ local function mend(turn)
                 local again = standAt({ kind = b.place }, b.at, b.heading, turn)
                 if turn ~= arriving then return end
                 if again then placed[i] = again else table.remove(placed, i) end
+                DynoLive.wake()
             end
         end
     end
@@ -457,6 +484,7 @@ local function arrive()
                 if b then placed[#placed + 1] = b end
             end
         end
+        DynoLive.wake()     -- every dyno's run, shown on the beds now standing
         mend(turn)
     end)
 end

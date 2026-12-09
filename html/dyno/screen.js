@@ -1,22 +1,16 @@
-// The dyno's screen (client/dyno_screen.lua draws this page on the stand). It shows what it is told, and draws only
-// when told something:
-//   { type: 'start', from, to, turbo }                       a run begins: the rpm the graph spans, the turbo's psi (0: none)
-//   { type: 'live', phase, gear, rpm, hp, tq, psi, n2o }     the reading now; phase is spin, hold, pull or coast
-//   { type: 'end', finished, curve, peak }                   the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
-//                                                            peak { hp, hpRpm, tq, tqRpm, psi }
-//   { type: 'clear' }                                        nothing to show
+// The dyno's screens (client/dyno_screen.lua draws this page on the stands). One page for every dyno: an atlas of
+// three cells, the first full size (1280 x 720) and two half size under it, each showing the dyno it is given. Each
+// dyno's screen is kept whether or not it is in a cell, and drawn only when told something:
+//   { type: 'cells', cells: [bay | false, ...] }                   which dyno each cell shows
+//   { type: 'start', bay, from, to, turbo }                        a run begins: the rpm the graph spans, the turbo's psi (0: none)
+//   { type: 'trace', bay, points }                                 the pull so far, [[rpm, hp, tq, psi, n2o], ...]
+//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o }      the reading now; phase is spin, hold, pull or coast
+//   { type: 'end', bay, finished, curve, peak }                    the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
+//                                                                  peak { hp, hpRpm, tq, tqRpm, psi }
+//   { type: 'clear', bay }                                         nothing to show
+// A message with no bay is the 'rwd' dyno's, and until told the cells show rwd, awd and fwd.
 (function () {
     'use strict';
-
-    const $ = (id) => document.getElementById(id);
-    const el = {
-        state: $('state'), hp: $('hp'), tq: $('tq'), psi: $('psi'), hpAt: $('hpAt'), tqAt: $('tqAt'),
-        rpm: $('rpm'), gear: $('gear'), boost: $('boostTile'), nitrous: $('nitrous'), foot: $('foot'),
-    };
-    const canvas = $('plot');
-    const c = canvas.getContext('2d');
-    const W = canvas.width, H = canvas.height;
-    const X0 = 104, X1 = W - 40, Y0 = 40, Y1 = H - 70;
 
     const FONT = "'Rajdhani', sans-serif";
     const POWER = '#ffd200', TORQUE = '#22a8ee', NAVY = '#081a45';
@@ -25,8 +19,24 @@
     const STATE = { spin: 'SPIN UP', hold: 'HOLD', pull: 'PULL', coast: 'COAST' };
     const TRACE_MAX = 900;       // points of the pull kept while it runs
 
-    // what is on screen: the graph's span, the pull so far, the finished curve, the run before it
-    const s = { from: 2000, to: 8000, turbo: 0, trace: [], curve: null, last: null, peak: null, lastPeak: null, live: null, state: 'ready' };
+    // each dyno's screen: the graph's span, the pull so far, the finished curve, the run before it
+    const fresh = () => ({ from: 2000, to: 8000, turbo: 0, trace: [], curve: null, last: null, peak: null, lastPeak: null, live: null, state: 'ready' });
+    const bays = {};
+    const bayOf = (key) => bays[key] || (bays[key] = fresh());
+
+    // the cells: each a copy of the screen
+    const template = document.getElementById('screen');
+    const views = Array.from(document.querySelectorAll('.cell')).map((cell) => {
+        cell.appendChild(template.content.cloneNode(true));
+        const q = (name) => cell.querySelector('.' + name);
+        const canvas = q('plot');
+        return {
+            cell, canvas, c: canvas.getContext('2d'), W: canvas.width, H: canvas.height,
+            el: { state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'), tqAt: q('tqAt'),
+                  rpm: q('rpmValue'), gear: q('gear'), boost: q('boost'), nitrous: q('nitrous'), foot: q('foot') },
+        };
+    });
+    let cells = ['rwd', 'awd', 'fwd'];
 
     const num = (v) => Math.round(v).toLocaleString('en-US');
 
@@ -51,12 +61,15 @@
         return m;
     }
 
-    function draw() {
+    /** A dyno's graph, drawn into a cell's canvas. */
+    function draw(v, s) {
+        const { c, W, H } = v;
+        const X0 = 104, X1 = W - 40, Y0 = 40, Y1 = H - 70;
         c.clearRect(0, 0, W, H);
         const now = s.curve || s.trace;
         const top = topOf(Math.max(60, most(now), most(s.last)));
         const xOf = (rpm) => X0 + (rpm - s.from) / (s.to - s.from) * (X1 - X0);
-        const yOf = (v) => Y1 - v / top * (Y1 - Y0);
+        const yOf = (val) => Y1 - val / top * (Y1 - Y0);
 
         // where the bottle was open, behind everything
         let open = null;
@@ -79,11 +92,11 @@
         c.lineWidth = 2; c.lineCap = 'butt';
         c.font = `600 26px ${FONT}`; c.fillStyle = MID; c.textBaseline = 'middle'; c.textAlign = 'right';
         const step = stepOf(top);
-        for (let v = 0; v <= top + 0.5; v += step) {
-            const y = Math.round(yOf(v)) + 1;
+        for (let val = 0; val <= top + 0.5; val += step) {
+            const y = Math.round(yOf(val)) + 1;
             c.beginPath(); c.moveTo(X0, y); c.lineTo(X1, y);
-            c.strokeStyle = v === 0 ? AXIS : GRID; c.stroke();
-            c.fillText(num(v), X0 - 16, y);
+            c.strokeStyle = val === 0 ? AXIS : GRID; c.stroke();
+            c.fillText(num(val), X0 - 16, y);
         }
         c.textAlign = 'center';
         const xStep = s.to - s.from > 9000 ? 2000 : 1000;
@@ -130,9 +143,9 @@
         }
     }
 
-    /** The readings down the side. */
-    function show() {
-        const live = s.live, peak = s.peak;
+    /** A dyno's readings down the side of a cell. */
+    function show(v, s) {
+        const el = v.el, live = s.live, peak = s.peak;
         const done = s.state === 'done' && peak;
         el.state.textContent = s.state === 'done' ? 'DONE' : (STATE[s.state] || 'READY');
         el.state.className = 'state' + (s.state === 'done' ? ' done' : STATE[s.state] ? ' go' : '');
@@ -148,20 +161,42 @@
         el.nitrous.className = 'nitrous' + (live && live.n2o ? ' on' : '');
     }
 
+    // a cell is drawn once a frame at most, and only when its dyno changed or it was given another
+    const dirty = new Set();
     let due = false;
-    function paint() {
-        show();
+    function paint(key) {
+        cells.forEach((k, i) => { if (key === undefined || k === key) dirty.add(i); });
         if (due) return;
         due = true;
-        requestAnimationFrame(() => { due = false; draw(); });
+        requestAnimationFrame(() => {
+            due = false;
+            for (const i of dirty) {
+                const v = views[i], key = cells[i];
+                if (!v) continue;
+                v.cell.style.visibility = key ? 'visible' : 'hidden';
+                if (key) { const s = bayOf(key); show(v, s); draw(v, s); }
+            }
+            dirty.clear();
+        });
     }
 
     function onMessage(m) {
         if (!m || typeof m !== 'object') return;
+        if (m.type === 'cells') {
+            if (!Array.isArray(m.cells)) return;
+            cells = views.map((_, i) => (typeof m.cells[i] === 'string' ? m.cells[i] : false));
+            paint();
+            return;
+        }
+        const key = typeof m.bay === 'string' ? m.bay : 'rwd';
+        const s = bayOf(key);
         if (m.type === 'start') {
             s.from = m.from; s.to = Math.max(m.to, m.from + 1000); s.turbo = m.turbo || 0;
             if (s.curve) { s.last = s.curve; s.lastPeak = s.peak; }
             s.curve = null; s.peak = null; s.trace = []; s.live = null; s.state = 'spin';
+        } else if (m.type === 'trace') {
+            if (!Array.isArray(m.points)) return;
+            s.trace = m.points.slice(-TRACE_MAX);
         } else if (m.type === 'live') {
             s.live = m; s.state = m.phase;
             if (m.phase === 'pull') {
@@ -185,14 +220,14 @@
                 s.state = s.curve && s.peak ? 'done' : 'ready';
             }
         } else if (m.type === 'clear') {
-            s.curve = null; s.last = null; s.peak = null; s.lastPeak = null; s.trace = []; s.live = null; s.state = 'ready';
+            bays[key] = fresh();
         } else {
             return;
         }
-        paint();
+        paint(key);
     }
 
     window.addEventListener('message', (e) => onMessage(e.data));
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(paint);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => paint());
     paint();
 })();

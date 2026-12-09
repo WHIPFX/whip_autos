@@ -37,12 +37,22 @@
 
 html, body {
     width: 1280px;
-    height: 720px;
+    height: 1080px;
     overflow: hidden;
     background: var(--deep);
     color: var(--text);
     font-family: 'Inter', sans-serif;
 }
+
+/* the atlas: one full-size cell, two half-size ones under it; each holds a whole screen */
+.cell {
+    position: absolute;
+    width: 1280px; height: 720px;
+    transform-origin: 0 0;
+}
+.cell.c0 { left: 0; top: 0; }
+.cell.c1 { left: 0; top: 720px; transform: scale(0.5); }
+.cell.c2 { left: 640px; top: 720px; transform: scale(0.5); }
 
 .screen {
     position: absolute;
@@ -159,34 +169,39 @@ canvas { position: absolute; left: 0; top: 0; }
 </style>
 </head>
 <body>
+<template id="screen">
 <div class="screen">
     <div class="side">
         <div class="head">
             <div class="title">DYNO</div>
-            <div class="state" id="state">READY</div>
+            <div class="state">READY</div>
         </div>
         <div class="tile power">
             <div class="label">Power</div>
-            <div class="value"><span id="hp">0</span><small>hp</small></div>
-            <div class="at" id="hpAt"></div>
-            <div class="nitrous" id="nitrous">NITROUS</div>
+            <div class="value"><span class="hp">0</span><small>hp</small></div>
+            <div class="at hpAt"></div>
+            <div class="nitrous">NITROUS</div>
         </div>
         <div class="tile torque">
             <div class="label">Torque</div>
-            <div class="value"><span id="tq">0</span><small>lb-ft</small></div>
-            <div class="at" id="tqAt"></div>
+            <div class="value"><span class="tq">0</span><small>lb-ft</small></div>
+            <div class="at tqAt"></div>
         </div>
-        <div class="tile boost off" id="boostTile">
+        <div class="tile boost off">
             <div class="label">Boost</div>
-            <div class="value"><span id="psi">0.0</span><small>psi</small></div>
+            <div class="value"><span class="psi">0.0</span><small>psi</small></div>
         </div>
-        <div class="foot" id="foot">
-            <div class="rpm"><span id="rpm">0</span><small>rpm</small></div>
-            <div class="gear" id="gear"></div>
+        <div class="foot">
+            <div class="rpm"><span class="rpmValue">0</span><small>rpm</small></div>
+            <div class="gear"></div>
         </div>
     </div>
-    <div class="graph"><canvas id="plot" width="928" height="720"></canvas></div>
+    <div class="graph"><canvas class="plot" width="928" height="720"></canvas></div>
 </div>
+</template>
+<div class="cell c0"></div>
+<div class="cell c1"></div>
+<div class="cell c2"></div>
 <script src="screen.js"></script>
 </body>
 </html>
