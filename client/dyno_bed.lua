@@ -3,7 +3,7 @@
 -- ============================================
 -- Stands dyno beds (shared/dyno_bed.lua has their measurements) with their moving parts, and says where a car sits
 -- on one:
---   * the bed, its ramps, and the screen on its stand in front of it
+--   * the bed, its ramps, and the screen on its stand in front of it, with the screen's face its picture is drawn on
 --   * a drum at each axis: its own prop, turned by the rig during a run (client/dyno.lua). The bed carries a car
 --     until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing under it.
 --   * the awd bed's carriage, slid under the car's front axle
@@ -33,7 +33,8 @@ local WRONG_BED = {
 local function yes(v) return v == true or v == 1 end
 
 --- Every bed standing. A bed: { at = its origin on the floor, heading, kind, fixed = its kind is never changed for a
---- car, place = which of Config.Dyno's places it stands at (nil for /whiplashdyno bed's), bed, ramps, screen, carriage,
+--- car, place = which of Config.Dyno's places it stands at (nil for /whiplashdyno bed's), key = its place or 'test',
+--- bed, ramps, screen, face = the screen's face its picture is drawn on, carriage,
 --- drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums turn in a run }, angle = how far
 --- they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been taken away }.
 local bays = {}
@@ -196,6 +197,7 @@ local function whole(b)
     if b.carriage and not DoesEntityExist(b.carriage) then return false end
     if b.ramps and not DoesEntityExist(b.ramps) then return false end
     if b.screen and not DoesEntityExist(b.screen) then return false end
+    if b.face and not DoesEntityExist(b.face) then return false end
     return true
 end
 
@@ -214,6 +216,7 @@ function DynoBay.remove(b)
     drop(b.ramps)
     if b.screen then DynoScreen.take(b.screen) end
     drop(b.screen)
+    drop(b.face)
 end
 
 --- Stands a bed. Waits for its models: call it from a thread.
@@ -234,7 +237,11 @@ function DynoBay.stand(at, heading, kind, fixed, where)
     end
     b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
     b.screen = make(DynoBed.SCREEN.model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
-    if b.screen then DynoScreen.put(b.screen, b.key) end
+    -- the screen's face, which its picture is drawn on: its place's (a /whiplashdyno bed's: its kind's)
+    local face = DynoBed.FACE[where or kind]
+    b.face = b.screen and make(face, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0) or nil
+    if b.face then SetEntityCollision(b.face, false, false) end
+    if b.screen then DynoScreen.put(b.screen, b.key, b.face and face or nil) end
     bays[#bays + 1] = b
     return b
 end

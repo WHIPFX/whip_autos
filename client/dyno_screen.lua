@@ -1,8 +1,12 @@
 -- ============================================
 -- whip_autos — the dyno's screens (client)
 -- ============================================
--- The picture on each dyno's screen stand, drawn over the stand's dark panel each frame (WorldQuad, whip_core's).
--- Every dyno's run is shown on its own stand, whoever drives it (client/dyno_live.lua says what each one shows):
+-- The picture on each dyno's screen stand. Every dyno's run is shown on its own stand, whoever drives it
+-- (client/dyno_live.lua says what each one shows):
+--   * Each stand's picture is drawn each frame onto its screen's face (DynoBed.FACE), a prop whose texture is a
+--     render target, the way Rockstar's TVs are: the face is part of the world, so the stand's glass is drawn over
+--     it. A stand whose face could not be made or linked has its picture drawn over its panel instead (WorldQuad,
+--     whip_core's), which draws over the glass.
 --   * One browser for every stand: a page of this resource (html/dyno/screen.html) laid out as an atlas of cells.
 --     The nearest stand with a run, or a run's result, takes the full-size cell, the others half-size ones.
 --   * A stand with nothing to show, or none of the cells, shows the page as it stands ready, from a picture of it
@@ -37,8 +41,14 @@ local refusedAt = -RETRY_MS
 local wantedAt = 0
 --- The ready picture: true once made, false when this game could not make it, nil before the first stand.
 local still = nil
---- The stands up: [prop] = { quad = its picture in the world (centre, right and up, nine numbers), key = its dyno }.
+--- The stands up: [prop] = { quad = its picture in the world (centre, right and up, nine numbers), key = its dyno,
+--- rt = the render target its face shows, or nil }.
 local stands = {}
+--- The render targets in use: [name] = { id, users }. Two stands of one face model share one.
+local targets = {}
+local rtOk = type(RegisterNamedRendertarget) == 'function' and type(LinkNamedRendertarget) == 'function'
+    and type(GetNamedRendertargetRenderId) == 'function' and type(SetTextRenderId) == 'function'
+    and type(DrawSpriteUv) == 'function'
 --- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, trace, finish }. No
 --- entry: it stands ready.
 local told = {}
@@ -125,6 +135,66 @@ local function quadOf(entity)
     return { p.x + cx, p.y + cy, p.z + cz, rx, ry, rz, ux, uy, uz }
 end
 
+--- The render target a face model's texture is (its name without 'face_'), registered and linked to the model. nil
+--- when this game will not.
+---@param faceModel string
+---@return string|nil name
+local function target(faceModel)
+    if not rtOk then return nil end
+    local name = faceModel:gsub('^whip_dyno_face_', 'whip_dyno_')
+    local t = targets[name]
+    if not t then
+        if not IsNamedRendertargetRegistered(name) then RegisterNamedRendertarget(name, false) end
+        local hash = GetHashKey(faceModel)
+        if not IsNamedRendertargetLinked(hash) then LinkNamedRendertarget(hash) end
+        local id = GetNamedRendertargetRenderId(name)
+        if not id or id == 0 then
+            ReleaseNamedRendertarget(name)
+            return nil
+        end
+        t = { id = id, users = 0 }
+        targets[name] = t
+    end
+    t.users = t.users + 1
+    return name
+end
+
+--- A stand no longer shows a render target: the last one to go gives it back.
+---@param name string
+local function untarget(name)
+    local t = targets[name]
+    if not t then return end
+    t.users = t.users - 1
+    if t.users > 0 then return end
+    targets[name] = nil
+    ReleaseNamedRendertarget(name)
+end
+
+--- One stand's picture, a frame's worth: a cell of the atlas or the ready picture, onto its face, or over its panel.
+local function paint(s, w, h)
+    local cell = up and CELLS[cellOf[s.key] or 0]
+    local txd, tex = TXD, TEX
+    local u0, v0, u1, v1
+    if cell then
+        u0, v0, u1, v1 = cell.u0, cell.v0, cell.u1, cell.v1
+    elseif still then
+        txd, tex, u0, v0, u1, v1 = STILL_TXD, STILL_TEX, 0.0, 0.0, 1.0, 1.0
+    else
+        return
+    end
+    local t = s.rt and targets[s.rt]
+    if t then
+        SetTextRenderId(t.id)
+        SetScriptGfxDrawOrder(4)
+        SetScriptGfxDrawBehindPausemenu(true)
+        DrawSpriteUv(txd, tex, 0.5, 0.5, 1.0, 1.0, u0, v0, u1, v1, 0.0, 255, 255, 255, 255)
+        SetTextRenderId(GetDefaultScriptRendertargetRenderId())
+    else
+        local q = s.quad
+        WorldQuad.draw(txd, tex, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h, u0, v0, u1, v1, 255, 255, 255, 255)
+    end
+end
+
 --- The stands near this player, nearest first, and the cells handed out: the nearest stand with something to show
 --- takes the full-size cell, the others keep the half-size cell they had or take a free one.
 ---@return table near  [n] = { entity, key, d }
@@ -189,16 +259,7 @@ local function draw()
                 local w, h = DynoBed.SCREEN.width, DynoBed.SCREEN.height
                 for n = 1, #near do
                     local s = stands[near[n].entity]
-                    if s then
-                        local q, cell = s.quad, up and CELLS[cellOf[s.key] or 0]
-                        if cell then
-                            WorldQuad.draw(TXD, TEX, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h,
-                                cell.u0, cell.v0, cell.u1, cell.v1, 255, 255, 255, 255)
-                        elseif still then
-                            WorldQuad.draw(STILL_TXD, STILL_TEX, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h,
-                                0.0, 0.0, 1.0, 1.0, 255, 255, 255, 255)
-                        end
-                    end
+                    if s then paint(s, w, h) end
                 end
                 WhipCost.stop('dyno: the screens drawn on their stands', cost)
                 Wait(0)
@@ -212,11 +273,12 @@ local function draw()
     end)
 end
 
---- A stand (a whip_dyno_screen prop) is up for the dyno `key`.
+--- A stand (a whip_dyno_screen prop) is up for the dyno `key`, with its screen's face (DynoBed.FACE) if it has one.
 ---@param entity number
 ---@param key string
-function DynoScreen.put(entity, key)
-    stands[entity] = { quad = quadOf(entity), key = key }
+---@param faceModel string|nil  the face standing with it
+function DynoScreen.put(entity, key, faceModel)
+    stands[entity] = { quad = quadOf(entity), key = key, rt = faceModel and target(faceModel) or nil }
     makeStill()
     draw()
 end
@@ -224,7 +286,9 @@ end
 --- A stand is gone. With the last one the browser goes too.
 ---@param entity number
 function DynoScreen.take(entity)
+    local s = stands[entity]
     stands[entity] = nil
+    if s and s.rt then untarget(s.rt) end
 end
 
 --- A run begins on the dyno `key`.
@@ -304,6 +368,8 @@ end
 AddEventHandler('onResourceStop', function(res)
     if res == GetCurrentResourceName() then
         stands = {}
+        for name in pairs(targets) do ReleaseNamedRendertarget(name) end
+        targets = {}
         release()
     end
 end)

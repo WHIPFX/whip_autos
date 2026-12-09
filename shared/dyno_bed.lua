@@ -31,6 +31,9 @@ local SLACK = 0.05                              -- a tyre this far off a drum's 
 
 --- Each bed's prop.
 DynoBed.MODEL = { rwd = 'whip_dyno_rwd', fwd = 'whip_dyno_fwd', awd = 'whip_dyno_awd' }
+--- The screen's face for each bed: a prop over the picture, under the stand's glass, at the stand's origin. Its
+--- picture is a render target named like it without 'face_' (whip_dyno_rwd), drawn on by the script each frame.
+DynoBed.FACE = { rwd = 'whip_dyno_face_rwd', fwd = 'whip_dyno_face_fwd', awd = 'whip_dyno_face_awd' }
 DynoBed.CARRIAGE = CARRIAGE.model
 
 --- Which bed a car needs, from which of its axles are driven.
