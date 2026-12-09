@@ -20,7 +20,7 @@ local BUTTON = vector3(0.0, 0.058, 1.14)
 local BUTTON_FACES = vector3(0.0, -1.0, 0.0)
 local PROMPT_AT = BUTTON + BUTTON_FACES * 0.03
 local PROMPT_HEADING = 180.0
-local SEEN_FROM, USABLE_FROM = 3.5, 1.5      -- metres, as a fuel pump's
+local SEEN_FROM, USABLE_FROM = 3.5, 1.0      -- metres: seen from as far as a fuel pump, used from closer
 
 --- Is a run going on this bed, on this game's word: its own (starting or under way) or another game's?
 ---@param b table
