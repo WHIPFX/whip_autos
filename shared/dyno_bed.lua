@@ -57,17 +57,18 @@ end
 -- ============================================
 -- Each turns about one of its own axes: in the world, the bed's or the stand's heading first.
 
---- The stand's gauges, two rows of three from the front: a needle each, its pivot in the stand's space, tilted back
+--- The stand's gauges, two rows of three from the front (rpm, torque, hp over oil, speed, boost): a needle each, its
+--- pivot in the stand's space, tilted back
 --- with the desk. A value `v` reads at 225 - 270 (v - lo) / (hi - lo) degrees from the needle's +X, about its Z.
 DynoBed.NEEDLE = {
     model = 'whip_dyno_needle', tilt = 21.24,
     gauges = {
         { key = 'rpm', at = vector3(-0.305, 0.0542, 1.0359), lo = 0.0, hi = 8.0 },        -- thousands
-        { key = 'boost', at = vector3(-0.225, 0.0542, 1.0359), lo = 0.0, hi = 30.0 },     -- psi
+        { key = 'torque', at = vector3(-0.225, 0.0542, 1.0359), lo = 0.0, hi = 8.0 },     -- lb-ft, hundreds
         { key = 'hp', at = vector3(-0.145, 0.0542, 1.0359), lo = 0.0, hi = 10.0 },        -- hundreds
-        { key = 'torque', at = vector3(-0.305, -0.0147, 1.0091), lo = 0.0, hi = 8.0 },    -- lb-ft, hundreds
-        { key = 'oil', at = vector3(-0.225, -0.0147, 1.0091), lo = 0.0, hi = 100.0 },     -- psi
-        { key = 'speed', at = vector3(-0.145, -0.0147, 1.0091), lo = 0.0, hi = 240.0 },   -- mph at the roller
+        { key = 'oil', at = vector3(-0.305, -0.0147, 1.0091), lo = 0.0, hi = 100.0 },     -- psi
+        { key = 'speed', at = vector3(-0.225, -0.0147, 1.0091), lo = 0.0, hi = 240.0 },   -- mph at the roller
+        { key = 'boost', at = vector3(-0.145, -0.0147, 1.0091), lo = 0.0, hi = 30.0 },    -- psi
     },
 }
 --- The stand's stack light: a lit shell for each state, at the stand's origin; one shows at a time.
