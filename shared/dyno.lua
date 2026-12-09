@@ -415,15 +415,20 @@ function Dyno.checkFigures(t)
 end
 
 local MAX_STRAPS = 4
+local MAX_EYES = 12           -- more than any bed has: shared/dyno_bed.lua loads after this file
 
 --- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
---- where the drums and the carriage go and which drums turn, and its straps (DynoBay.straps: an eye's number each,
---- and the car's end in the car's own space). A strap that does not check out is left off; the rest stand.
+--- where the drums and the carriage go and which drums turn, where the car sits on the bed (along it, and its height
+--- once down), how far the fan goes up (DynoBed.FAN: standing or flat), and its straps (DynoBay.straps: an eye's
+--- number each, and the car's end in the car's own space). A strap that does not check out is left off; the rest
+--- stand.
 ---@return table|nil look
 function Dyno.checkLook(t)
     if type(t) ~= 'table' then return nil end
     local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
-                   carriage = within(t.carriage, -5, 5), turns = {}, straps = {} }
+                   carriage = within(t.carriage, -5, 5), turns = {}, straps = {},
+                   along = within(t.along, -3, 3), carZ = within(t.carZ, 0, 3),
+                   fan = (tonumber(t.fan) or 0) < -45 and -90.0 or 0.0 }
     if not look.tyre then return nil end
     for i = 1, 2 do
         look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
@@ -435,7 +440,7 @@ function Dyno.checkLook(t)
             if type(s) == 'table' then
                 local eye = math.tointeger(tonumber(s.eye) or 0)
                 local x, y, z = within(s.x, -2, 2), within(s.y, -4, 4), within(s.z, -1.5, 2.5)
-                if eye and eye >= 1 and eye <= 12 and x and y and z then
+                if eye and eye >= 1 and eye <= MAX_EYES and x and y and z then
                     look.straps[#look.straps + 1] = { eye = eye, x = x, y = y, z = z }
                 end
             end

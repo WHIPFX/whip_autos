@@ -508,6 +508,8 @@ local function tick(r, at)
         if why then return true, false, why end
         if at >= r.settleUntil then
             r.settleUntil, r.startedAt, r.going = nil, at, true
+            -- down on the drums: its height on the bed, where its straps meet it
+            if r.look and r.seat then r.look.carZ = r.hold.z - r.seat.bay.at.z end
             -- shown on its bed like any other run, and every game told (the car is the claimed one)
             if r.key then DynoLive.own(r.key, run, r.model, r.look) end
             if r.claim then TriggerServerEvent('whip_autos:server:dynoGo', r.claim, r.fig, r.look) end
@@ -713,7 +715,10 @@ function DynoRig.start(veh, opts)
         rig.seat, rig.settleUntil = seat, GetGameTimer() + SETTLE_MS
         rig.hold = DynoRig.place(seat.x, seat.y, z, 0.0, seat.heading)
         rig.look = { tyre = rig.tyreRedline, spin = rig.spin, drums = seat.drums, carriage = seat.carriage, turns = seat.turns,
-                     straps = rig.claim and DynoBay.straps(seat) or nil }     -- the shop's dynos: the server ties it down
+                     straps = rig.claim and DynoBay.straps(seat) or nil,     -- the shop's dynos: the server ties it down
+                     along = seat.along,                                     -- carZ is added once it is down (tick)
+                     -- the fan stands for the run, or lies flat where the car's nose reaches into its place
+                     fan = seat.nose > DynoBed.FAN.standsFrom and DynoBed.FAN.flat or DynoBed.FAN.standing }
     else
         local pitch = DynoRig.pitchOf(veh)
         SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + LIFT, false, false, false)

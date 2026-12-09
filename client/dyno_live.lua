@@ -124,7 +124,7 @@ local function show(key, r, b, dt)
     if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
     local speed = now.roll * r.look.tyre
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
-    DynoParts.run(b, run, dt)       -- its gauges, its fan and its light
+    DynoParts.run(b, run, r.look, dt)       -- its gauges, its fan, its light and its straps' hooks
     DynoScreen.live(key, run)
     local veh = carOn(r)
     if veh then

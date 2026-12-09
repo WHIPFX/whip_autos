@@ -1,14 +1,14 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [back | debug] | bed [rwd | fwd | awd | off] | read | gears | pull [gear] | stop>, for whip.devtools
+-- /whiplashdyno <run [back | debug] | bed [ahead | off] | read | gears | pull [gear] | calibrate … | stop>, for whip.devtools
 -- (server/dev.lua asks whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. On a dyno bed, the car is
 --           seated on it; anywhere else it is hung where it stands. `back` turns the wheels backwards. `debug` prints a
 --           line a frame of what the game did with a driven wheel (debugFrames). A nitrous bottle counts for as long as
 --           its key is held.
---   bed     stands the dyno bed your car needs under it, on your game only (client/dyno_bed.lua), and sets the car
---           down on it. With a bed named, that one is stood ahead of the car to look at. `off` takes it away.
+--   bed     stands a dyno bed under your car, on your game only (client/dyno_bed.lua), and sets the car down on it.
+--           `ahead` stands it ahead of the car to look at. `off` takes it away.
 -- And what the dyno is built on, each answered in F8 from the car you drive:
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
@@ -493,10 +493,10 @@ end
 -- ============================================
 -- bed: a dyno bed stood under the car, on this game only
 -- ============================================
--- With no bed named, the car's own (by its driven axles) is stood under it and the car set down on it: /whiplashdyno
--- run then seats it on the drums. With one named, that bed is stood ahead of the car, to look at.
+-- The bed is stood under the car and the car set down on it: /whiplashdyno run then seats it on the drums. `ahead`
+-- stands it ahead of the car instead, to look at.
 
-local BED_AHEAD = 7.0      -- metres ahead of the car a named bed is stood
+local BED_AHEAD = 7.0      -- metres ahead of the car a bed to look at is stood
 local TEST_BED = 'test'    -- the key a bed stood with no place has (DynoBay.stand)
 local testBeds = {}        -- the beds this command stood, for `off`
 
@@ -506,34 +506,31 @@ local function bedsOff()
     testBeds = {}
 end
 
-local function testBed(veh, want)
+local function testBed(veh, ahead)
     say('--- bed ---')
     if DynoRig.driving() or DynoRig.on(TEST_BED) then notify('A run is under way', 'error') return end
     if GetEntitySpeed(veh) > 0.5 then notify('Stop the car first', 'error') return end
     local at, heading = GetEntityCoords(veh), GetEntityHeading(veh)
     bedsOff()
 
-    if want then
-        local ahead = GetEntityForwardVector(veh)
-        local x, y = at.x + ahead.x * BED_AHEAD, at.y + ahead.y * BED_AHEAD
+    if ahead then
+        local fwd = GetEntityForwardVector(veh)
+        local x, y = at.x + fwd.x * BED_AHEAD, at.y + fwd.y * BED_AHEAD
         local found, ground = GetGroundZFor_3dCoord(x, y, at.z + 1.0, false)
         if not yes(found) then notify('No ground ahead of the car', 'error') return end
-        local b, why = DynoBay.stand(vector3(x, y, ground), heading, want)
+        local b, why = DynoBay.stand(vector3(x, y, ground), heading)
         if b then testBeds[#testBeds + 1] = b end
-        notify(b and ('The %s bed stands ahead of you'):format(want) or tostring(why), b and 'info' or 'error')
+        notify(b and 'The dyno bed stands ahead of you' or tostring(why), b and 'info' or 'error')
         return
     end
 
-    -- the bed this car's driven axles need
-    local kind, why = DynoBay.kindOf(veh)
-    if not kind then notify(tostring(why), 'error') return end
     local found, ground = GetGroundZFor_3dCoord(at.x, at.y, at.z, false)
     if not yes(found) then notify('No ground under the car', 'error') return end
     -- held up out of the way while the bed is made: a bed made round a car throws it
     FreezeEntityPosition(veh, true)
     undo[#undo + 1] = function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end
     SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + 1.5, false, false, false)
-    local b, whyNot = DynoBay.stand(vector3(at.x, at.y, ground), heading, kind)
+    local b, whyNot = DynoBay.stand(vector3(at.x, at.y, ground), heading)
     local seat = nil
     if b then
         testBeds[#testBeds + 1] = b
@@ -553,9 +550,9 @@ local function testBed(veh, want)
     local height = GetEntityCoords(veh).z - math.min(front, rear)
     SetEntityCoordsNoOffset(veh, seat.x, seat.y, seat.top + height + 0.05, false, false, false)
     SetEntityHeading(veh, seat.heading)
-    say('the %s bed, its origin at %.3f %.3f %.3f heading %.2f; the car\'s wheelbase %.3f', tostring(b.kind),
-        at.x, at.y, ground, heading, seat.wheelbase)
-    notify(('The %s bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away'):format(tostring(b.kind)))
+    say('the dyno bed, its origin at %.3f %.3f %.3f heading %.2f; the car\'s wheelbase %.3f', at.x, at.y, ground, heading,
+        seat.wheelbase)
+    notify('The dyno bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away')
 end
 
 -- ============================================
@@ -627,13 +624,13 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option, extra)
             if DynoRig.on(TEST_BED) then notify('A run is under way on it', 'error') return end
             bedsOff()
             notify('The dyno bed is gone')
-        elseif option == nil or DynoBed.MODEL[option] then
-            run('bed', testBed, option)
+        elseif option == nil or option == 'ahead' then
+            run('bed', testBed, option == 'ahead')
         else
-            notify('Usage: /whiplashdyno bed [rwd | fwd | awd | off]', 'info')
+            notify('Usage: /whiplashdyno bed [ahead | off]', 'info')
         end
     else
-        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · gears · pull [gear] · calibrate [here [metres] | from] · stop', 'info')
+        notify('Usage: /whiplashdyno run [back | debug] · bed [ahead | off] · read · gears · pull [gear] · calibrate [here [metres] | from] · stop', 'info')
     end
 end)
 

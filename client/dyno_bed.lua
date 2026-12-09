@@ -6,13 +6,12 @@
 --   * the bed, its ramps, and the screen on its stand in front of it, with the screen's face its picture is drawn on
 --   * a drum at each axis: its own prop, turned by the rig during a run (client/dyno.lua). The bed carries a car
 --     until the rig switches its collision off (DynoBay.grip): a driven tyre only turns freely with nothing under it.
---   * the awd bed's carriage, slid under the car's front axle
+--   * the carriage, slid under the car's front axle, and its lead screw
+--   * the stand's gauges, stack light and readout, the pop-up fan, and a run's strap hooks and ratchets, moved by
+--     client/dyno_parts.lua
 -- Made on this player's game only: none of it is networked. The dyno's own places (Config.Dyno, at the foot of this
--- file) stand a bed of each kind while this player is near them; /whiplashdyno bed (client/dyno_test.lua) stands one
--- anywhere.
---
--- A rwd bed takes rear wheel drive, a fwd bed front wheel drive. An awd bed takes any car: its carriage goes under
--- the front axle whichever axle is driven, and only a driven axle's drum turns.
+-- file) stand a bed each while this player is near them; /whiplashdyno bed (client/dyno_test.lua) stands one
+-- anywhere. Every bed takes any car: its carriage goes under the front axle, and only a driven axle's drum turns.
 
 DynoBay = {}
 
@@ -22,21 +21,15 @@ local STAND_AT = { 0.0, 3.45 } -- where a bed's screen stands, in the bed's spac
 local TYRE_WIDTH = 0.24          -- metres, for a wheel the game cannot size
 --- A vehicle's wheel bones, in the game's own wheel order: a car's, and a motorbike's.
 local WHEEL_BONES = { [4] = { 'wheel_lf', 'wheel_rf', 'wheel_lr', 'wheel_rr' }, [2] = { 'wheel_lf', 'wheel_lr' } }
---- Said to a car at a bed that does not take it.
-local WRONG_BED = {
-    rwd = 'This vehicle is rear wheel drive: it goes on the rear wheel drive dyno',
-    fwd = 'This vehicle is front wheel drive: it goes on the front wheel drive dyno',
-    awd = 'This vehicle is all wheel drive: it goes on the all wheel drive dyno',
-}
 
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
 local function yes(v) return v == true or v == 1 end
 
---- Every bed standing. A bed: { at = its origin on the floor, heading, kind = the cars it takes (DynoBay.seatFor),
---- place = which of the shop's places it stands at (nil for /whiplashdyno bed's), key = its place or 'test',
---- bed, ramps, screen, face = the screen's face its picture is drawn on, carriage,
---- drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums turn in a run }, angle = how far
---- they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been taken away }.
+--- Every bed standing. A bed: { at = its origin on the floor, heading, place = which of the shop's places it stands
+--- at (nil for /whiplashdyno bed's), key = its place or 'test', bed, ramps, screen, face = the screen's face its
+--- picture is drawn on, carriage, drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums
+--- turn in a run }, angle = how far they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been
+--- taken away; and its moving parts: needles, lamps, lcds (by name), fan, fanRotors, screw, strapParts }.
 local bays = {}
 
 --- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
@@ -120,15 +113,50 @@ local function drop(obj)
     if obj and DoesEntityExist(obj) then DeleteEntity(obj) end
 end
 
---- A bed's own parts taken away: the bed, its carriage, its drums, its fan's rotors and its screw. Its ramps and its
---- screen stay.
+--- A bed's own parts taken away: the bed, its carriage and screw, its drums, its fan and the fan's rotors. Its ramps
+--- and its screen stay.
 local function clearBed(b)
     drop(b.bed)
     drop(b.carriage)
     for _, d in ipairs(b.drums) do drop(d) end
-    for _, r in ipairs(b.rotors or {}) do drop(r) end
+    for _, r in pairs(b.fanRotors or {}) do drop(r) end
+    drop(b.fan)
     drop(b.screw)
-    b.bed, b.carriage, b.drums, b.drumY, b.kind, b.rotors, b.screw = nil, nil, {}, {}, nil, {}, nil
+    b.bed, b.carriage, b.drums, b.drumY, b.fan, b.fanRotors, b.screw = nil, nil, {}, {}, nil, {}, nil
+end
+
+--- A run's strap hooks and ratchets (client/dyno_parts.lua works out where): made for its strap line, each at a
+--- point of the world and turned by a quaternion, local and still, nothing colliding with them. Waits for their
+--- models: from a thread. Any the bed had already go first.
+---@async
+---@param b table
+---@param list table[]  { model, at = vector3, q = { x, y, z, w } }
+function DynoBay.fit(b, list)
+    DynoBay.unfit(b)
+    local made = {}
+    b.strapParts = made
+    for _, p in ipairs(list) do
+        local hash = Whip.core:LoadModel(p.model, LOAD_MS)     -- a local first: a model that did not load answers no value
+        if b.gone or b.strapParts ~= made then return end      -- the bed went, or the run ended, meanwhile
+        if type(hash) == 'number' then
+            local obj = CreateObjectNoOffset(hash, p.at.x, p.at.y, p.at.z, false, false, false)
+            SetModelAsNoLongerNeeded(hash)
+            if obj and obj ~= 0 then
+                SetEntityQuaternion(obj, p.q.x, p.q.y, p.q.z, p.q.w)
+                FreezeEntityPosition(obj, true)
+                SetEntityCollision(obj, false, false)
+                fileLater(obj, p.at.x, p.at.y, p.at.z)
+                made[#made + 1] = obj
+            end
+        end
+    end
+end
+
+--- A run's strap hooks and ratchets taken away.
+---@param b table
+function DynoBay.unfit(b)
+    for _, obj in ipairs(b.strapParts or {}) do drop(obj) end
+    b.strapParts = nil
 end
 
 -- The AWD bed's carriage, and the front drum it carries, slide along the bed to where a car's front axle is
@@ -210,27 +238,26 @@ local function place(b, drums, carriage)
     if carriage then DynoBay.slide(b, carriage) end
 end
 
---- The bed of this kind put up at `b`, with its drums and its carriage at rest.
+--- The bed put up at `b`, with its drums, its carriage and its fan at rest.
 ---@async
 ---@return boolean ok
-local function dress(b, kind)
+local function dress(b)
     clearBed(b)
-    b.bed = make(DynoBed.MODEL[kind], b.at, b.heading, 0.0, 0.0, 0.0)
+    b.bed = make(DynoBed.MODEL, b.at, b.heading, 0.0, 0.0, 0.0)
     if not b.bed then return false end
-    b.kind = kind
-    for i, y in ipairs(DynoBed.restDrums(kind)) do
+    for i, y in ipairs(DynoBed.REST_DRUMS) do
         b.drums[i] = make(DynoBed.DRUM.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
         b.drumY[i] = y
     end
-    if kind == 'awd' then
-        b.carriage = make(DynoBed.CARRIAGE, b.at, b.heading, 0.0, DynoBed.CARRIAGE_REST, 0.0)
-        b.carriageY, b.carriageTo = DynoBed.CARRIAGE_REST, nil
-        local s = DynoBed.SCREW.at
-        b.screw = part(DynoBed.SCREW.model, b.at, b.heading, s.x, s.y, s.z)
-    end
-    -- the fan at its front edge
-    for _, p in ipairs(DynoBed.ROTOR.at) do
-        b.rotors[#b.rotors + 1] = part(DynoBed.ROTOR.model, b.at, b.heading, p.x, p.y, p.z)
+    b.carriage = make(DynoBed.CARRIAGE, b.at, b.heading, 0.0, DynoBed.CARRIAGE_REST, 0.0)
+    b.carriageY, b.carriageTo = DynoBed.CARRIAGE_REST, nil
+    local s = DynoBed.SCREW.at
+    b.screw = part(DynoBed.SCREW.model, b.at, b.heading, s.x, s.y, s.z)
+    -- the pop-up fan on its hinge, and its rotors (put in place by DynoParts.rest)
+    local fan = DynoBed.FAN
+    b.fan = part(fan.model, b.at, b.heading, fan.hinge.x, fan.hinge.y, fan.hinge.z)
+    for i in ipairs(fan.rotors) do     -- by its place in FAN.rotors: one that did not load leaves a gap, not a shift
+        b.fanRotors[i] = part(fan.rotor, b.at, b.heading, fan.hinge.x, fan.hinge.y, fan.hinge.z)
     end
     return true
 end
@@ -308,14 +335,11 @@ local function whole(b)
     if b.screen and not DoesEntityExist(b.screen) then return false end
     if b.face and not DoesEntityExist(b.face) then return false end
     if b.screw and not DoesEntityExist(b.screw) then return false end
-    for _, r in ipairs(b.rotors) do
-        if not DoesEntityExist(r) then return false end
-    end
-    for _, obj in pairs(b.needles) do
-        if not DoesEntityExist(obj) then return false end
-    end
-    for _, obj in pairs(b.lamps) do
-        if not DoesEntityExist(obj) then return false end
+    if b.fan and not DoesEntityExist(b.fan) then return false end
+    for _, list in ipairs({ b.fanRotors, b.needles, b.lamps, b.lcds }) do
+        for _, obj in pairs(list) do
+            if not DoesEntityExist(obj) then return false end
+        end
     end
     return true
 end
@@ -336,38 +360,41 @@ function DynoBay.remove(b)
     if b.screen then DynoScreen.take(b.screen) end
     drop(b.screen)
     drop(b.face)
-    for _, obj in pairs(b.needles) do drop(obj) end
-    for _, obj in pairs(b.lamps) do drop(obj) end
-    b.needles, b.lamps = {}, {}
+    DynoBay.unfit(b)
+    for _, list in ipairs({ b.needles, b.lamps, b.lcds }) do
+        for _, obj in pairs(list) do drop(obj) end
+    end
+    b.needles, b.lamps, b.lcds = {}, {}, {}
 end
 
 --- Stands a bed. Waits for its models: call it from a thread.
 ---@async
 ---@param at vector3      its origin: on the floor, at its middle
 ---@param heading number  the way a car on it faces
----@param kind 'rwd'|'fwd'|'awd'  the cars it takes (DynoBay.seatFor): its drive, or any car for awd
 ---@param where string|nil  which of the shop's places it stands at: its runs are every game's. nil: this game's alone
 ---@return table|false bed, string|nil why
-function DynoBay.stand(at, heading, kind, where)
-    if not DynoBed.MODEL[kind] then return false, 'No such dyno bed' end
+function DynoBay.stand(at, heading, where)
     local b = { at = at, heading = heading + 0.0, place = where, key = where or 'test',
-                drums = {}, drumY = {}, turns = {}, angle = 0.0, rotors = {}, needles = {}, lamps = {} }
-    if not dress(b, kind) then
+                drums = {}, drumY = {}, turns = {}, angle = 0.0, fanRotors = {}, needles = {}, lamps = {}, lcds = {} }
+    if not dress(b) then
         clearBed(b)
         return false, 'The dyno\'s models are not on this server'
     end
     b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
     b.screen = make(DynoBed.SCREEN.model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
-    -- the screen's face, which its picture is drawn on: one model, and so one picture, for each kind of bed
-    local face = DynoBed.FACE[kind]
+    -- the screen's face, which its picture is drawn on: one to a place, so each screen shows its own picture
+    local face = DynoBed.faceOf(where)
     b.face = b.screen and part(face, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0) or nil
     if b.screen then
-        -- the stand's gauge needles (their pivots in the stand's space) and its stack light's lit shells
+        -- the stand's gauge needles (their pivots in the stand's space), its stack light's lit shells and its readout
         for _, g in ipairs(DynoBed.NEEDLE.gauges) do
             b.needles[g.key] = part(DynoBed.NEEDLE.model, at, b.heading, STAND_AT[1] + g.at.x, STAND_AT[2] + g.at.y, g.at.z)
         end
         for state, model in pairs(DynoBed.LAMP) do
             b.lamps[state] = part(model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
+        end
+        for state, model in pairs(DynoBed.LCD) do
+            b.lcds[state] = part(model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
         end
         DynoScreen.put(b.screen, b.key, b.face and face or nil)
     end
@@ -425,12 +452,12 @@ function DynoBay.wheels(veh)
     return out
 end
 
---- A vehicle as a bed takes it: its wheels, its axles' places and width as DynoBed.seat wants them, and the bed its
---- driven axles need.
----@return table|nil wheels, table car, 'rwd'|'fwd'|'awd'|nil kind, boolean front, boolean rear
+--- A vehicle as the bed takes it: its wheels, its axles' places and width as DynoBed.seat wants them, and which of
+--- its axles are driven.
+---@return table|nil wheels, table car, boolean front, boolean rear
 local function measure(veh)
     local wheels = DynoBay.wheels(veh)
-    local car = { axles = wheels and 2 or 0, frontY = 0.0, rearY = 0.0, halfWidth = 0.0 }
+    local car = { axles = wheels and 2 or 0, frontY = 0.0, rearY = 0.0, halfWidth = 0.0, driven = false }
     local front, rear = false, false
     for _, w in ipairs(wheels or {}) do
         if w.front then car.frontY = w.y else car.rearY = w.y end
@@ -439,24 +466,15 @@ local function measure(veh)
             car.halfWidth = math.max(car.halfWidth, math.abs(w.x) + w.width / 2)
         end
     end
-    return wheels, car, DynoBed.kind(front, rear), front, rear
-end
-
---- The bed a vehicle goes on, by its driven axles, or false and why it goes on none.
----@param veh number
----@return 'rwd'|'fwd'|'awd'|false kind, string|nil why
-function DynoBay.kindOf(veh)
-    local _, car, kind = measure(veh)
-    local own, why = DynoBed.seat(kind, car)       -- on the bed made for it: says why a vehicle goes on no bed
-    if not own then return false, why end
-    ---@cast kind -nil
-    return kind
+    car.driven = front or rear
+    return wheels, car, front, rear
 end
 
 --- Where a vehicle sits on a bed, or false and why it cannot go on it. Nothing is moved: DynoBay.arrange sets the bed
 --- for it, once the run is sure.
 ---   { x, y, heading   the vehicle's own origin and heading in the world
 ---     along           its origin's place along the bed, in the bed's space
+---     nose            how far along the bed its front reaches
 ---     top             the height of the drum tops in the world: where its tyres' bottoms go
 ---     wheels          its wheels (each { index, bone, front, radius, driven }), wheelbase
 ---     drums, carriage, turns   where the bed's drums and carriage go for it, and which drums it drives (DynoBay.arrange)
@@ -466,43 +484,37 @@ end
 ---@return table|false seat, string|nil why
 function DynoBay.seatFor(veh, b)
     if not b or b.gone then return false, 'There is no dyno here' end
-    local wheels, car, kind, front, rear = measure(veh)
-    local seat, why = DynoBed.seat(kind, car)      -- on the bed made for it: says why a vehicle goes on no bed
+    local wheels, car, front, rear = measure(veh)
+    local seat, why = DynoBed.seat(car)
     if not seat then return false, why end
-    if b.kind == 'awd' then
-        seat, why = DynoBed.seat('awd', car)       -- any car, its front axle on the carriage
-        if not seat then return false, why end
-    elseif b.kind ~= kind then
-        return false, WRONG_BED[kind]
-    end
-    ---@cast seat table
     local x, y = world(b.at, b.heading, 0.0, seat.y, 0.0)
+    local _, most = GetModelDimensions(GetEntityModel(veh))
     return {
-        x = x, y = y, along = seat.y, heading = b.heading, top = b.at.z + DynoBed.TOP, wheels = wheels,
-        wheelbase = car.frontY - car.rearY, drums = seat.drums, carriage = seat.carriage,
-        -- only a driven axle's drum turns: on the awd bed the first is the rear's, the second the front's
-        turns = b.kind == 'awd' and { rear, front } or { true },
+        x = x, y = y, along = seat.y, nose = seat.y + most.y, heading = b.heading, top = b.at.z + DynoBed.TOP,
+        wheels = wheels, wheelbase = car.frontY - car.rearY, drums = seat.drums, carriage = seat.carriage,
+        -- only a driven axle's drum turns: the first is the rear's, the second (on the carriage) the front's
+        turns = { rear, front },
         bay = b,
     }
 end
 
 -- A car's straps (made by the server through whip_rope: server/dyno.lua). Each runs from the car's body just past a
 -- wheel to the eye on that side nearest a little further on, an eye past the tyre so the strap never crosses it: out
--- toward the car's own end first, and back toward its middle where the bed has no eye that way (the awd bed's front
--- axle, over its carriage).
+-- toward the car's own end first, and back toward its middle where the bed has no eye that way (the front axle, over
+-- the carriage).
 local STRAP_CLEAR = 0.2       -- metres past the tyre's edge the strap meets the car
 local STRAP_REACH = 0.3       -- metres further on the eye is looked for
 local STRAP_MIN_X = 0.2       -- a wheel nearer the middle than this (a motorbike's) is not strapped
 local WAYS = { front = { 1, -1 }, rear = { -1, 1 } }
 
---- A seated car's straps: up to one a wheel, each { eye = its index in DynoBed.STRAP.eyes[the bed's kind], x, y, z =
---- the car's end in the car's own space }.
+--- A seated car's straps: up to one a wheel, each { eye = its index in DynoBed.STRAP.eyes, x, y, z = the car's end
+--- in the car's own space }.
 ---@param seat table  DynoBay.seatFor's
 ---@return table[] straps
 function DynoBay.straps(seat)
-    local eyes = DynoBed.STRAP.eyes[seat.bay.kind]
+    local eyes = DynoBed.STRAP.eyes
     local out = {}
-    if not eyes or not seat.along then return out end
+    if not seat.along then return out end
     local used = {}
     for _, w in ipairs(seat.wheels) do
         if math.abs(w.x) >= STRAP_MIN_X then
@@ -597,7 +609,7 @@ end
 ---@async
 ---@return table|nil bed
 local function standAt(p, at, heading, turn)
-    local b, why = DynoBay.stand(at, heading, p.key, p.key)
+    local b, why = DynoBay.stand(at, heading, p.key)
     if turn ~= arriving then
         if b then DynoBay.remove(b) end
         return nil
@@ -630,7 +642,7 @@ local function mend(turn)
     end
 end
 
---- While this player is at the places: each AWD bed's carriage goes to where the front axle of a car on the bed or its
+--- While this player is at the places: each bed's carriage goes to where the front axle of a car on the bed or its
 --- ramps will be, so it is in place before the front tyres reach the well it slides in, and back to rest when the
 --- bed is empty, so every game shows it in the same place. Not while a run is on the bed: the run has set it.
 ---@async
@@ -643,7 +655,7 @@ local function watchCarriages(turn)
                 local veh = vehicleOn(b, OUTLINE.rear, OUTLINE.front, nil)
                 if veh then
                     local _, car = measure(veh)
-                    local seat = DynoBed.seat('awd', car)
+                    local seat = DynoBed.seat(car)
                     if seat and seat.carriage then to = seat.carriage end
                 end
                 DynoBay.slide(b, to)

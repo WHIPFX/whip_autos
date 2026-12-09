@@ -821,11 +821,11 @@ Config.Dyno = {
     -- strobes: it looks to slow, stop or run backwards. The rollers, the revs and the readings keep the true speed.
     WheelSpinCap = 24,
 
-    -- The dynos in the shop: a bed for rear wheel drive, one for all wheel drive (it takes any car) and one for front
-    -- wheel drive, each with its ramps and a screen on a stand ahead of it, made by each player's own game near them.
-    -- Coords is the middle of a bed on the floor (the floor under it is found, so a little high is fine), Heading the
-    -- way a car on it faces. A bed is 3.1 m wide and 4.7 m long, its ramps 2.4 m more behind it, its stand 3.5 m ahead
-    -- of its middle. /whiplashdyno bed tries a place out and prints both to F8. Stands = false: none.
+    -- The three dynos in the shop (Rwd…, Awd… and Fwd… are dynos 1, 2 and 3; each takes any car), each with its ramps
+    -- and a screen on a stand ahead of it, made by each player's own game near them. Coords is the middle of a bed on
+    -- the floor (the floor under it is found, so a little high is fine), Heading the way a car on it faces. A bed is
+    -- 3.1 m wide and 4.7 m long, its ramps 2.4 m more behind it, its stand 3.5 m ahead of its middle. /whiplashdyno
+    -- bed tries a place out and prints both to F8. Stands = false: none.
     Stands     = true,
     RwdCoords  = vector3(-319.548, -92.429, 37.697),
     RwdHeading = 310.09,

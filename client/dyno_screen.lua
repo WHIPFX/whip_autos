@@ -3,7 +3,7 @@
 -- ============================================
 -- The picture on each dyno's screen stand. Every dyno's run is shown on its own stand, whoever drives it
 -- (client/dyno_live.lua says what each one shows):
---   * Each stand's picture is drawn each frame onto its screen's face (DynoBed.FACE), a prop whose texture is a
+--   * Each stand's picture is drawn each frame onto its screen's face (its place's, DynoBed.PLACES), a prop whose texture is a
 --     render target, the way Rockstar's TVs are: the face is part of the world, so the stand's glass is drawn over
 --     it. A stand whose face could not be made or linked has its picture drawn over its panel instead (WorldQuad,
 --     whip_core's), which draws over the glass.
@@ -277,7 +277,7 @@ local function draw()
     end)
 end
 
---- A stand (a whip_dyno_screen prop) is up for the dyno `key`, with its screen's face (DynoBed.FACE) if it has one.
+--- A stand (a whip_dyno_screen prop) is up for the dyno `key`, with its screen's face (DynoBed.faceOf) if it has one.
 ---@param entity number
 ---@param key string
 ---@param faceModel string|nil  the face standing with it

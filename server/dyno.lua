@@ -63,33 +63,23 @@ end
 -- ============================================
 -- A run's car tied down to its bed's eyes while it runs, by whip_rope when it is running (none without it). The
 -- bed is every game's own prop, so the bed's end of each strap is a fixed point in the world, worked out here from
--- the dyno's place; the car's end is on the car. Each is a little longer than the gap, so it hangs slack and never
--- pulls on the car the rig holds.
+-- the dyno's place, as every game works out the hook it hangs from (DynoBed.strapLine); the car's end is on the car.
+-- Each is a little longer than the gap, so it hangs slack and never pulls on the car the rig holds.
 
 local STRAP_SLACK, STRAP_SPARE = 1.05, 0.05     -- a strap's length: the gap, this much longer, and this much more
 
---- A point of a dyno's space, or a car's, in the world: turned by its heading about the upright, from its origin.
-local function turned(at, heading, p)
-    local h = math.rad(heading)
-    local c, s = math.cos(h), math.sin(h)
-    return vector3(at.x + p.x * c - p.y * s, at.y + p.x * s + p.y * c, at.z + p.z)
-end
-
 --- The run's straps, made: their ids on the run. Its game builds them first (`source`), as whip_rope does a player's.
 local function strapDown(place, r, source)
-    if GetResourceState('whip_rope') ~= 'started' or not r.netId or #r.look.straps == 0 then return end
+    local look = r.look
+    if GetResourceState('whip_rope') ~= 'started' or not r.netId or #look.straps == 0 or not look.along or not look.carZ then return end
     local where = DynoBed.PLACE[place]
     local at, heading = Config.Dyno[where.coords], tonumber(Config.Dyno[where.heading])
-    local eyes = DynoBed.STRAP.eyes[place]      -- a place's key is its bed's kind
-    local car = NetworkGetEntityFromNetworkId(r.netId)
-    if type(at) ~= 'vector3' or not heading or not eyes or not car or car == 0 or not DoesEntityExist(car) then return end
-    local carAt, carHeading = GetEntityCoords(car), GetEntityHeading(car)
+    if type(at) ~= 'vector3' or not heading then return end
     r.straps = {}
-    for _, s in ipairs(r.look.straps) do
-        local eye = eyes[s.eye]
+    for _, s in ipairs(look.straps) do
+        local eye, _, from, to = DynoBed.strapLine(at, heading, s, look)
         if eye then
-            local from = turned(at, heading, eye)
-            local gap = #(from - turned(carAt, carHeading, vector3(s.x, s.y, s.z)))
+            local gap = #(to - from)
             local ok, id = pcall(function()
                 return exports.whip_rope:CreateRope({
                     origin = { type = 'fixed', pos = { x = from.x, y = from.y, z = from.z } },
