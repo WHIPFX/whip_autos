@@ -134,9 +134,8 @@ end
 ---   idle, limiter   the engine's rev range, whip's rev dial's for it
 ---   force, flatVel, gearFlatVel, inertia   engineOf's
 ---   nitrous   the torque a bottle gives while it is open (the Nitrous settings'), whether or not the car has one
----   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`. The pull's power and torque do
----             not depend on them (only how long it takes): a gear count Dyno.GEAR_RATIOS does not have yet falls back
----             to the car's own gears
+---   ratios    its gears (an engine swap's count's, from the game's own table, on a car nobody sits in); the pull is
+---             run in the last, `gear`, whose ratio is `ratio`
 ---@param veh number
 ---@return table|false car, string|nil why
 function DynoRig.read(veh)
@@ -151,8 +150,8 @@ function DynoRig.read(veh)
     end
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
-    -- the swap's gearbox, for a car nobody sits in, from the game's ratios for its gear count (Dyno.GEAR_RATIOS)
-    local ratios = gears and Dyno.GEAR_RATIOS[gears] or gearRatios(veh)
+    -- the swap's gearbox, for a car nobody sits in, from the game's ratios for its gear count (Dyno.gearRatios)
+    local ratios = gears and Dyno.gearRatios(gears) or gearRatios(veh)
     local idle, limiter = revRange(veh)
     return {
         force = force, mass = mass, flatVel = flatVel, gearFlatVel = gearFlatVel, inertia = inertia,

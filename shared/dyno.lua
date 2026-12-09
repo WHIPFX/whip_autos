@@ -35,10 +35,27 @@ local STEP = 1 / 120           -- seconds a step
 Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
 
 --- GTA's gear ratios for each number of gears, first to top: the game works them out from the count alone
---- (handling.meta has no ratios). /whiplashdyno gears reads them from the game and prints this table. The dyno uses
---- it for a car nobody sits in whose engine swap changes its gear count (client/dyno.lua): that car's own gearbox is
---- the stock one on any game but its driver's. A count with no entry: the car's own gears.
-Dyno.GEAR_RATIOS = {}
+--- (handling.meta has no ratios). Read from the game with /whiplashdyno gears; it makes seven at the most, so a count
+--- past that has the seven's (Dyno.gearRatios). The dyno uses it for a car nobody sits in whose engine swap changes
+--- its gear count (client/dyno.lua): that car's own gearbox is the stock one on any game but its driver's.
+Dyno.GEAR_RATIOS = {
+    [1] = { 0.9000 },
+    [2] = { 3.3333, 0.9000 },
+    [3] = { 3.3333, 1.5667, 0.9000 },
+    [4] = { 3.3333, 1.8257, 1.2222, 0.9000 },
+    [5] = { 3.3333, 1.9245, 1.3580, 1.0541, 0.9000 },
+    [6] = { 3.3333, 1.9488, 1.3925, 1.0945, 0.9463, 0.9000 },
+    [7] = { 3.3333, 1.9342, 1.3717, 1.0701, 0.9183, 0.8668, 0.9000 },     -- the game's own: its sixth is taller than its top
+}
+
+--- The game's gear ratios for a gear count (Dyno.GEAR_RATIOS): a count past the most it makes has that many's, and
+--- one under a gear has none.
+---@param count integer
+---@return number[]|nil ratios
+function Dyno.gearRatios(count)
+    if type(count) ~= 'number' or count < 1 then return nil end
+    return Dyno.GEAR_RATIOS[math.min(math.floor(count), #Dyno.GEAR_RATIOS)]
+end
 
 -- The spin up: from rest in first, up through every gear to the top one
 local SPIN_THROTTLE = 0.7      -- how far the pedal is down for it
