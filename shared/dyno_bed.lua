@@ -34,6 +34,20 @@ DynoBed.MODEL = { rwd = 'whip_dyno_rwd', fwd = 'whip_dyno_fwd', awd = 'whip_dyno
 --- The screen's face for each bed: a prop over the picture, under the stand's glass, at the stand's origin. Its
 --- picture is a render target named like it without 'face_' (whip_dyno_rwd), drawn on by the script each frame.
 DynoBed.FACE = { rwd = 'whip_dyno_face_rwd', fwd = 'whip_dyno_face_fwd', awd = 'whip_dyno_face_awd' }
+
+--- The shop's dynos: each one's key (its bed's kind) and where Config.Dyno keeps its place and its facing. A list, in
+--- the order they stand; DynoBed.PLACE has the same by key.
+DynoBed.PLACES = {
+    { key = 'rwd', coords = 'RwdCoords', heading = 'RwdHeading' },
+    { key = 'awd', coords = 'AwdCoords', heading = 'AwdHeading' },
+    { key = 'fwd', coords = 'FwdCoords', heading = 'FwdHeading' },
+}
+DynoBed.PLACE = {}
+DynoBed.KEYS = {}
+for i, p in ipairs(DynoBed.PLACES) do
+    DynoBed.PLACE[p.key] = p
+    DynoBed.KEYS[i] = p.key
+end
 DynoBed.CARRIAGE = CARRIAGE.model
 
 --- Which bed a car needs, from which of its axles are driven.

@@ -8,7 +8,7 @@
 //   { type: 'end', bay, finished, curve, peak }                    the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
 //                                                                  peak { hp, hpRpm, tq, tqRpm, psi }
 //   { type: 'clear', bay }                                         nothing to show
-// A message with no bay is the 'rwd' dyno's, and until told the cells show rwd, awd and fwd.
+// Until told, every cell is empty.
 (function () {
     'use strict';
 
@@ -36,7 +36,7 @@
                   rpm: q('rpmValue'), gear: q('gear'), boost: q('boost'), nitrous: q('nitrous'), foot: q('foot') },
         };
     });
-    let cells = ['rwd', 'awd', 'fwd'];
+    let cells = views.map(() => false);
 
     const num = (v) => Math.round(v).toLocaleString('en-US');
 
@@ -188,7 +188,8 @@
             paint();
             return;
         }
-        const key = typeof m.bay === 'string' ? m.bay : 'rwd';
+        if (typeof m.bay !== 'string') return;
+        const key = m.bay;
         const s = bayOf(key);
         if (m.type === 'start') {
             s.from = m.from; s.to = Math.max(m.to, m.from + 1000); s.turbo = m.turbo || 0;

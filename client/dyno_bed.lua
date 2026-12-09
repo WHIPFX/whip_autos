@@ -19,7 +19,7 @@ DynoBay = {}
 local REACH = 5.0              -- metres from a bed's middle a car still counts as at it
 local LOAD_MS = 5000
 local STAND_AT = { 0.0, 3.45 } -- where a bed's screen stands, in the bed's space: ahead of the nose, facing the car
-local TYRE_RADIUS, TYRE_WIDTH = 0.34, 0.24      -- for a wheel the game cannot size
+local TYRE_WIDTH = 0.24          -- metres, for a wheel the game cannot size
 --- A vehicle's wheel bones, in the game's own wheel order: a car's, and a motorbike's.
 local WHEEL_BONES = { [4] = { 'wheel_lf', 'wheel_rf', 'wheel_lr', 'wheel_rr' }, [2] = { 'wheel_lf', 'wheel_lr' } }
 --- Said to a car at a bed that does not take it.
@@ -32,8 +32,8 @@ local WRONG_BED = {
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
 local function yes(v) return v == true or v == 1 end
 
---- Every bed standing. A bed: { at = its origin on the floor, heading, kind, fixed = its kind is never changed for a
---- car, place = which of Config.Dyno's places it stands at (nil for /whiplashdyno bed's), key = its place or 'test',
+--- Every bed standing. A bed: { at = its origin on the floor, heading, kind = the cars it takes (DynoBay.seatFor),
+--- place = which of the shop's places it stands at (nil for /whiplashdyno bed's), key = its place or 'test',
 --- bed, ramps, screen, face = the screen's face its picture is drawn on, carriage,
 --- drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums turn in a run }, angle = how far
 --- they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been taken away }.
@@ -223,13 +223,12 @@ end
 ---@async
 ---@param at vector3      its origin: on the floor, at its middle
 ---@param heading number  the way a car on it faces
----@param kind 'rwd'|'fwd'|'awd'
----@param fixed boolean|nil  true: this bed stays the kind it is; else it is changed for the car that goes on it
----@param where string|nil  which of Config.Dyno's places it stands at: its runs are every game's. nil: this game's alone
+---@param kind 'rwd'|'fwd'|'awd'  the cars it takes (DynoBay.seatFor): its drive, or any car for awd
+---@param where string|nil  which of the shop's places it stands at: its runs are every game's. nil: this game's alone
 ---@return table|false bed, string|nil why
-function DynoBay.stand(at, heading, kind, fixed, where)
+function DynoBay.stand(at, heading, kind, where)
     if not DynoBed.MODEL[kind] then return false, 'No such dyno bed' end
-    local b = { at = at, heading = heading + 0.0, fixed = fixed == true, place = where, key = where or 'test',
+    local b = { at = at, heading = heading + 0.0, place = where, key = where or 'test',
                 drums = {}, drumY = {}, turns = {}, angle = 0.0 }
     if not dress(b, kind) then
         clearBed(b)
@@ -237,8 +236,8 @@ function DynoBay.stand(at, heading, kind, fixed, where)
     end
     b.ramps = make(DynoBed.RAMPS, at, b.heading, 0.0, 0.0, 0.0)
     b.screen = make(DynoBed.SCREEN.model, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0)
-    -- the screen's face, which its picture is drawn on: its place's (a /whiplashdyno bed's: its kind's)
-    local face = DynoBed.FACE[where or kind]
+    -- the screen's face, which its picture is drawn on: one model, and so one picture, for each kind of bed
+    local face = DynoBed.FACE[kind]
     b.face = b.screen and make(face, at, b.heading, STAND_AT[1], STAND_AT[2], 0.0) or nil
     if b.face then SetEntityCollision(b.face, false, false) end
     if b.screen then DynoScreen.put(b.screen, b.key, b.face and face or nil) end
@@ -277,8 +276,6 @@ end
 function DynoBay.wheels(veh)
     local names = WHEEL_BONES[GetVehicleNumberOfWheels(veh)]
     if not names then return nil end
-    local powered = type(GetVehicleWheelIsPowered) == 'function'
-    local sized = type(GetVehicleWheelTireColliderSize) == 'function'
     local wide = type(GetVehicleWheelTireColliderWidth) == 'function'
     local out = {}
     for i, name in ipairs(names) do
@@ -287,34 +284,20 @@ function DynoBay.wheels(veh)
         local p = GetWorldPositionOfEntityBone(veh, bone)
         local o = GetOffsetFromEntityGivenWorldCoords(veh, p.x, p.y, p.z)
         local index = i - 1
-        local front = i <= #names / 2
-        local radius = sized and GetVehicleWheelTireColliderSize(veh, index) or nil
         local width = wide and GetVehicleWheelTireColliderWidth(veh, index) or nil
-        local driven = not front      -- a game that cannot say: the rear
-        if powered then driven = yes(GetVehicleWheelIsPowered(veh, index)) end
         out[i] = {
-            index = index, bone = bone, x = o.x, y = o.y, front = front, driven = driven,
-            radius = (type(radius) == 'number' and radius > 0.1) and radius or TYRE_RADIUS,
+            index = index, bone = bone, x = o.x, y = o.y, front = i <= #names / 2,
+            driven = DynoWheels.isDriven(veh, index, #names), radius = DynoWheels.radius(veh, index),
             width = (type(width) == 'number' and width > 0.05 and width < 1.0) and width or TYRE_WIDTH,
         }
     end
     return out
 end
 
---- Readies a bed for this vehicle: its carriage and its drums go under the vehicle's axles. A bed that is not fixed
---- is first changed for the one the vehicle's driven axles need, which waits: call this from a thread. Answers where
---- the vehicle sits:
----   { x, y, heading   the vehicle's own origin and heading in the world
----     top             the height of the drum tops in the world: where its tyres' bottoms go
----     wheels          its wheels (each { index, bone, front, radius, driven }), wheelbase
----     bay             the bed }
---- or false and why it cannot go on.
----@async
----@param veh number
----@param b table  the bed (DynoBay.at's)
----@return table|false seat, string|nil why
-function DynoBay.take(veh, b)
-    if not b or b.gone then return false, 'There is no dyno here' end
+--- A vehicle as a bed takes it: its wheels, its axles' places and width as DynoBed.seat wants them, and the bed its
+--- driven axles need.
+---@return table|nil wheels, table car, 'rwd'|'fwd'|'awd'|nil kind, boolean front, boolean rear
+local function measure(veh)
     local wheels = DynoBay.wheels(veh)
     local car = { axles = wheels and 2 or 0, frontY = 0.0, rearY = 0.0, halfWidth = 0.0 }
     local front, rear = false, false
@@ -325,37 +308,50 @@ function DynoBay.take(veh, b)
             car.halfWidth = math.max(car.halfWidth, math.abs(w.x) + w.width / 2)
         end
     end
-    local kind = DynoBed.kind(front, rear)
+    return wheels, car, DynoBed.kind(front, rear), front, rear
+end
+
+--- The bed a vehicle goes on, by its driven axles, or false and why it goes on none.
+---@param veh number
+---@return 'rwd'|'fwd'|'awd'|false kind, string|nil why
+function DynoBay.kindOf(veh)
+    local _, car, kind = measure(veh)
     local own, why = DynoBed.seat(kind, car)       -- on the bed made for it: says why a vehicle goes on no bed
     if not own then return false, why end
+    ---@cast kind -nil
+    return kind
+end
 
-    local seat = own ---@type table|false
-    if b.fixed then
-        if b.kind == 'awd' then
-            seat, why = DynoBed.seat('awd', car)    -- any car, its front axle on the carriage
-            if not seat then return false, why end
-        elseif b.kind ~= kind then
-            return false, WRONG_BED[kind]
-        end
+--- Where a vehicle sits on a bed, or false and why it cannot go on it. Nothing is moved: DynoBay.arrange sets the bed
+--- for it, once the run is sure.
+---   { x, y, heading   the vehicle's own origin and heading in the world
+---     top             the height of the drum tops in the world: where its tyres' bottoms go
+---     wheels          its wheels (each { index, bone, front, radius, driven }), wheelbase
+---     drums, carriage, turns   where the bed's drums and carriage go for it, and which drums it drives (DynoBay.arrange)
+---     bay             the bed }
+---@param veh number
+---@param b table  the bed (DynoBay.at's)
+---@return table|false seat, string|nil why
+function DynoBay.seatFor(veh, b)
+    if not b or b.gone then return false, 'There is no dyno here' end
+    local wheels, car, kind, front, rear = measure(veh)
+    local seat, why = DynoBed.seat(kind, car)      -- on the bed made for it: says why a vehicle goes on no bed
+    if not seat then return false, why end
+    if b.kind == 'awd' then
+        seat, why = DynoBed.seat('awd', car)       -- any car, its front axle on the carriage
+        if not seat then return false, why end
     elseif b.kind ~= kind then
-        -- another bed: the vehicle is held still for it, or the bed made under it would throw it
-        FreezeEntityPosition(veh, true)
-        local ok = dress(b, kind)
-        if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end
-        if b.gone then
-            clearBed(b)
-            return false, 'The dyno was taken away'
-        end
-        if not ok then return false, 'The dyno\'s models are not on this server' end
+        return false, WRONG_BED[kind]
     end
     ---@cast seat table
-    place(b, seat.drums, seat.carriage)
-    -- only a driven axle's drum turns: on the awd bed the first is the rear's, the second the front's
-    if b.kind == 'awd' then b.turns = { rear, front } else b.turns = { true } end
-
     local x, y = world(b.at, b.heading, 0.0, seat.y, 0.0)
-    return { x = x, y = y, heading = b.heading, top = b.at.z + DynoBed.TOP, wheels = wheels, wheelbase = car.frontY - car.rearY, bay = b,
-             drums = seat.drums, carriage = seat.carriage, turns = b.turns }
+    return {
+        x = x, y = y, heading = b.heading, top = b.at.z + DynoBed.TOP, wheels = wheels, wheelbase = car.frontY - car.rearY,
+        drums = seat.drums, carriage = seat.carriage,
+        -- only a driven axle's drum turns: on the awd bed the first is the rear's, the second the front's
+        turns = b.kind == 'awd' and { rear, front } or { true },
+        bay = b,
+    }
 end
 
 --- How high the tyres' bottoms are in the world, the lower one of each axle: the front's and the rear's.
@@ -405,13 +401,9 @@ end
 local STAND_RANGE = 60.0
 local MEND_MS = 2000      -- how often the beds are checked for a missing prop
 local ZONE = 'whip_autos_dyno'
---- Each bed's place in Config.Dyno: its middle on the floor, and the way a car on it faces.
-local PLACES = {
-    { kind = 'rwd', coords = 'RwdCoords', heading = 'RwdHeading' },
-    { kind = 'awd', coords = 'AwdCoords', heading = 'AwdHeading' },
-    { kind = 'fwd', coords = 'FwdCoords', heading = 'FwdHeading' },
-}
+local PLACES = DynoBed.PLACES    -- each one's key (its bed's kind), and its place and facing in Config.Dyno
 local zone = nil         -- the zone round the places, while there is one
+local placesAre = nil    -- the places as last stood (placesNow), so a change to another Dyno setting leaves them be
 local here = false       -- this player is at the places: their beds are up, or going up
 local placed = {}        -- the places' beds standing
 local arriving = 0       -- bumped by every arrival and departure, so an arrival still waiting is called off
@@ -430,13 +422,13 @@ end
 ---@async
 ---@return table|nil bed
 local function standAt(p, at, heading, turn)
-    local b, why = DynoBay.stand(at, heading, p.kind, true, p.kind)
+    local b, why = DynoBay.stand(at, heading, p.key, p.key)
     if turn ~= arriving then
         if b then DynoBay.remove(b) end
         return nil
     end
     if not b then
-        print(('[whip_autos] the %s dyno could not be stood: %s'):format(p.kind, tostring(why)))
+        print(('[whip_autos] the %s dyno could not be stood: %s'):format(p.key, tostring(why)))
         return nil
     end
     return b
@@ -454,7 +446,7 @@ local function mend(turn)
             if not b.inUse and not whole(b) then
                 print(('[whip_autos] the %s dyno lost a part: it is stood again'):format(tostring(b.place)))
                 DynoBay.remove(b)
-                local again = standAt({ kind = b.place }, b.at, b.heading, turn)
+                local again = standAt(DynoBed.PLACE[b.place], b.at, b.heading, turn)
                 if turn ~= arriving then return end
                 if again then placed[i] = again else table.remove(placed, i) end
                 DynoLive.wake()
@@ -496,8 +488,17 @@ local function arrive()
     end)
 end
 
+--- The places as Config.Dyno has them now, as one string: whether they stand, and each one's place and facing.
+local function placesNow()
+    local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
+    local parts = { tostring(d.Stands == true) }
+    for _, p in ipairs(PLACES) do parts[#parts + 1] = tostring(d[p.coords]) .. '@' .. tostring(d[p.heading]) end
+    return table.concat(parts, ';')
+end
+
 --- The places as Config has them now: their zone, and their beds if this player is there already.
 local function setPlaces()
+    placesAre = placesNow()
     if zone then
         Whip.core:RemoveZone(zone)
         zone = nil
@@ -528,8 +529,10 @@ local function setPlaces()
 end
 
 Whip.register(setPlaces)
+-- Only a change to the places themselves stands them again: the other Dyno settings (the roller's weight, the wheels'
+-- drawn speed) are read as they are used, and standing the beds again would stop a run on them.
 Whip.onConfigChanged('Dyno', function()
-    if Whip.isReady() then setPlaces() end
+    if Whip.isReady() and placesNow() ~= placesAre then setPlaces() end
 end)
 
 -- This resource stopping: every bed goes with it. (Nothing here waits.)

@@ -27,7 +27,7 @@
 
 Dyno = {}
 
-local GRAVITY, WATTS_PER_HP, HP_RPM, MPH = 9.81, 745.7, 5252, 2.23694
+local GRAVITY, WATTS_PER_HP, HP_RPM = 9.81, 745.7, 5252
 local IDLE_R = 0.2             -- GTA's revs at idle
 local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
@@ -106,7 +106,7 @@ end
 ---   finish()        works out the curve and the peaks from what has been pulled, and answers the run
 ---   run             the readings, filled a step at a time:
 ---     step, count           seconds a step, and how many steps so far
----     t, phase, r, rpm, throttle, hp, tq, psi, mph, roll, gear, nitrous   a list each, one reading a step: hp at
+---     t, phase, r, rpm, throttle, hp, tq, psi, roll, gear, nitrous   a list each, one reading a step: hp at
 ---                           the wheels, tq in lb-ft, roll the roller's speed as a share of its speed on the limiter in
 ---                           top gear, gear the gear the car is in, nitrous whether the bottle was open
 ---     gears                 how many gears the car has: the pull is run in the last
@@ -137,7 +137,7 @@ function Dyno.begin(car)
     local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
 
     local run = { step = STEP, gears = top, count = 0, length = 0.0, t = {}, phase = {}, r = {}, rpm = {}, throttle = {},
-                  hp = {}, tq = {}, psi = {}, mph = {}, roll = {}, gear = {}, nitrous = {} }
+                  hp = {}, tq = {}, psi = {}, roll = {}, gear = {}, nitrous = {} }
     run.rpmFrom = math.floor(Dyno.rpmOf(car, CRUISE_R) / 500) * 500
     run.rpmTo = car.limiter
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
@@ -196,7 +196,7 @@ function Dyno.begin(car)
         local hp = force * ripple * (roll * redline) / WATTS_PER_HP
         n = n + 1
         run.t[n], run.phase[n], run.r[n], run.rpm[n], run.throttle[n], run.gear[n] = t, phase, r, rpm, throttle, shown
-        run.hp[n], run.tq[n], run.mph[n], run.roll[n] = hp, hp * HP_RPM / rpm, roll * redline * MPH, roll
+        run.hp[n], run.tq[n], run.roll[n] = hp, hp * HP_RPM / rpm, roll
         run.nitrous[n] = power > 1.0
         if turbo then
             run.psi[n] = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost)
@@ -304,4 +304,81 @@ function Dyno.simulate(car, nitrous)
     local sim = Dyno.begin(car)
     while sim.step(nitrous) do end
     return sim.finish()
+end
+
+-- ============================================
+-- A run's figures, as every game gets them
+-- ============================================
+-- Another game works a run out from its figures (client/dyno_live.lua), so they travel through the server
+-- (server/dyno.lua): plain numbers only, checked there one by one, and turned into the model's car one way on every
+-- game, the driver's too, so every game works out the same run.
+
+--- A car's figures: plain numbers, as sent.
+---@param car table  the model's car, as the driver's game reads it
+---@return table figures
+function Dyno.figures(car)
+    local ratios = {}
+    for i, r in ipairs(car.ratios) do ratios[i] = r + 0.0 end
+    return {
+        force = car.force + 0.0, mass = car.mass + 0.0, flatVel = car.flatVel + 0.0, inertia = (car.inertia or 1.0) + 0.0,
+        idle = car.idle + 0.0, limiter = car.limiter + 0.0, psi = (car.turbo and car.turbo.psi or 0) + 0.0,
+        nitrous = (car.nitrous or 1.0) + 0.0, rollerKg = car.rollerKg + 0.0, ratios = ratios,
+    }
+end
+
+--- The model's car from its figures.
+---@param f table  Dyno.figures'
+---@return table car
+function Dyno.carOf(f)
+    local ratios = {}
+    for i, r in ipairs(f.ratios) do ratios[i] = r end
+    return {
+        force = f.force, mass = f.mass, flatVel = f.flatVel, inertia = f.inertia, idle = f.idle, limiter = f.limiter,
+        turbo = f.psi > 0 and TuningTurboStage({ psi = f.psi }) or nil, nitrous = f.nitrous, rollerKg = f.rollerKg,
+        ratios = ratios,
+    }
+end
+
+local function within(v, lo, hi)
+    v = tonumber(v)
+    if not v or v ~= v or v < lo or v > hi then return nil end
+    return v + 0.0
+end
+
+--- Figures from another game, each checked: refused whole, never clamped, as a clamped figure would work out a
+--- different run from the driver's.
+---@return table|nil figures
+function Dyno.checkFigures(t)
+    if type(t) ~= 'table' or type(t.ratios) ~= 'table' then return nil end
+    local ratios = {}
+    for i = 1, math.min(#t.ratios, 12) do
+        ratios[i] = within(t.ratios[i], 0.05, 20)
+        if not ratios[i] then return nil end
+    end
+    local f = {
+        force = within(t.force, 0.001, 20), mass = within(t.mass, 1, 200000), flatVel = within(t.flatVel, 1, 2000),
+        inertia = within(t.inertia, 0.01, 10), idle = within(t.idle, 100, 5000), limiter = within(t.limiter, 1000, 30000),
+        psi = within(t.psi, 0, 200), nitrous = within(t.nitrous, 1, 20), rollerKg = within(t.rollerKg, 20, 20000),
+        ratios = ratios,
+    }
+    for _, k in ipairs({ 'force', 'mass', 'flatVel', 'inertia', 'idle', 'limiter', 'psi', 'nitrous', 'rollerKg' }) do
+        if not f[k] then return nil end
+    end
+    if #ratios == 0 or f.limiter <= f.idle then return nil end
+    return f
+end
+
+--- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
+--- where the drums and the carriage go and which drums turn.
+---@return table|nil look
+function Dyno.checkLook(t)
+    if type(t) ~= 'table' then return nil end
+    local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
+                   carriage = within(t.carriage, -5, 5), turns = {} }
+    if not look.tyre then return nil end
+    for i = 1, 2 do
+        look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
+        look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false
+    end
+    return look
 end

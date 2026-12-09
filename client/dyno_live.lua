@@ -7,181 +7,41 @@
 -- turning, the screen (client/dyno_screen.lua), and the car's wheels turning and its revs. Nothing is sent while a
 -- run goes but the bottle opening and shutting.
 --   * Another game's run is shown DELAY behind its clock, so word of the bottle is here before its step is.
---   * This game's own run (client/dyno.lua) is shown from the readings the rig makes as it goes (DynoLive.own).
+--   * This game's own run (client/dyno.lua) is shown from the readings the rig makes as it goes (DynoLive.own). Once
+--     it has ended here and on the server, the server's record of it is kept, as every other game keeps it.
 --   * A run is only worked out while its bed stands on this game (client/dyno_bed.lua: within its range). Working a
 --     whole run out takes a few milliseconds, so a game that arrives mid-run, or hears of the bottle late, works it
---     out again from the start.
+--     out again from the start, and a run that has ended is let go of and worked out again when it is next shown.
 -- A /whiplashdyno bed is this game's alone: its runs are only ever this game's own, under the key 'test'.
 
 DynoLive = {}
 
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
-local PLACES = { 'rwd', 'awd', 'fwd' }
-local FORWARD = -1             -- the sign of a wheel turning forward (client/dyno.lua's)
 
---- [key] = { id = the server's for it, car = the model's, look, at = this game's time its clock started, toggles = { { step, on } },
---- endStep, finished, netId, own = this game's own run, sim, run, p = the next toggle, on = the bottle now,
---- shown = the run's start told to the screen, drawn = its end told, veh, wheels = its driven wheels,
---- light = its weight taken away here }
+--- [key] = { id, by = the driver's server id, car = the model's, look, at = this game's time its clock started,
+--- toggles = { { step, on } }, endStep, finished, netId; while it is worked out here: sim, run, p = the next toggle,
+--- on = the bottle now, shown = its start told to the screen, drawn = its end told; veh, wheels, light = another
+--- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
+--- server's record of it once ended }
 local runs = {}
 local looping = false
 
--- ============================================
--- The car, as the model takes it
--- ============================================
-
---- The figures a run is worked out from, as sent to the server: plain numbers, nothing else.
----@param car table  DynoRig.read's
----@return table
-function DynoLive.figures(car)
-    local ratios = {}
-    for i, r in ipairs(car.ratios) do ratios[i] = r + 0.0 end
-    return {
-        force = car.force + 0.0, mass = car.mass + 0.0, flatVel = car.flatVel + 0.0, inertia = (car.inertia or 1.0) + 0.0,
-        idle = car.idle + 0.0, limiter = car.limiter + 0.0, psi = (car.turbo and car.turbo.psi or 0) + 0.0,
-        nitrous = (car.nitrous or 1.0) + 0.0, rollerKg = car.rollerKg + 0.0, ratios = ratios,
-    }
-end
-
---- The car as the model takes it, from those figures. Every game builds it this one way, the driver's too, so every
---- game works out the same run.
----@param f table  DynoLive.figures'
----@return table
-function DynoLive.carOf(f)
-    local ratios = {}
-    for i, r in ipairs(f.ratios) do ratios[i] = r end
-    return {
-        force = f.force, mass = f.mass, flatVel = f.flatVel, inertia = f.inertia, idle = f.idle, limiter = f.limiter,
-        turbo = f.psi > 0 and TuningTurboStage({ psi = f.psi }) or nil, nitrous = f.nitrous, rollerKg = f.rollerKg,
-        ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
-    }
-end
+local function me() return GetPlayerServerId(PlayerId()) end
 
 -- ============================================
 -- The car on the bed, on this game
 -- ============================================
 
---- A frame's length, smoothed: frames come a few milliseconds apart either way, and a limit taken from each one's own
---- length made the wheel's drawn speed jump from frame to frame.
-local smoothDt, smoothFrame = 1 / 60, -1
-local function frameTime()
-    local n = GetFrameCount()
-    if n ~= smoothFrame then
-        smoothFrame = n
-        smoothDt = smoothDt + (math.min(GetFrameTime(), 0.1) - smoothDt) * 0.05
-    end
-    return math.max(smoothDt, 1 / 240)
-end
-
---- A wheel's turning speed (radians a second) as it is drawn: no more than Config.Dyno.WheelSpinCap degrees a frame.
---- Faster, a spoked wheel strobes, as in film: it looks to slow down, stop or run backwards as it speeds up. The drums
---- have no spokes to strobe, and they, the revs and the readings keep the run's true speed.
----@param speed number
----@return number
-function DynoLive.drawnSpin(speed)
-    local cap = tonumber(type(Config.Dyno) == 'table' and Config.Dyno.WheelSpinCap) or 0
-    if cap <= 0 then return speed end
-    local most = math.rad(cap) / frameTime()
-    return math.max(-most, math.min(most, speed))
-end
-
--- How this game's FiveM takes SetVehicleWheelRotationSpeed. On GTA V Legacy it sets the wheel's turning speed. On
--- FiveM for GTA V Enhanced it was found to set the wheel's ANGLE: the game folds the value into half a turn either
--- side every frame (a value past pi reads back one turn, 2 pi, nearer zero), and a wheel given the same value each
--- frame is drawn standing still. Which it is is tried once (wheelMode), not taken from the game's name, so a FiveM
--- that is put right turns the wheels by their speed again by itself.
-local TWO_PI = 2 * math.pi
-local PROBE = 5.0                 -- written once and read back on the next frame: past pi, short of two pi
-local mode = nil                  -- 'speed' | 'angle' once found
-local probing = nil               -- { veh, index, frame } while the try is out
-local angles = {}                 -- [veh] = { [wheel index] = its angle }, while turned by angle
-
---- How SetVehicleWheelRotationSpeed takes a wheel on this game: 'speed' or 'angle', or nil while that is being found
---- out (two frames, on the first wheel asked about).
----@param veh number
----@param index integer
----@return 'speed'|'angle'|nil
-function DynoLive.wheelMode(veh, index)
-    if mode then return mode end
-    local frame = GetFrameCount()
-    if probing then
-        if probing.veh == veh and probing.index == index then
-            if frame == probing.frame then return nil end
-            local got = GetVehicleWheelRotationSpeed(veh, index)
-            probing = nil
-            mode = math.abs(got - (PROBE - TWO_PI)) < 0.05 and 'angle' or 'speed'
-            SetVehicleWheelRotationSpeed(veh, index, 0.0)
-            print(('[whip_autos] the dyno turns a wheel by its %s on this game (a %.1f read back as %.3f)'):format(mode, PROBE, got))
-            return mode
-        end
-        if frame - probing.frame < 30 then return nil end     -- another wheel's try is out; a stale one is dropped
-    end
-    SetVehicleWheelRotationSpeed(veh, index, PROBE)
-    probing = { veh = veh, index = index, frame = frame }
-    return nil
-end
-
---- The way this game turns a wheel, once found: 'speed' or 'angle', or nil.
----@return 'speed'|'angle'|nil
-function DynoLive.mode() return mode end
-
---- A wheel turned at `speed` (radians a second) for this frame, the way this game takes it, drawn no faster than
---- Config.Dyno.WheelSpinCap degrees a frame. Answers what was written, or nil while the way is being found out.
----@param veh number
----@param index integer
----@param speed number
----@return number|nil
-function DynoLive.spinWheel(veh, index, speed)
-    local m = DynoLive.wheelMode(veh, index)
-    if not m then return nil end
-    if m == 'speed' then
-        local v = DynoLive.drawnSpin(speed)
-        SetVehicleWheelRotationSpeed(veh, index, v)
-        return v
-    end
-    -- by its angle: moved on by this frame's turn, at most the cap
-    local a = angles[veh]
-    if not a then
-        a = {}
-        angles[veh] = a
-    end
-    local step = speed * GetFrameTime()
-    local cap = math.rad(tonumber(type(Config.Dyno) == 'table' and Config.Dyno.WheelSpinCap) or 0)
-    if cap > 0 then step = math.max(-cap, math.min(cap, step)) end
-    local angle = ((a[index] or 0.0) + step + math.pi) % TWO_PI - math.pi
-    a[index] = angle
-    SetVehicleWheelRotationSpeed(veh, index, angle)
-    return angle
-end
-
---- A wheel let go of: stopped where it turns by speed; where it turns by angle, left at the angle it has.
----@param veh number
----@param index integer
-function DynoLive.stopWheel(veh, index)
-    local a = angles[veh]
-    if a then
-        a[index] = nil
-        if next(a) == nil then angles[veh] = nil end
-    end
-    if mode ~= 'angle' then SetVehicleWheelRotationSpeed(veh, index, 0.0) end
-end
-
 --- Another game's car, as this game has it, while its run goes: its weight taken away (or it sags onto the bed
---- between the updates that hold it up), and its driven wheels found.
+--- between the updates that hold it up), and its driven wheels found. Never a car this game drives.
 local function carOn(r)
     if r.own or not r.netId or r.netId == 0 then return nil end
     if r.veh and DoesEntityExist(r.veh) then return r.veh end
     if not NetworkDoesNetworkIdExist(r.netId) then return nil end
     local veh = NetworkGetEntityFromNetworkId(r.netId)
-    if not veh or veh == 0 or not DoesEntityExist(veh) then return nil end
-    r.veh, r.wheels = veh, {}
-    for _, w in ipairs(DynoBay.wheels(veh) or {}) do
-        if w.driven then r.wheels[#r.wheels + 1] = w end
-    end
-    if AutosDrivenCar() ~= veh then
-        SetVehicleGravity(veh, false)
-        r.light = true
-    end
+    if not veh or veh == 0 or not DoesEntityExist(veh) or AutosDrivenCar() == veh then return nil end
+    r.veh, r.wheels, r.light = veh, DynoWheels.driven(veh), true
+    SetVehicleGravity(veh, false)
     return veh
 end
 
@@ -189,7 +49,7 @@ end
 local function letGo(r)
     if r.veh and DoesEntityExist(r.veh) and r.light then
         SetVehicleGravity(r.veh, true)
-        for _, w in ipairs(r.wheels or {}) do DynoLive.stopWheel(r.veh, w.index) end
+        for _, w in ipairs(r.wheels or {}) do DynoWheels.stop(r.veh, w.index) end
     end
     r.veh, r.wheels, r.light = nil, nil, nil
 end
@@ -198,11 +58,10 @@ end
 -- Working a run out
 -- ============================================
 
---- The step this game shows a run at now.
+--- The step this game shows another game's run at now: DELAY behind its clock, and no further than its end.
 local function target(r)
-    if r.endStep then return r.endStep end
-    local seconds = (GetGameTimer() - r.at) / 1000.0 - (r.own and 0.0 or DELAY)
-    return math.max(0, math.floor(seconds / Dyno.STEP))
+    local step = math.max(0, math.floor(((GetGameTimer() - r.at) / 1000.0 - DELAY) / Dyno.STEP))
+    return r.endStep and math.min(step, r.endStep) or step
 end
 
 --- Another game's run brought up to `upTo` steps, the bottle opened and shut at the steps it was. False once the model
@@ -224,45 +83,43 @@ local function catchUp(r, upTo)
     return true
 end
 
---- A run's end told to the screen, once.
+--- Another game's run has ended here: its end told to the screen, its car let go of, and the run let go of (it is
+--- worked out again if it is shown again).
 local function drawEnd(key, r)
-    if r.drawn then return end
     r.drawn = true
     letGo(r)
-    if r.own then return end     -- the rig tells its own (DynoLive.ownEnd)
     local ok, err = pcall(r.sim.finish)
-    if not ok then print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
-    if ok then DynoScreen.finish(key, r.run, r.finished == true) end
+    if ok then DynoScreen.finish(key, r.run, r.finished == true)
+    else print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
+    r.sim, r.run = nil, nil
 end
 
 --- One run, a frame's worth: worked out to now, and shown on its bed.
 ---@param dt number  seconds since the last frame
 local function show(key, r, b, dt)
-    local own = r.own
-    if not own then
+    if not r.own then
         local upTo = target(r)
         local going = catchUp(r, upTo)
         if not r.shown then
             r.shown = true
             DynoBay.arrange(b, r.look)
             DynoScreen.start(key, r.run, r.car)
-            DynoScreen.trace(key, r.run, r.run.count)    -- the pull so far, for a game that came in mid-run
         end
-        if r.endStep and (not going or r.run.count >= r.endStep) then return drawEnd(key, r) end
-        if not going then
-            r.finished = true     -- played to its end here before the server said so
+        if not going or (r.endStep and r.run.count >= r.endStep) then
+            if not going then r.finished = true end     -- played to its end here before the server said so
             return drawEnd(key, r)
         end
     end
     local run = r.run
     local i = run.count
     if i < 1 then return end
+    if DynoScreen.stale(key) then DynoScreen.trace(key, run, i) end     -- the pull so far, for a screen just come into view
     local speed = run.roll[i] * r.look.tyre
-    DynoBay.turn(b, (r.look.spin == FORWARD and 1.0 or -1.0) * speed, dt)
+    DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
     DynoScreen.live(key, run, i)
     local veh = carOn(r)
     if veh then
-        for _, w in ipairs(r.wheels) do DynoLive.spinWheel(veh, w.index, r.look.spin * speed / w.radius) end
+        for _, w in ipairs(r.wheels) do DynoWheels.spin(veh, w.index, r.look.spin * speed / w.radius) end
         SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     end
 end
@@ -306,47 +163,74 @@ end
 -- What the server says
 -- ============================================
 
---- A dyno's run as the server has it now (nil: none). Replaces what this game had for that dyno.
+local function togglesOf(info)
+    local out = {}
+    for i, t in ipairs(type(info.toggles) == 'table' and info.toggles or {}) do
+        out[i] = { step = tonumber(t.step) or 0, on = t.on == true }
+    end
+    return out
+end
+
+--- A run as this game keeps it, from the server's record.
+local function recordOf(info)
+    return {
+        id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
+        at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), endStep = tonumber(info.endStep),
+        finished = info.finished == true, netId = tonumber(info.netId),
+    }
+end
+
+--- This game's own run, ended here and on the server: kept from now on as the server has it, as every game keeps it.
+--- It is on the screen already.
+local function adopt(key, own)
+    local r = recordOf(own.final)
+    r.shown, r.drawn = true, true
+    runs[key] = r
+end
+
+--- A dyno's run as the server has it now (nil: none).
 local function set(key, info)
+    local valid = type(info) == 'table' and type(info.car) == 'table' and type(info.look) == 'table'
     local old = runs[key]
+
     if old and old.own then
-        -- this game's own run: it knows it already; once it has ended, the server's word is the same run
-        if not (info and info.endStep and old.ended) then return end
-        old.own, old.netId = false, nil
-        return
+        if valid and info.by == me() and (old.id == nil or old.id == info.id) then
+            -- the server's word on this game's own run: kept for when it has ended
+            old.id = info.id
+            if info.endStep then
+                old.final = info
+                if old.ended then adopt(key, old) end
+            end
+            return
+        end
+        -- nothing: this game's run goes on, the server's word on it is coming. Another driver's: the server has
+        -- ended this game's run, and the rig ends it too
+        if not valid then return end
     end
-    local toggles = {}
-    for i, t in ipairs(type(info) == 'table' and type(info.toggles) == 'table' and info.toggles or {}) do
-        toggles[i] = { step = tonumber(t.step) or 0, on = t.on == true }
-    end
-    if old and type(info) == 'table' and old.id == info.id then
-        -- the same run, now ended (or a game's late view of it): what changed is taken, and it is worked out again
-        -- if this game went past where it changed
-        old.endStep, old.finished = tonumber(info.endStep), info.finished == true
-        if #toggles > #old.toggles then old.toggles = toggles end
-        if old.run and old.endStep and old.run.count > old.endStep then old.sim, old.run, old.shown, old.drawn = nil, nil, false, false end
+
+    if valid and old and not old.own and old.id == info.id then
+        -- the same run, now ended or heard late: what changed is taken, and it is worked out again if this game went
+        -- past where it changed. An end, once known, stays.
+        old.endStep = old.endStep or tonumber(info.endStep)
+        old.finished = old.finished or info.finished == true
+        local toggles = togglesOf(info)
+        if #toggles > #old.toggles then
+            local first = toggles[#old.toggles + 1].step
+            old.toggles = toggles
+            if old.run and old.run.count >= first then old.sim, old.run, old.drawn = nil, nil, false end
+        end
+        if old.run and old.endStep and old.run.count > old.endStep then old.sim, old.run, old.drawn = nil, nil, false end
         loop()
         return
     end
+
     if old then letGo(old) end
-    if type(info) ~= 'table' or type(info.car) ~= 'table' or type(info.look) ~= 'table' then
+    if not valid then
         runs[key] = nil
         DynoScreen.clear(key)
         return
     end
-    runs[key] = {
-        id = info.id, car = DynoLive.carOf(info.car), look = info.look, at = GetGameTimer() - (tonumber(info.ago) or 0),
-        toggles = toggles, endStep = tonumber(info.endStep), finished = info.finished == true,
-        netId = tonumber(info.netId),
-    }
-    loop()
-end
-
---- The beds stood here again (this player came back to the dynos): every run is shown on them from the start.
-function DynoLive.wake()
-    for _, r in pairs(runs) do
-        if not r.own then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
-    end
+    runs[key] = recordOf(info)
     loop()
 end
 
@@ -370,7 +254,7 @@ local function fetch()
         if not Whip.ready(30000) then return end
         local list = Whip.core:Callback('whip_autos:dynoRuns')
         if type(list) ~= 'table' then return end
-        for _, key in ipairs(PLACES) do
+        for _, key in ipairs(DynoBed.KEYS) do
             local info = list[key]
             set(key, type(info) == 'table' and info or nil)
         end
@@ -382,6 +266,24 @@ CreateThread(function()
     if Whip.ready(30000) and Whip.core:IsPlayerLoaded() then fetch() end
 end)
 
+--- The beds stood here again (this player came back to the dynos): every run is shown on them from the start.
+function DynoLive.wake()
+    for _, r in pairs(runs) do
+        if not r.own then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
+    end
+    loop()
+end
+
+--- Is a run going on the dyno `key`, on this game's word?
+---@param key string
+---@return boolean
+function DynoLive.busy(key)
+    local r = runs[key]
+    if not r then return false end
+    if r.own then return not r.ended end
+    return r.endStep == nil
+end
+
 -- ============================================
 -- This game's own run (client/dyno.lua)
 -- ============================================
@@ -389,7 +291,7 @@ end)
 --- This game's run starts its clock on the bed `key`: shown from the rig's own readings as they come.
 ---@param key string
 ---@param run table  the rig's (Dyno.begin's), filled as it goes
----@param car table  the model's car (DynoLive.carOf)
+---@param car table  the model's car (Dyno.carOf)
 ---@param look table  { tyre, spin, drums, carriage, turns }
 function DynoLive.own(key, run, car, look)
     local old = runs[key]
@@ -408,6 +310,7 @@ function DynoLive.ownEnd(key, run, finished)
     if not r or not r.own then return end
     r.ended, r.drawn = true, true
     DynoScreen.finish(key, run, finished)
+    if r.final then adopt(key, r) end
 end
 
 -- This resource stopping: every other game's car this game took the weight from gets it back. (Nothing here waits.)

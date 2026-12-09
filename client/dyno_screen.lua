@@ -49,7 +49,8 @@ local targets = {}
 local rtOk = type(RegisterNamedRendertarget) == 'function' and type(LinkNamedRendertarget) == 'function'
     and type(GetNamedRendertargetRenderId) == 'function' and type(SetTextRenderId) == 'function'
     and type(DrawSpriteUv) == 'function'
---- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, trace, finish }. No
+--- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, finish, stale =
+--- its pull so far is to be told again: its screen has just come into view, or the browser has just come up }. No
 --- entry: it stands ready.
 local told = {}
 --- Which dyno is in which cell: [key] = cell, and the cells' dynos as the page was last told.
@@ -106,8 +107,7 @@ local function ensure()
         up = true
         for _, t in pairs(told) do
             if t.start then SendDuiMessage(made, t.start) end
-            if t.trace then SendDuiMessage(made, t.trace) end
-            if t.finish then SendDuiMessage(made, t.finish) end
+            if t.finish then SendDuiMessage(made, t.finish) else t.stale = true end
         end
         sentCells = nil
         sendCells()
@@ -232,6 +232,10 @@ local function lookAround()
         end
         if i >= #CELLS then break end
     end
+    -- a dyno just come into a cell: its readings were not sent while it had none, so its pull so far is told again
+    for key in pairs(cellOf) do
+        if not was[key] and told[key] and not told[key].finish then told[key].stale = true end
+    end
     if #wanted > 0 then
         wantedAt = GetGameTimer()
         ensure()
@@ -297,18 +301,29 @@ end
 ---@param car table  the model's car
 function DynoScreen.start(key, run, car)
     local start = json.encode({ type = 'start', bay = key, from = run.rpmFrom, to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
-    told[key] = { start = start }
+    told[key] = { start = start, stale = true }
     liveAt[key] = 0
     send(start)
 end
 
---- The pull so far, up to reading `i`: for a game that came in mid-run.
+--- Is the dyno `key`'s pull so far to be told again (DynoScreen.trace)? Only while its screen is in a cell of a
+--- browser that is up.
+---@param key string
+---@return boolean
+function DynoScreen.stale(key)
+    local t = told[key]
+    return t ~= nil and t.stale == true and cellOf[key] ~= nil and dui ~= nil and up
+end
+
+--- The pull so far, up to reading `i`, told again: for a screen that has just come into view, or a browser that has
+--- just come up.
 ---@param key string
 ---@param run table
 ---@param i integer
 function DynoScreen.trace(key, run, i)
     local t = told[key]
     if not t then return end
+    t.stale = false
     local points, last = {}, nil
     for n = 1, i do
         if run.phase[n] == Dyno.PULL and (not last or run.rpm[n] >= last + 4) then
@@ -317,8 +332,7 @@ function DynoScreen.trace(key, run, i)
         end
     end
     if #points == 0 then return end
-    t.trace = json.encode({ type = 'trace', bay = key, points = points })
-    send(t.trace)
+    send(json.encode({ type = 'trace', bay = key, points = points }))
 end
 
 --- The run's reading `i` on the dyno `key`, at most every LIVE_MS.
@@ -351,8 +365,7 @@ function DynoScreen.finish(key, run, finished)
         msg.finished, msg.curve = true, curve
         msg.peak = { hp = round(peak.hp.hp), hpRpm = peak.hp.rpm, tq = round(peak.tq.tq), tqRpm = peak.tq.rpm, psi = round(peak.psi) }
     end
-    t.finish = json.encode(msg)
-    t.trace = nil
+    t.finish, t.stale = json.encode(msg), false
     send(t.finish)
 end
 

@@ -1,7 +1,7 @@
 -- ============================================
 -- whip_autos — the shop's dynos (server)
 -- ============================================
--- What each of the shop's dynos (Config.Dyno's places) is doing, for every game:
+-- What each of the shop's dynos (DynoBed.PLACES) is doing, for every game:
 --   * Who has it. A run asks for its dyno here first (whip_autos:dynoClaim): one driver to a dyno. A claim only counts
 --     while its driver is still at the wheel of that car, and for MAX_S at the most, so a game that vanished or never
 --     gave it back does not keep a dyno.
@@ -10,8 +10,8 @@
 --     the same readings for the same figures on every game), so every game near the dynos shows the same run with
 --     nothing sent while it runs: the driver tells this file when the run starts, each time the bottle opens or
 --     shuts, and when it ends, and this file tells everyone (client/dyno_live.lua). A game that arrives later asks
---     for the lot (whip_autos:dynoRuns).
--- Every way a driver goes ends their run and gives their dyno back: a release, leaving the seat, dying,
+--     for the lot (whip_autos:dynoRuns). The car each game shows it on is the one claimed, never one a game names.
+-- Every way a driver goes ends their run and gives their dyno back: a release, leaving the seat, dying, logging out,
 -- disconnecting. A driver who disconnects mid-run left their car hung with its weight taken away on their own game;
 -- the game that takes the car over is asked to let it down (whip_autos:client:dynoLetDown).
 
@@ -20,13 +20,11 @@ local LET_DOWN_MS = 2000     -- a dropped driver's car has changed hands by then
 local MAX_STEPS = math.floor(240 / Dyno.STEP) + 1
 local SLACK_STEPS = math.floor(2 / Dyno.STEP)       -- a driver's step count may run this far ahead of this clock
 local MAX_TOGGLES = 400
-local PLACES = { 'rwd', 'awd', 'fwd' }
-local PLACE = { rwd = 'RwdCoords', awd = 'AwdCoords', fwd = 'FwdCoords' }
 
 --- [place] = { source, vehicleId, at = os.time() }
 local claims = {}
---- [place] = the run on it now, or its last: { id, source, netId, car, look, at = GetGameTimer() when its clock
---- started, toggles = { { step, on } }, endStep, finished }. endStep is nil while it runs.
+--- [place] = the run on it now, or its last: { id, source, netId, car = its figures, look, at = GetGameTimer() when
+--- its clock started, toggles = { { step, on } }, endStep, finished }. endStep is nil while it runs.
 local runs = {}
 local lastId = 0
 
@@ -34,10 +32,10 @@ local lastId = 0
 -- What every game is told
 -- ============================================
 
---- A run as a game gets it: `ago` is how long its clock has run, in ms, as this is sent.
+--- A run as a game gets it: `ago` is how long its clock has run, in ms, as this is sent; `by` its driver.
 local function infoOf(r)
     if not r then return nil end
-    return { id = r.id, car = r.car, look = r.look, ago = GetGameTimer() - r.at, toggles = r.toggles,
+    return { id = r.id, by = r.source, car = r.car, look = r.look, ago = GetGameTimer() - r.at, toggles = r.toggles,
              endStep = r.endStep, finished = r.finished, netId = r.netId }
 end
 
@@ -64,7 +62,7 @@ end
 -- Who has each dyno
 -- ============================================
 
---- The claim on a dyno that still counts, or nil. One that does not is let go.
+--- The claim on a dyno that still counts, or nil. One that does not is let go, and its run ended.
 ---@param place string
 ---@return table|nil
 local function holding(place)
@@ -106,6 +104,10 @@ local function dropAll(src, gone)
     end
 end
 
+-- ============================================
+-- A run, as its driver tells it
+-- ============================================
+
 --- 'whip_autos:dynoClaim': this driver runs the dyno at `place`, or is told why not.
 local function onClaim(source, _, v, place)
     if exports.whip_core:IsPlayerDrivingVehicle(source, v.vehicleId) ~= true then
@@ -118,64 +120,22 @@ local function onClaim(source, _, v, place)
     return true
 end
 
--- ============================================
--- A run, as its driver tells it
--- ============================================
-
-local function num(v, lo, hi)
-    v = tonumber(v)
-    if not v or v ~= v or v < lo or v > hi then return nil end
-    return v + 0.0
-end
-
---- The car's figures, as the model takes them, from what a driver's game sent: each checked, nothing else kept.
----@return table|nil car
-local function carOf(t)
-    if type(t) ~= 'table' or type(t.ratios) ~= 'table' then return nil end
-    local ratios = {}
-    for i = 1, math.min(#t.ratios, 12) do
-        ratios[i] = num(t.ratios[i], 0.05, 20)
-        if not ratios[i] then return nil end
-    end
-    local car = {
-        force = num(t.force, 0.001, 20), mass = num(t.mass, 1, 200000), flatVel = num(t.flatVel, 1, 2000),
-        inertia = num(t.inertia, 0.01, 10) or 1.0, idle = num(t.idle, 100, 5000), limiter = num(t.limiter, 1000, 30000),
-        psi = num(t.psi, 0, 200) or 0.0, nitrous = num(t.nitrous, 1, 20) or 1.0, rollerKg = num(t.rollerKg, 20, 20000),
-        ratios = ratios,
-    }
-    if #ratios == 0 or not (car.force and car.mass and car.flatVel and car.idle and car.limiter and car.rollerKg) then return nil end
-    if car.limiter <= car.idle then return nil end
-    return car
-end
-
---- How the run looks on the bed, from a driver's game: the tyres' speed on the limiter, which way they turn, where
---- the drums and the carriage go and which drums turn.
----@return table|nil look
-local function lookOf(t)
-    if type(t) ~= 'table' then return nil end
-    local look = { tyre = num(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
-                   carriage = num(t.carriage, -5, 5), turns = {} }
-    if not look.tyre then return nil end
-    for i = 1, 2 do
-        look.drums[i] = type(t.drums) == 'table' and num(t.drums[i], -5, 5) or nil
-        look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false
-    end
-    return look
-end
-
---- 'whip_autos:server:dynoGo': the driver's run has started its clock.
-local function onGo(source, _, place, car, look, netId)
+--- 'whip_autos:server:dynoGo': the driver's run has started its clock, on the car they claimed it with.
+local function onGo(source, _, place, figures, look)
     local c = holding(place)
     if not c or c.source ~= source then return false, 'You are not on this dyno' end
-    car, look = carOf(car), lookOf(look)
-    if not car or not look then return false, 'The dyno could not read this vehicle' end
+    figures, look = Dyno.checkFigures(figures), Dyno.checkLook(look)
+    if not figures or not look then return false, 'The dyno could not read this vehicle' end
+    local def = exports.whip_core:GetVehicle(c.vehicleId)
     lastId = lastId + 1
-    runs[place] = { id = lastId, source = source, netId = netId, car = car, look = look, at = GetGameTimer(), toggles = {} }
+    runs[place] = { id = lastId, source = source, netId = def and def.netId or nil, car = figures, look = look,
+                    at = GetGameTimer(), toggles = {} }
     tellAll(place)
     return true
 end
 
---- 'whip_autos:server:dynoNitrous': the bottle opened or shut, from step `step` on.
+--- 'whip_autos:server:dynoNitrous': the bottle opened or shut, from step `step` on. Quietly dropped when it is not
+--- this driver's run going: the run has ended, or the toggle came late.
 local function onNitrous(source, _, place, step, on)
     local r = runs[place]
     if not r or r.endStep or r.source ~= source then return end
@@ -184,8 +144,8 @@ local function onNitrous(source, _, place, step, on)
     local last = r.toggles[n]
     step = math.min(step, stepNow(r) + SLACK_STEPS)
     if last and step < last.step then step = last.step end
-    r.toggles[n + 1] = { step = step, on = on == 1 }
-    TriggerClientEvent('whip_autos:client:dynoNitrous', -1, place, step, on == 1)
+    r.toggles[n + 1] = { step = step, on = on }
+    TriggerClientEvent('whip_autos:client:dynoNitrous', -1, place, step, on)
 end
 
 --- 'whip_autos:server:dynoRelease': the run ended at `step` (played to its end, or stopped), and the dyno is free.
@@ -194,17 +154,17 @@ local function onRelease(source, _, place, step, finished)
     if not c or c.source ~= source then return end
     claims[place] = nil
     local r = runs[place]
-    if r and r.source == source then endRun(place, step, finished == 1) end
+    if r and r.source == source then endRun(place, step, finished) end
 end
 
 Whip.register(function()
-    exports.whip_core:SecureCallback('whip_autos:dynoClaim', {
+    Whip.core:SecureCallback('whip_autos:dynoClaim', {
         rateLimit = 1000, burst = 2,
         near = {
             -- at that dyno: its place as /whip has it now
             at = function(_, _, _, place)
-                local at = type(Config.Dyno) == 'table' and Config.Dyno[PLACE[place]]
-                if type(at) ~= 'vector3' then return 0.0, 0.0, -10000.0 end
+                local at = type(Config.Dyno) == 'table' and Config.Dyno[DynoBed.PLACE[place].coords]
+                if type(at) ~= 'vector3' then return nil end
                 return at.x, at.y, at.z
             end,
             range = 10.0,
@@ -212,46 +172,46 @@ Whip.register(function()
         },
         params = {
             { 'vehicle', 'vehicle', { anyOwner = true, session = true } },   -- any car, street cars too
-            { 'place', 'enum', PLACES },
+            { 'place', 'enum', DynoBed.KEYS },
         },
     }, onClaim)
 
-    exports.whip_core:SecureEvent('whip_autos:server:dynoGo', {
+    Whip.core:SecureEvent('whip_autos:server:dynoGo', {
         rateLimit = 1000,
         params = {
-            { 'place', 'enum', PLACES },
-            { 'car', 'any' },       -- checked field by field (carOf)
-            { 'look', 'any' },      -- the same (lookOf)
-            { 'netId', 'int', 0, 65535 },
+            { 'place', 'enum', DynoBed.KEYS },
+            { 'figures', 'any' },     -- checked whole (Dyno.checkFigures): a clamped figure would work out another run
+            { 'look', 'any' },        -- the same (Dyno.checkLook)
         },
     }, onGo)
 
-    exports.whip_core:SecureEvent('whip_autos:server:dynoNitrous', {
+    Whip.core:SecureEvent('whip_autos:server:dynoNitrous', {
         -- a driver may tap the nitrous key: a refusal here is a bottle the others see wrong
         rateLimit = 50, burst = 20,
         params = {
-            { 'place', 'enum', PLACES },
+            { 'place', 'enum', DynoBed.KEYS },
             { 'step', 'int', 0, MAX_STEPS },
-            { 'on', 'int', 0, 1 },
+            { 'on', 'bool' },
         },
     }, onNitrous)
 
-    exports.whip_core:SecureEvent('whip_autos:server:dynoRelease', {
-        whileDead = true,     -- dying mid-run still gives the dyno back
+    Whip.core:SecureEvent('whip_autos:server:dynoRelease', {
+        whileDead = true,          -- dying mid-run still gives the dyno back
+        requirePlayer = false,     -- and so does logging out (the player is closing then)
         rateLimit = 500, burst = 3,
         params = {
-            { 'place', 'enum', PLACES },
+            { 'place', 'enum', DynoBed.KEYS },
             { 'step', 'int', 0, MAX_STEPS },
-            { 'finished', 'int', 0, 1 },
+            { 'finished', 'bool' },
         },
     }, onRelease)
 
     -- a game arriving: every dyno's run, or its last
-    exports.whip_core:SecureCallback('whip_autos:dynoRuns', {
-        rateLimit = 2000, burst = 2,
+    Whip.core:SecureCallback('whip_autos:dynoRuns', {
+        rateLimit = 2000, burst = 2, whileDead = true,
     }, function()
         local out = {}
-        for _, place in ipairs(PLACES) do
+        for _, place in ipairs(DynoBed.KEYS) do
             if runs[place] then holding(place) end     -- a run whose driver has gone is ended first
             out[place] = infoOf(runs[place]) or false
         end
@@ -264,6 +224,10 @@ AddEventHandler('playerDropped', function()
 end)
 
 -- whip_core's own events. Believed from anyone: a forged one can only end a run early.
+AddEventHandler('whip_core:player:logout', function(e)
+    if type(e) == 'table' and e.source then dropAll(e.source) end
+end)
+
 AddEventHandler('whip_core:player:died', function(e)
     if type(e) == 'table' and e.source then dropAll(e.source) end
 end)
