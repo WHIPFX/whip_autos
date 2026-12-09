@@ -20,9 +20,18 @@ DynoCalibrate = {}
 local KVP = 'whip_autos:dyno_calibrate'
 local SAMPLE_MS = 50
 local MAX_S = 75                  -- the longest a run goes on
-local PLATEAU_S = 4.0             -- at top speed: gaining less than PLATEAU_MS over this long, after MIN_S
+-- At top speed: on the limiter in its top gear for LIMITER_S, or gaining less than PLATEAU_MS over PLATEAU_S with the
+-- throttle down all that time and no gear change in it (a change loses speed while the clutch is in), after MIN_S.
+local PLATEAU_S = 4.0
 local PLATEAU_MS = 0.3
+local LIMITER_R, LIMITER_S = 0.985, 1.5
 local MIN_S = 8.0
+-- Slowed by something (it hit something, or left the tarmac): losing SLOWED_MS2 with the throttle down and no change
+-- under way; a sample SHOCK_MS slower than the last, a hit outright.
+local SLOWED_MS2, SHOCK_MS = 2.0, 3.0
+-- The line ahead looked along for anything in the way, every PROBE_MS: as far as it would take to stop, and more.
+-- It runs level above the car's origin, high enough that a runway rising a little over its length is not in the way.
+local PROBE_MS, PROBE_SPARE, PROBE_RADIUS, PROBE_UP = 250, 25.0, 0.5, 1.0
 local BRAKE_DECEL = 5.0           -- m/s² the car is reckoned to stop at, to brake before the straight's end
 local SIDE_LIMIT, TURN_LIMIT = 12.0, 35.0   -- metres off the line, degrees off its heading: the run is called off
 local ACCELERATE, BRAKE, STEER = 71, 72, 59
@@ -219,8 +228,10 @@ local function runOne(n, c, start)
     local fx, fy = -math.sin(h), math.cos(h)        -- the line's way
     local rx, ry = math.cos(h), math.sin(h)         -- its right
     local t0 = GetGameTimer()
-    local nextAt, history = 0, {}
+    local nextAt, probeAt, probe, history = 0, 0, nil, {}
     local t60, t100, top, ended = nil, nil, 0.0, 'top speed'
+    local lastGear, changedAt, limiterSince = -1, 0.0, nil
+    local high = has('GetVehicleHighGear') and GetVehicleHighGear(veh) or 0
     local canClutch, canPower, canNext = has('GetVehicleClutch'), has('GetVehicleCheatPowerIncrease'), has('GetVehicleNextGear')
     while true do
         if stopAsked then ended = 'stopped' break end
@@ -236,11 +247,27 @@ local function runOne(n, c, start)
         if along + v * v / (2.0 * BRAKE_DECEL) >= start.len then ended = 'end of the straight' break end
         if t > MAX_S then ended = 'time' break end
 
-        -- flat out, steered back onto the line: more gently the faster it goes
+        -- anything in the way ahead, as far as it takes to stop: looked for a few times a second, answered a frame on
+        if probe then
+            local state, hit = GetShapeTestResult(probe)
+            if state ~= 1 then
+                probe = nil
+                if yes(hit) then ended = 'something ahead' break end
+            end
+        elseif now >= probeAt then
+            probeAt = now + PROBE_MS
+            local reach = v * v / (2.0 * BRAKE_DECEL) + PROBE_SPARE
+            probe = StartShapeTestCapsule(p.x + fx * 3.0, p.y + fy * 3.0, p.z + PROBE_UP,
+                p.x + fx * (3.0 + reach), p.y + fy * (3.0 + reach), p.z + PROBE_UP, PROBE_RADIUS, 1 + 2 + 16, veh, 7)
+        end
+
+        -- flat out, steered back onto the line (the car right of it steers left): more gently the faster it goes
         SetControlNormal(0, ACCELERATE, 1.0)
-        local steer = (turn * 0.035 + side * 0.12) / math.max(1.0, v / 12.0)
+        local steer = (turn * 0.035 - side * 0.12) / math.max(1.0, v / 12.0)
         SetControlNormal(0, STEER, math.max(-0.7, math.min(0.7, steer)))
         local rpm = GetVehicleCurrentRpm(veh)
+        local gear = GetVehicleCurrentGear(veh)
+        if gear ~= lastGear then lastGear, changedAt = gear, t end
         local power = c.torque or 1.0
         if c.nitrous and rpm >= c.nitrousAt then power = power * PowerNitrous.torque end
         PowerHandling.set(CALIBRATION_KEY, veh, power)
@@ -250,14 +277,28 @@ local function runOne(n, c, start)
         if not t100 and v * MPH >= 100.0 then t100 = t end
         if now >= nextAt then
             nextAt = now + SAMPLE_MS
+            local throttle = GetVehicleThrottleOffset(veh)
             line('CAL S|%d|%.3f|%.3f|%.2f|%.2f|%.4f|%d|%d|%.3f|%.3f|%.3f', n, t, v, along, side, rpm,
-                GetVehicleCurrentGear(veh), canNext and GetVehicleNextGear(veh) or -1, GetVehicleThrottleOffset(veh),
+                gear, canNext and GetVehicleNextGear(veh) or -1, throttle,
                 canClutch and GetVehicleClutch(veh) or -1.0, canPower and GetVehicleCheatPowerIncrease(veh) or -1.0)
-            history[#history + 1] = { t = t, v = v }
-            -- at top speed: little gained over the last PLATEAU_S
-            if t > MIN_S then
+            local prev = history[#history]
+            history[#history + 1] = { t = t, v = v, thr = throttle }
+            -- slowed by something: a hit outright, or losing speed with the throttle down and no change under way
+            if prev and prev.v - v > SHOCK_MS then ended = 'hit something' break end
+            local recent = history[#history - 6]
+            if recent and throttle > 0.9 and t - changedAt > 1.0 and (recent.v - v) / (t - recent.t) > SLOWED_MS2 then
+                ended = 'slowed by something' break
+            end
+            -- at top speed: on the limiter in its top gear, or no more to gain with no change in the way
+            if gear == high and rpm >= LIMITER_R then limiterSince = limiterSince or t else limiterSince = nil end
+            if limiterSince and t - limiterSince >= LIMITER_S then ended = 'top speed (limiter)' break end
+            if t > MIN_S and t - changedAt > PLATEAU_S + 1.0 then
                 local back = history[#history - math.floor(PLATEAU_S * 1000 / SAMPLE_MS)]
-                if back and v - back.v < PLATEAU_MS then break end
+                local held = back ~= nil
+                for i = #history, math.max(1, #history - math.floor(PLATEAU_S * 1000 / SAMPLE_MS)), -1 do
+                    if history[i].thr < 0.9 then held = false break end
+                end
+                if held and v - back.v < PLATEAU_MS then ended = 'top speed' break end
             end
         end
         Wait(0)
