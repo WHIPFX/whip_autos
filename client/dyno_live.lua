@@ -61,6 +61,18 @@ end
 -- The car on the bed, on this game
 -- ============================================
 
+--- A wheel's turning speed (radians a second) as it is drawn: no more than Config.Dyno.WheelSpinCap degrees a frame.
+--- Faster, a spoked wheel strobes, as in film: it looks to slow down, stop or run backwards as it speeds up. The drums
+--- have no spokes to strobe, and they, the revs and the readings keep the run's true speed.
+---@param speed number
+---@return number
+function DynoLive.drawnSpin(speed)
+    local cap = tonumber(type(Config.Dyno) == 'table' and Config.Dyno.WheelSpinCap) or 0
+    if cap <= 0 then return speed end
+    local most = math.rad(cap) / math.max(GetFrameTime(), 1 / 240)
+    return math.max(-most, math.min(most, speed))
+end
+
 --- Another game's car, as this game has it, while its run goes: its weight taken away (or it sags onto the bed
 --- between the updates that hold it up), and its driven wheels found.
 local function carOn(r)
@@ -157,7 +169,7 @@ local function show(key, r, b, dt)
     DynoScreen.live(key, run, i)
     local veh = carOn(r)
     if veh then
-        for _, w in ipairs(r.wheels) do SetVehicleWheelRotationSpeed(veh, w.index, r.look.spin * speed / w.radius) end
+        for _, w in ipairs(r.wheels) do SetVehicleWheelRotationSpeed(veh, w.index, DynoLive.drawnSpin(r.look.spin * speed / w.radius)) end
         SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
     end
 end

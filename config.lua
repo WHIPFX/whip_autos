@@ -817,6 +817,9 @@ Config.Gearbox = {
 Config.Dyno = {
     RollerKg = 4000,       -- cars: a pull of about 40 seconds for a 250 hp car, 20 for 500
     BikeRollerKg = 600,    -- motorbikes, which push far less
+    -- The most a car's wheel is drawn turning, in degrees a frame (0: no limit). Faster than this a spoked wheel
+    -- strobes: it looks to slow, stop or run backwards. The rollers, the revs and the readings keep the true speed.
+    WheelSpinCap = 24,
 
     -- The dynos in the shop: a bed for rear wheel drive, one for all wheel drive (it takes any car) and one for front
     -- wheel drive, each with its ramps and a screen on a stand ahead of it, made by each player's own game near them.

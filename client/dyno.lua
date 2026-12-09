@@ -170,7 +170,7 @@ end
 local function turnWheels(roll)
     ---@cast rig -nil
     local speed = rig.spin * roll * rig.tyreRedline
-    for _, w in ipairs(rig.driven) do SetVehicleWheelRotationSpeed(rig.veh, w.index, speed / w.radius) end
+    for _, w in ipairs(rig.driven) do SetVehicleWheelRotationSpeed(rig.veh, w.index, DynoLive.drawnSpin(speed / w.radius)) end
 end
 
 -- ============================================

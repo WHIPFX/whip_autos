@@ -176,6 +176,8 @@ Whip.configPage({ label = 'Autos', groups = {
         { key = 'Dyno.RollerKg', type = 'number', min = 20, max = 20000, unit = 'kg', label = 'Roller weight',
           help = 'A heavier roller takes longer to spin up: 4,000 is a pull of about 40 seconds for a 250 hp car, 20 for 500.' },
         { key = 'Dyno.BikeRollerKg', type = 'number', min = 20, max = 20000, unit = 'kg', label = 'Roller weight for motorbikes' },
+        { key = 'Dyno.WheelSpinCap', type = 'number', min = 0, max = 90, unit = '°', label = 'Wheel spin drawn at most',
+          help = 'Degrees a frame. Faster than this a spoked wheel strobes and looks to slow down or run backwards. 0: no limit.' },
     } },
     { label = 'Shifting', settings = {
         { key = 'RealisticShifting', type = 'bool', label = 'Realistic shifting',
