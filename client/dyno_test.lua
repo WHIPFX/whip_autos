@@ -408,7 +408,8 @@ local function debugFrames(veh)
             end
             lastRot = rot
         end,
-        after = function(r, i, t, asked)
+        after = function(live, t, asked)
+            local r = live.now
             n = n + 1
             if lastAsk then
                 local off = math.abs(now.wheel - lastAsk)
@@ -419,10 +420,10 @@ local function debugFrames(veh)
             if now.brake > 0.001 then braked = braked + 1 end
             pedalMost = math.max(pedalMost, now.pedal)
             say('dbg %7.3f %.4f | %-5s | %d %d/%d | %.2f | %.3f>%.3f | %7.1f>%7.1f (%7.1f) | %5.1f | %.3f | %+6.1f | %.2f | %.3f | %d',
-                t, GetFrameTime(), PHASE[r.phase[i]] or '?', r.gear[i], now.gear, now.high, now.clutch,
+                t, GetFrameTime(), PHASE[r.phase] or '?', r.gear, now.gear, now.high, now.clutch,
                 lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, asked.trueW, now.tyre, now.press, now.bone,
                 now.pedal, now.brake, now.hand)
-            lastAsk, lastRevs = asked.drawnW, r.r[i]
+            lastAsk, lastRevs = asked.drawnW, r.r
         end,
         said = function()
             return ('%d frames; the game had moved the wheel off what was asked (by over 1 rad/s) in %d, at most %.1f rad/s; the wheel\'s picture stood still in %d; the wheel was braked in %d; the game\'s throttle reached %.2f'):format(
@@ -441,14 +442,15 @@ local function testRun(veh, spin, debug)
         spin = spin,
         anywhere = true,     -- off a bed, the car is hung where it stands
         beforeFrame = dbg and dbg.before or nil,
-        onFrame = function(r, i, seconds, asked)
-            if dbg then dbg.after(r, i, seconds, asked) end
-            if watch and r.phase[i] == Dyno.PULL then watch.frame() end
+        onFrame = function(live, seconds, asked)
+            if dbg then dbg.after(live, seconds, asked) end
+            local r = live.now
+            if watch and r.phase == Dyno.PULL then watch.frame() end
             local now = GetGameTimer()
             if now - textAt < 250 then return end     -- the text four times a second, not every frame
             textAt = now
-            Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase[i]] or '', r.gear[i],
-                r.rpm[i], r.hp[i], r.tq[i], r.nitrous[i] and '   nitrous' or ''))
+            Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase] or '', r.gear,
+                r.rpm, r.hp, r.tq, r.nitrous and '   nitrous' or ''))
         end,
         onEnd = function(_, done, held, why) ended, finished, drift, stopWhy = true, done, held, why end,
     })

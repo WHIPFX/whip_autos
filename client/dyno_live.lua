@@ -118,16 +118,16 @@ local function show(key, r, b, dt)
         end
     end
     local run = r.run
-    local i = run.count
-    if i < 1 then return end
-    if DynoScreen.stale(key) then DynoScreen.trace(key, run, i) end     -- the pull so far, for a screen just come into view
-    local speed = run.roll[i] * r.look.tyre
+    if run.count < 1 then return end
+    local now = run.now
+    if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
+    local speed = now.roll * r.look.tyre
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
-    DynoScreen.live(key, run, i)
+    DynoScreen.live(key, run)
     local veh = carOn(r)
     if veh then
         for _, w in ipairs(r.wheels) do DynoWheels.spin(veh, w.index, r.look.spin * speed / w.radius) end
-        SetVehicleCurrentRpm(veh, run.r[i] + 0.0)
+        SetVehicleCurrentRpm(veh, now.r + 0.0)
     end
 end
 

@@ -315,39 +315,38 @@ function DynoScreen.stale(key)
     return t ~= nil and t.stale == true and cellOf[key] ~= nil and dui ~= nil and up
 end
 
---- The pull so far, up to reading `i`, told again: for a screen that has just come into view, or a browser that has
---- just come up.
+--- The pull so far (run.trace) told again: for a screen that has just come into view, or a browser that has just
+--- come up.
 ---@param key string
 ---@param run table
----@param i integer
-function DynoScreen.trace(key, run, i)
+function DynoScreen.trace(key, run)
     local t = told[key]
     if not t then return end
     t.stale = false
-    local points, last = {}, nil
-    for n = 1, i do
-        if run.phase[n] == Dyno.PULL and (not last or run.rpm[n] >= last + 4) then
-            last = run.rpm[n]
-            points[#points + 1] = { math.floor(run.rpm[n] + 0.5), round(run.hp[n]), round(run.tq[n]), round(run.psi[n]), run.nitrous[n] and 1 or 0 }
-        end
+    local tr = run.trace
+    if tr.count == 0 then return end
+    local points = {}
+    for n = 1, tr.count do
+        points[n] = { math.floor(tr.rpm[n] + 0.5), round(tr.hp[n]), round(tr.tq[n]), round(tr.psi[n]), tr.nitrous[n] and 1 or 0 }
     end
-    if #points == 0 then return end
     send(json.encode({ type = 'trace', bay = key, points = points }))
 end
 
---- The run's reading `i` on the dyno `key`, at most every LIVE_MS.
+-- The reading now, made in place: no table and encoder ten times a second for each dyno. The keys are the dynos' own
+-- (DynoBed.KEYS) and the phases PHASE's, so nothing in it needs escaping.
+local LIVE = '{"type":"live","bay":"%s","phase":"%s","gear":%d,"rpm":%d,"hp":%.1f,"tq":%.1f,"psi":%.1f,"n2o":%s}'
+
+--- The run's latest reading on the dyno `key`, at most every LIVE_MS.
 ---@param key string
 ---@param run table
----@param i integer
-function DynoScreen.live(key, run, i)
+function DynoScreen.live(key, run)
     if not (dui and up and cellOf[key]) then return end
-    local now = GetGameTimer()
-    if now - (liveAt[key] or 0) < LIVE_MS then return end
-    liveAt[key] = now
-    send(json.encode({
-        type = 'live', bay = key, phase = PHASE[run.phase[i]], gear = run.gear[i], rpm = math.floor(run.rpm[i] + 0.5),
-        hp = round(run.hp[i]), tq = round(run.tq[i]), psi = round(run.psi[i]), n2o = run.nitrous[i] == true,
-    }))
+    local at = GetGameTimer()
+    if at - (liveAt[key] or 0) < LIVE_MS then return end
+    liveAt[key] = at
+    local now = run.now
+    send(LIVE:format(key, PHASE[now.phase] or '', now.gear, math.floor(now.rpm + 0.5), now.hp, now.tq, now.psi,
+        now.nitrous and 'true' or 'false'))
 end
 
 --- The run on the dyno `key` is over: its curve and its peaks, when it was played to its end, or as far as its pull

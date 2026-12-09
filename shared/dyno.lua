@@ -66,6 +66,9 @@ local COAST_LEGS = {
 
 local CURVE_STEP = 50          -- rpm between the curve's points
 local SMOOTH = 3               -- points averaged either side
+-- rpm between the pull's readings as a screen draws it while it goes (run.trace): a pull to a 10,000 rpm limiter is
+-- 700 of them, inside the 900 the screen's page keeps (html/dyno/screen.js TRACE_MAX)
+local TRACE_RPM = 10
 
 --- A run's parts, as its `phase` list names them.
 Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST = 1, 2, 3, 4
@@ -115,11 +118,14 @@ end
 ---   cut()           the run cut short before its next step: straight into the coast, as if the pull ended there
 ---                   (`run.cut` is then that step's number). False once the coast has begun
 ---   finish()        works out the curve and the peaks from what has been pulled, and answers the run
----   run             the readings, filled a step at a time:
+---   run             the readings as it goes. A run is thousands of steps, so only the latest is kept whole:
 ---     step, count           seconds a step, and how many steps so far
----     t, phase, r, rpm, throttle, hp, tq, psi, roll, gear, nitrous   a list each, one reading a step: hp at
----                           the wheels, tq in lb-ft, roll the roller's speed as a share of its speed on the limiter in
----                           top gear, gear the gear the car is in, nitrous whether the bottle was open
+---     now                   the latest step's { t, phase, r, rpm, throttle, hp, tq, psi, roll, gear, nitrous }, written
+---                           over each step: hp at the wheels, tq in lb-ft, roll the roller's speed as a share of its
+---                           speed on the limiter in top gear, gear the gear the car is in, nitrous whether the bottle
+---                           was open
+---     trace                 the pull so far as a screen draws it, a reading every TRACE_RPM: { rpm, hp, tq, psi,
+---                           nitrous } a list each, and their count
 ---     gears                 how many gears the car has: the pull is run in the last
 ---     length                the run so far in seconds
 ---     rpmFrom, rpmTo        the rpm a graph of it spans
@@ -147,8 +153,10 @@ function Dyno.begin(car)
     local shot = math.max(1.0, tonumber(car.nitrous) or 1.0)
     local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
 
-    local run = { step = STEP, gears = top, count = 0, length = 0.0, t = {}, phase = {}, r = {}, rpm = {}, throttle = {},
-                  hp = {}, tq = {}, psi = {}, roll = {}, gear = {}, nitrous = {} }
+    local now = { t = 0.0, phase = SPIN, r = IDLE_R, rpm = car.idle, throttle = 0.0, hp = 0.0, tq = 0.0, psi = 0.0,
+                  roll = 0.0, gear = 1, nitrous = false }
+    local trace = { rpm = {}, hp = {}, tq = {}, psi = {}, nitrous = {}, count = 0 }
+    local run = { step = STEP, gears = top, count = 0, length = 0.0, now = now, trace = trace }
     run.rpmFrom = math.floor(Dyno.rpmOf(car, CRUISE_R) / 500) * 500
     run.rpmTo = car.limiter
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
@@ -158,6 +166,45 @@ function Dyno.begin(car)
     local gear, speed, shiftT, shiftFrom = 1, 0.0, nil, 0.0
     -- the coast: the roller's speed (a share of its speed on the limiter) and the revs it starts from
     local coastRoll, coastR = 1.0, 1.0
+
+    -- The measured pull, as it goes: its steps counted (and those with the bottle open), and the curve's raw points,
+    -- one every CURVE_STEP rpm read between the two steps either side of it (finish smooths them). `a` is the pull's
+    -- step before its last, `b` its last: their t, rpm, tq, psi and bottle.
+    local pulled, open, raw, nextRpm = 0, 0, {}, 0
+    local aT, aRpm, aTq, aPsi, aN2o = 0.0, 0.0, 0.0, 0.0, false
+    local bT, bRpm, bTq, bPsi, bN2o = 0.0, 0.0, 0.0, 0.0, false
+    local traced = nil      -- the rpm of the trace's last reading
+
+    --- The curve's raw points from `nextRpm` up to `upTo`, read between the pull's steps a (the one before) and b.
+    local function rawTo(upTo)
+        while nextRpm <= upTo do
+            local k = bRpm > aRpm and math.max(0.0, math.min(1.0, (nextRpm - aRpm) / (bRpm - aRpm))) or 0.0
+            raw[#raw + 1] = { rpm = nextRpm, t = aT + (bT - aT) * k, tq = aTq + (bTq - aTq) * k,
+                              psi = aPsi + (bPsi - aPsi) * k, nitrous = aN2o }
+            nextRpm = nextRpm + CURVE_STEP
+        end
+    end
+
+    --- A step of the pull: kept for the trace, and when it is in the measured part (up to the step the limiter
+    --- came on), for the curve.
+    local function pullStep(st, rpm, hp, tq, psi, n2o)
+        if not traced or rpm >= traced + TRACE_RPM then
+            traced = rpm
+            local c = trace.count + 1
+            trace.rpm[c], trace.hp[c], trace.tq[c], trace.psi[c], trace.nitrous[c] = rpm, hp, tq, psi, n2o
+            trace.count = c
+        end
+        if pullTo and st > pullTo then return end
+        pulled = pulled + 1
+        if n2o then open = open + 1 end
+        if pulled == 1 then
+            nextRpm = math.ceil(rpm / CURVE_STEP) * CURVE_STEP
+            bT, bRpm, bTq, bPsi, bN2o = st, rpm, tq, psi, n2o
+        end
+        aT, aRpm, aTq, aPsi, aN2o = bT, bRpm, bTq, bPsi, bN2o
+        bT, bRpm, bTq, bPsi, bN2o = st, rpm, tq, psi, n2o
+        rawTo(math.min(rpm, car.limiter + 0.5))
+    end
 
     local function step(nitrous)
         if phase == DONE or t >= 240 then return false end
@@ -207,15 +254,13 @@ function Dyno.begin(car)
         local ripple = 1.0 + 0.004 * math.sin(t * 37) + 0.003 * math.sin(t * 91 + 1.3)   -- a roller's reading is never dead still
         local rpm = Dyno.rpmOf(car, r)
         local hp = force * ripple * (roll * redline) / WATTS_PER_HP
+        local tq, n2o = hp * HP_RPM / rpm, power > 1.0
+        local psi = 0.0
+        if turbo then psi = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost) end
         n = n + 1
-        run.t[n], run.phase[n], run.r[n], run.rpm[n], run.throttle[n], run.gear[n] = t, phase, r, rpm, throttle, shown
-        run.hp[n], run.tq[n], run.roll[n] = hp, hp * HP_RPM / rpm, roll
-        run.nitrous[n] = power > 1.0
-        if turbo then
-            run.psi[n] = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost)
-        else
-            run.psi[n] = 0.0
-        end
+        now.t, now.phase, now.r, now.rpm, now.throttle, now.gear = t, phase, r, rpm, throttle, shown
+        now.hp, now.tq, now.psi, now.roll, now.nitrous = hp, tq, psi, roll, n2o
+        if phase == PULL then pullStep(t, rpm, hp, tq, psi, n2o) end
 
         if phase == SPIN then
             speed = math.max(0.0, speed + (force - drag) / car.rollerKg * STEP)
@@ -263,38 +308,12 @@ function Dyno.begin(car)
 
     local function finish()
         local to = pullTo or t
-
-        -- The pull's steps, first to last.
-        local first, last, open = nil, nil, 0
-        for i = 1, n do
-            if run.phase[i] == PULL and run.t[i] <= to then
-                first = first or i
-                last = i
-                if run.nitrous[i] then open = open + 1 end
-            end
-        end
-        run.pullFrom, run.pullTo, run.seconds = pullFrom, to, first and to - pullFrom or 0.0
+        run.pullFrom, run.pullTo, run.seconds = pullFrom, to, pulled > 0 and to - pullFrom or 0.0
         run.nitrousSeconds = open * STEP
 
-        -- Its curve: a point every CURVE_STEP rpm, read off the steps, as far as the pull got ...
-        local raw = {}
-        if first then
-            local i = first
-            local from = math.ceil(run.rpm[first] / CURVE_STEP) * CURVE_STEP
-            for rpm = from, math.min(car.limiter, run.rpm[last]) + 0.5, CURVE_STEP do
-                while i < last - 1 and run.rpm[i + 1] < rpm do i = i + 1 end
-                local j = math.min(i + 1, last)
-                local a, b = run.rpm[i], run.rpm[j]
-                local k = b > a and math.max(0.0, math.min(1.0, (rpm - a) / (b - a))) or 0.0
-                raw[#raw + 1] = {
-                    rpm = rpm,
-                    t = run.t[i] + (run.t[j] - run.t[i]) * k,
-                    tq = run.tq[i] + (run.tq[j] - run.tq[i]) * k,
-                    psi = run.psi[i] + (run.psi[j] - run.psi[i]) * k,
-                    nitrous = run.nitrous[i],
-                }
-            end
-        end
+        -- Its curve: a point every CURVE_STEP rpm, read off the steps as far as the pull got (the last within half an
+        -- rpm past its last step) ...
+        if pulled > 0 then rawTo(math.min(car.limiter, bRpm) + 0.5) end
         -- ... then smoothed. Torque is what gets smoothed, and power follows from it. The window is the same width
         -- either side of a point, narrowing toward the curve's ends, so a slope is not bent where the curve starts and
         -- stops.
