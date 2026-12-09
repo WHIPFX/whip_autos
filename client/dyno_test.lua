@@ -1,7 +1,7 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [back | debug] | bed [ahead | off] | read | gears | pull [gear] | calibrate … | stop>, for whip.devtools
+-- /whiplashdyno <run [back | debug] | bed [ahead | off] | read | gears | road | pull [gear] | calibrate … | stop>, for whip.devtools
 -- (server/dev.lua asks whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. On a dyno bed, the car is
 --           seated on it; anywhere else it is hung where it stands. `back` turns the wheels backwards. `debug` prints a
@@ -13,6 +13,7 @@
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
 --   gears   the game's gear ratios for every gear count, printed as shared/dyno.lua's Dyno.GEAR_RATIOS
+--   road    the road run worked out for the car (0-30, 0-60 and 0-100 mph), as the dyno's Road run setting runs it
 --   pull    a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
 --           gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
 -- Nothing here is part of the shop, and none of it runs until typed.
@@ -329,7 +330,8 @@ end
 -- run: a whole dyno run on the car
 -- ============================================
 
-local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.BUILD] = 'Building boost', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
+local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.BUILD] = 'Building boost', [Dyno.PULL] = 'Pull',
+                [Dyno.COAST] = 'Coast', [Dyno.ROAD] = 'Road run' }
 
 --- Watches a wheel's picture: does the game turn the wheel on screen, frame to frame? Its bone's own rotation is read
 --- each frame; a turning wheel's changes every frame. nil for a game that cannot read a bone's rotation.
@@ -601,6 +603,34 @@ local function testGears(veh)
 end
 
 -- ============================================
+-- road: the road run worked out for the car you drive, as the dyno's Road run setting runs it
+-- ============================================
+
+local function testRoad(veh)
+    say('--- road ---')
+    local car, why = DynoRig.read(veh)
+    if not car then
+        say('%s', tostring(why))
+        notify(tostring(why), 'error')
+        return
+    end
+    ---@cast car table
+    local model = Dyno.carOf(Dyno.figures(car))
+    say('road figures: drag %.2f, grip %.2f, low speed grip loss %.2f, front drive share %.2f, change up rate %.3f, %d gears',
+        model.drag, model.grip, model.lowLoss, model.bias, model.clutchUp, #model.ratios)
+    local function secs(t) return t and ('%.1f s'):format(t) or 'not reached' end
+    local said
+    for _, s in ipairs({ { road = true }, { road = true, buildBoost = true } }) do
+        if s.buildBoost and not model.turbo then break end
+        local road = Dyno.simulate(model, false, s).road
+        local line = ('0-30 %s, 0-60 %s, 0-100 %s'):format(secs(road[30]), secs(road[60]), secs(road[100]))
+        say('%s%s, top %.0f mph', s.buildBoost and 'with boost built: ' or '', line, road.top)
+        said = said or line
+    end
+    notify('Road run (simulated): ' .. said)
+end
+
+-- ============================================
 -- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
 -- ============================================
 
@@ -614,6 +644,8 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option, extra)
         run('read', testRead)
     elseif what == 'gears' then
         run('gears', testGears)
+    elseif what == 'road' then
+        run('road', testRoad)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
     elseif what == 'run' then
@@ -630,7 +662,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option, extra)
             notify('Usage: /whiplashdyno bed [ahead | off]', 'info')
         end
     else
-        notify('Usage: /whiplashdyno run [back | debug] · bed [ahead | off] · read · gears · pull [gear] · calibrate [here [metres] | from] · stop', 'info')
+        notify('Usage: /whiplashdyno run [back | debug] · bed [ahead | off] · read · gears · road · pull [gear] · calibrate [here [metres] | from] · stop', 'info')
     end
 end)
 

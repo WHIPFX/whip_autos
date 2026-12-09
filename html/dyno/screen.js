@@ -2,12 +2,19 @@
 // three cells, the first full size (1280 x 720) and two half size under it, each showing the dyno it is given. Each
 // dyno's screen is kept whether or not it is in a cell, and drawn only when told something:
 //   { type: 'cells', cells: [bay | false, ...] }                   which dyno each cell shows
-//   { type: 'start', bay, from, to, turbo }                        a run begins: the rpm the graph spans, the turbo's psi (0: none)
-//   { type: 'trace', bay, points }                                 the pull so far, [[rpm, hp, tq, psi, n2o], ...]
-//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o }      the reading now; phase is spin, hold, build, pull or coast
-//   { type: 'end', bay, finished, incomplete, curve, peak }        the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
+//   { type: 'start', bay, mode, from, to, turbo }                  a run begins: mode 'power' (a pull) or 'road' (0-30,
+//                                                                  0-60 and 0-100 mph, simulated); the rpm a pull's graph
+//                                                                  spans, the turbo's psi (0: none)
+//   { type: 'trace', bay, points }                                 the run so far: a pull's [[rpm, hp, tq, psi, n2o], ...],
+//                                                                  a road run's [[seconds, mph, n2o], ...]
+//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o, mph, s }   the reading now; phase is spin, hold, build, pull,
+//                                                                  road or coast; mph and s (seconds from the launch) a
+//                                                                  road run's
+//   { type: 'end', bay, finished, incomplete, curve, peak }        a pull is over: curve is [[rpm, hp, tq, psi, n2o], ...],
 //                                                                  peak { hp, hpRpm, tq, tqRpm, psi }; incomplete: it was
 //                                                                  stopped short, its curve as far as its pull got
+//   { type: 'end', bay, finished, incomplete, points, road }       a road run is over: its readings, and road { times:
+//                                                                  [0-30, 0-60, 0-100 seconds | false], top mph, psi }
 //   { type: 'clear', bay }                                         nothing to show
 // Until told, every cell is empty.
 (function () {
@@ -15,13 +22,15 @@
 
     const FONT = "'Rajdhani', sans-serif";
     const POWER = '#ffd200', TORQUE = '#22a8ee', BOOST = '#f0468c', NAVY = '#081a45';
-    const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6';
+    const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6', TEXT = '#f4f7ff';
     const NITROUS = 'rgba(180, 140, 255, 0.2)', NITROUS_TEXT = '#c9b0ff';
-    const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', coast: 'COAST' };
-    const TRACE_MAX = 900;       // points of the pull kept while it runs
+    const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', road: 'ROAD RUN', coast: 'COAST' };
+    const TRACE_MAX = 900;       // points of the run kept while it runs
+    const MARKS = [30, 60, 100]; // a road run's, mph
 
-    // each dyno's screen: the graph's span, the pull so far, the finished curve, the run before it
-    const fresh = () => ({ from: 2000, to: 8000, turbo: 0, trace: [], curve: null, last: null, peak: null, lastPeak: null, live: null, state: 'ready' });
+    // each dyno's screen: what it runs (a pull or a road run), the graph's span, the run so far, the finished one (a
+    // pull's curve and peaks, or a road run's readings and times), the run before it
+    const fresh = () => ({ mode: 'power', from: 2000, to: 8000, turbo: 0, trace: [], curve: null, last: null, peak: null, lastPeak: null, live: null, state: 'ready' });
     const bays = {};
     const bayOf = (key) => bays[key] || (bays[key] = fresh());
 
@@ -32,9 +41,11 @@
         const q = (name) => cell.querySelector('.' + name);
         const canvas = q('plot');
         return {
-            cell, canvas, c: canvas.getContext('2d'), W: canvas.width, H: canvas.height,
-            el: { state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'), tqAt: q('tqAt'),
-                  rpm: q('rpmValue'), gear: q('gear'), boost: q('boost'), nitrous: q('nitrous'), foot: q('foot') },
+            cell, canvas, c: canvas.getContext('2d'), W: canvas.width, H: canvas.height, mode: null,
+            el: { screen: q('screen'), state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'),
+                  tqAt: q('tqAt'), psiAt: q('psiAt'), rpm: q('rpmValue'), rpmUnit: q('rpmUnit'), gear: q('gear'),
+                  boost: q('boost'), nitrous: q('nitrous'), foot: q('foot'),
+                  labels: [q('l1'), q('l2'), q('l3')], units: [q('u1'), q('u2'), q('u3')] },
         };
     });
     let cells = views.map(() => false);
@@ -77,8 +88,125 @@
         return Math.ceil(psi / 0.92 / lines / 10) * 10;
     }
 
+    /** A road run's seconds to each mark, read off its readings ([[s, mph, n2o], ...]); null for a mark not reached. */
+    function markTimes(points) {
+        return MARKS.map((mark) => {
+            for (let i = 0; i < points.length; i++) {
+                if (points[i][1] < mark) continue;
+                if (i === 0) return points[0][0];
+                const a = points[i - 1], b = points[i];
+                return a[0] + (b[0] - a[0]) * (mark - a[1]) / Math.max(0.001, b[1] - a[1]);
+            }
+            return null;
+        });
+    }
+
+    const lastOf = (points, k) => (points && points.length ? points[points.length - 1][k] : 0);
+    const mostOf = (points, k) => { let m = 0; for (const p of points || []) m = Math.max(m, p[k]); return m; };
+
+    /** A road run's graph: speed against the seconds from the launch, the marks across it, the run before dashed. */
+    function drawRoad(v, s) {
+        const { c, W, H } = v;
+        const now = s.curve || s.trace;
+        const X0 = 104, X1 = W - 40, Y0 = 58, Y1 = H - 70;
+        c.clearRect(0, 0, W, H);
+        const longest = Math.max(lastOf(now, 0), lastOf(s.last, 0));
+        let span = 10;
+        for (const t of [10, 15, 20, 30, 40, 50, 60]) { span = t; if (longest <= t * 0.94) break; }
+        const tStep = span <= 10 ? 1 : span <= 20 ? 2 : span <= 30 ? 5 : 10;
+        const fastest = Math.max(mostOf(now, 1), mostOf(s.last, 1), 100);
+        const top = fastest <= 110 ? 120 : fastest <= 128 ? 140 : Math.ceil(fastest / 0.92 / 20) * 20;
+        const step = top <= 160 ? 20 : 40;
+        const xOf = (t) => X0 + Math.min(t, span) / span * (X1 - X0);
+        const yOf = (mph) => Y1 - Math.max(0, mph) / top * (Y1 - Y0);
+
+        // where the bottle was open, behind everything
+        let open = null, first = null;
+        const band = (a, b) => {
+            c.fillStyle = NITROUS; c.fillRect(xOf(a), Y0, Math.max(3, xOf(b) - xOf(a)), Y1 - Y0);
+            if (first === null) first = a;
+        };
+        for (const p of now) {
+            if (p[2] && open === null) open = p[0];
+            if (!p[2] && open !== null) { band(open, p[0]); open = null; }
+        }
+        if (open !== null && now.length) band(open, lastOf(now, 0));
+        if (first !== null) {
+            c.font = `700 22px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillStyle = NITROUS_TEXT;
+            c.fillText('NITROUS', Math.min(xOf(first) + 10, X1 - 100), Y0 + 8);
+        }
+
+        // grid and axes
+        c.lineWidth = 2; c.lineCap = 'butt';
+        c.font = `600 26px ${FONT}`; c.fillStyle = MID; c.textBaseline = 'middle'; c.textAlign = 'right';
+        for (let mph = 0; mph <= top; mph += step) {
+            const y = Math.round(yOf(mph)) + 1;
+            c.beginPath(); c.moveTo(X0, y); c.lineTo(X1, y);
+            c.strokeStyle = mph === 0 ? AXIS : GRID; c.stroke();
+            c.fillText(num(mph), X0 - 16, y);
+        }
+        c.textAlign = 'left';
+        c.fillText('mph', 14, Y0 - 32);
+        c.textAlign = 'center';
+        for (let t = 0; t <= span; t += tStep) {
+            const x = Math.round(xOf(t)) + 1;
+            if (t > 0) { c.beginPath(); c.moveTo(x, Y0); c.lineTo(x, Y1); c.strokeStyle = GRID; c.stroke(); }
+            c.fillText(String(t), x, Y1 + 34);
+        }
+        c.textAlign = 'left';
+        c.fillText('s', 14, Y1 + 34);
+        // it is worked out, not measured
+        c.font = `600 20px ${FONT}`; c.textAlign = 'right'; c.fillStyle = MID;
+        c.fillText('SIMULATED', X1, Y0 - 32);
+
+        // the marks, across
+        c.setLineDash([6, 10]); c.strokeStyle = AXIS; c.lineWidth = 2;
+        for (const mark of MARKS) {
+            const y = Math.round(yOf(mark)) + 1;
+            c.beginPath(); c.moveTo(X0, y); c.lineTo(X1, y); c.stroke();
+        }
+        c.setLineDash([]);
+
+        const line = (points, width, dash, alpha) => {
+            if (!points || points.length < 2) return;
+            c.beginPath();
+            points.forEach((p, i) => { if (i === 0) c.moveTo(xOf(p[0]), yOf(p[1])); else c.lineTo(xOf(p[0]), yOf(p[1])); });
+            c.lineWidth = width; c.lineJoin = 'round'; c.lineCap = 'round';
+            c.strokeStyle = POWER; c.globalAlpha = alpha; c.setLineDash(dash);
+            c.stroke();
+            c.setLineDash([]); c.globalAlpha = 1;
+        };
+        const dot = (x, y, r = 10) => {
+            c.beginPath(); c.arc(x, y, r + 4, 0, Math.PI * 2); c.fillStyle = NAVY; c.fill();
+            c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = POWER; c.fill();
+        };
+
+        c.save();
+        c.beginPath(); c.rect(X0 - 2, Y0 - 16, X1 - X0 + 20, Y1 - Y0 + 18); c.clip();
+        line(s.last, 4, [16, 13], 0.55);
+        line(now, 6, [], 1);
+        c.restore();
+
+        // each mark reached: a dot where the run crossed it, and its time beside it
+        const times = s.curve && s.peak ? s.peak.times : markTimes(now);
+        c.font = `700 30px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'top';
+        MARKS.forEach((mark, i) => {
+            const t = times[i];
+            if (t === null || t === false || t === undefined) return;
+            const x = xOf(t), y = yOf(mark);
+            dot(x, y, 8);
+            c.fillStyle = TEXT;
+            c.fillText(`${t.toFixed(1)} s`, Math.min(x + 16, X1 - 70), y + 10);
+        });
+        if (!s.curve && s.trace.length) {
+            const head = s.trace[s.trace.length - 1];
+            dot(xOf(head[0]), yOf(head[1]));
+        }
+    }
+
     /** A dyno's graph, drawn into a cell's canvas. */
     function draw(v, s) {
+        if (s.mode === 'road') return drawRoad(v, s);
         const { c, W, H } = v;
         const now = s.curve || s.trace;
         // boost has its own axis on the right, its numbers on the power axis' grid lines: drawn for a turbo car, or
@@ -182,6 +310,29 @@
         }
     }
 
+    // the side's labels and units for each kind of run
+    const SIDE = {
+        power: { labels: ['Power', 'Torque', 'Boost'], units: ['hp', 'lb-ft', 'psi'], foot: 'rpm' },
+        road: { labels: ['0–30 mph', '0–60 mph', '0–100 mph'], units: ['s', 's', 's'], foot: 'mph' },
+    };
+
+    /** A road run's readings down the side: its time to each mark, as it reaches them. */
+    function showRoad(v, s) {
+        const el = v.el, live = s.live;
+        const ended = s.state === 'done' || s.state === 'incomplete';
+        const summary = s.curve && s.peak ? s.peak : null;
+        const times = summary ? summary.times : markTimes(s.trace);
+        const values = [el.hp, el.tq, el.psi], ats = [el.hpAt, el.tqAt, el.psiAt];
+        times.forEach((t, i) => {
+            const got = typeof t === 'number';
+            values[i].textContent = got ? t.toFixed(1) : '–';
+            el.units[i].textContent = got ? 's' : '';
+            ats[i].textContent = ended && summary && !got ? 'not reached' : '';
+        });
+        if (summary && typeof summary.times[2] !== 'number') el.psiAt.textContent = `top ${num(summary.top)} mph`;
+        el.rpm.textContent = num(live ? live.mph : 0);
+    }
+
     /** A dyno's readings down the side of a cell. */
     function show(v, s) {
         const el = v.el, live = s.live, peak = s.peak;
@@ -189,16 +340,25 @@
         const done = ended && peak;
         el.state.textContent = s.state === 'done' ? 'DONE' : s.state === 'incomplete' ? 'INCOMPLETE' : (STATE[s.state] || 'READY');
         el.state.className = 'state' + (s.state === 'done' ? ' done' : s.state === 'incomplete' ? ' cut' : STATE[s.state] ? ' go' : '');
+        if (v.mode !== s.mode) {
+            v.mode = s.mode;
+            const side = SIDE[s.mode] || SIDE.power;
+            el.screen.classList.toggle('road', s.mode === 'road');
+            side.labels.forEach((text, i) => { el.labels[i].textContent = text; el.units[i].textContent = side.units[i]; });
+            el.rpmUnit.textContent = side.foot;
+            el.psiAt.textContent = '';
+        }
+        el.foot.style.visibility = live ? 'visible' : 'hidden';
+        el.gear.textContent = live && live.gear ? `GEAR ${live.gear}` : '';
+        el.nitrous.className = 'nitrous' + (live && live.n2o ? ' on' : '');
+        if (s.mode === 'road') return showRoad(v, s);
         el.hp.textContent = num(done ? peak.hp : live ? live.hp : 0);
         el.tq.textContent = num(done ? peak.tq : live ? live.tq : 0);
         el.hpAt.textContent = done ? `at ${num(peak.hpRpm)} rpm` : '';
         el.tqAt.textContent = done ? `at ${num(peak.tqRpm)} rpm` : '';
         el.boost.className = 'tile boost' + (s.turbo > 0 ? '' : ' off');
         el.psi.textContent = (done ? peak.psi : live ? Math.max(0, live.psi) : 0).toFixed(1);
-        el.foot.style.visibility = live ? 'visible' : 'hidden';
         el.rpm.textContent = num(live ? live.rpm : 0);
-        el.gear.textContent = live && live.gear ? `GEAR ${live.gear}` : '';
-        el.nitrous.className = 'nitrous' + (live && live.n2o ? ' on' : '');
     }
 
     // a cell is drawn once a frame at most, and only when its dyno changed or it was given another
@@ -232,15 +392,25 @@
         const key = m.bay;
         const s = bayOf(key);
         if (m.type === 'start') {
+            const mode = m.mode === 'road' ? 'road' : 'power';
+            // the run before is drawn under this one only when it was the same kind
+            if (mode !== s.mode) { s.curve = null; s.peak = null; s.last = null; s.lastPeak = null; }
+            s.mode = mode;
             s.from = m.from; s.to = Math.max(m.to, m.from + 1000); s.turbo = m.turbo || 0;
             if (s.curve) { s.last = s.curve; s.lastPeak = s.peak; }
-            s.curve = null; s.peak = null; s.trace = []; s.live = null; s.state = 'spin';
+            s.curve = null; s.peak = null; s.trace = []; s.live = null; s.state = mode === 'road' ? 'road' : 'spin';
         } else if (m.type === 'trace') {
             if (!Array.isArray(m.points)) return;
             s.trace = m.points.slice(-TRACE_MAX);
         } else if (m.type === 'live') {
             s.live = m; s.state = m.phase;
-            if (m.phase === 'pull') {
+            if (m.phase === 'road') {
+                const head = s.trace[s.trace.length - 1];
+                if (!head || m.s >= head[0] + 0.05) {
+                    if (s.trace.length >= TRACE_MAX) s.trace = s.trace.filter((_, i) => i % 2 === 0);
+                    s.trace.push([m.s, m.mph, m.n2o ? 1 : 0]);
+                }
+            } else if (m.phase === 'pull') {
                 const head = s.trace[s.trace.length - 1];
                 if (!head || m.rpm >= head[0] + 4) {
                     if (s.trace.length >= TRACE_MAX) s.trace = s.trace.filter((_, i) => i % 2 === 0);
@@ -253,7 +423,10 @@
             }
         } else if (m.type === 'end') {
             s.live = null; s.trace = [];
-            if (m.finished && m.curve && m.curve.length > 1 && m.peak) {
+            if (s.mode === 'road' && m.finished && Array.isArray(m.points) && m.points.length > 1 && m.road) {
+                // a road run, played to its end or stopped short: its readings and its times
+                s.curve = m.points; s.peak = m.road; s.state = m.incomplete ? 'incomplete' : 'done';
+            } else if (s.mode !== 'road' && m.finished && m.curve && m.curve.length > 1 && m.peak) {
                 // played to its end, or stopped short: as far as its pull got, said to be incomplete
                 s.curve = m.curve; s.peak = m.peak; s.state = m.incomplete ? 'incomplete' : 'done';
             } else if (m.incomplete) {

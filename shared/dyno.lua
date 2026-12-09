@@ -21,6 +21,8 @@
 --   pull      flat out in top gear to the limiter: the part that is measured
 --   coast     the clutch in: the roller runs down to a stop by itself, and the engine's revs fall away from the
 --             limiter, revved a few times on the way down, as a dyno's operator does after a pull
+-- With the dyno's Road run setting, the road run takes the place of the first three: a launch from rest, flat out up
+-- through the gears, timed to 30, 60 and 100 mph (simulated from the car's handling; see The road run below).
 --
 -- GTA's own revs run 0.2 at idle to 1.0 at the limiter, and its wheel force is flat up to FALL_FROM of them, then
 -- falls. How far it falls (FALL_TO) is not measured yet: /whiplashdyno pull (client/dyno_test.lua) measures it.
@@ -136,6 +138,204 @@ function Dyno.rpmOf(car, r)
     return car.idle + t * (CRUISE_R * car.limiter - car.idle)
 end
 
+-- ============================================
+-- The road run: 0-30, 0-60 and 0-100 mph
+-- ============================================
+-- A car's road acceleration, simulated: what it would do flat out on a straight from rest, not what the roller can
+-- measure. Fitted to /whiplashdyno calibrate's runs (28 cars, stock to swapped, turbo and nitrous; within about 12% of
+-- their times), so approximate by design.
+--   in a gear   a = force × g × K × torque(revs) × boost × bottle − ROAD_DRAG × fInitialDragCoeff × v² ÷ mass − ROAD_ROLL
+--               K: the gear's ratio × ROAD_GEAR[the gear]
+--   launch      the clutch biting over ROAD_BITE (at once from the limiter with build boost), and the tyres' grip
+--               capping the push below ROAD_GRIP_TO: g × fTractionCurveMax × ROAD_GRIP[layout] × (1 − ROAD_LOW_LOSS ×
+--               fLowSpeedTractionLossMult)
+--   a change    at ROAD_UP_FIRST revs out of first, ROAD_UP after: no drive for ROAD_OFF_A + ROAD_OFF_B ÷ the clutch
+--               rate (whip's shift time is in that rate), losing ROAD_SHIFT_LOSS more
+-- It ends ROAD_PAST after 100 mph, or once the car gains nothing more (it fails the marks it did not reach), and the
+-- roller then runs down as after a pull.
+
+local ROAD_GEAR = { 1.02, 0.96, 0.86, 0.83, 0.81, 0.67 }   -- each gear's push over its ratio; past the list, the last
+local ROAD_DRAG, ROAD_ROLL = 0.12, 0.166
+local ROAD_GRIP = { rwd = 0.5, fwd = 0.45, awd = 0.8 }
+local ROAD_LOW_LOSS, ROAD_GRIP_TO = 0.3, 12.0
+local ROAD_BITE = 0.6
+local ROAD_UP_FIRST, ROAD_UP = 0.825, 0.965
+local ROAD_OFF_A, ROAD_OFF_B, ROAD_SHIFT_LOSS = 0.061, 0.893, 0.6
+local ROAD_PAST = 1.0
+local ROAD_STALL_S, ROAD_STALL_MS2 = 2.0, 0.1       -- gaining less than this for this long, flat out: no more to gain
+local ROAD_MOST_S = 50.0
+local ROAD_LAUNCH_R = 0.55       -- the revs a launch from idle slips the clutch at (shown only)
+local ROAD_TRACE_S = 0.1         -- seconds between the run's readings as a screen draws it
+local MPH = 2.236936
+
+--- The marks a road run is timed to, in mph.
+Dyno.ROAD_MARKS = { 30, 60, 100 }
+--- A road run's part while the car accelerates (its phase list's name for it).
+Dyno.ROAD = 7
+local ROAD = 7
+
+--- The road run, to be stepped: Dyno.begin's answer for `settings.road`. Its run says mode = 'road' and carries the
+--- same readings as a pull's (run.now, with mph and `since`, the seconds from the launch), its trace is { t, mph,
+--- nitrous } a list each, a reading every ROAD_TRACE_S from the launch, and finish() gives run.road = { [30] = seconds,
+--- [60] = ..., [100] = ..., top = mph } (a mark not reached is nil) and run.peak = { psi } in place of a pull's curve
+--- and peaks.
+local function roadBegin(car, s)
+    local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
+    local top = #ratios
+    local gearFlat = tonumber(car.gearFlatVel) or car.flatVel
+    local function vmaxIn(g) return gearFlat * 1.2 / (3.6 * ratios[g]) end
+    local vmaxTop = vmaxIn(top)
+    local turbo = type(car.turbo) == 'table' and car.turbo or nil
+    local gain = turbo and turbo.gain or 0.0
+    local spool = turbo and turbo.spool or 1.0
+    local shot = math.max(1.0, tonumber(car.nitrous) or 1.0)
+    local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
+    local bias = tonumber(car.bias) or 0.0
+    local layout = bias <= 0.05 and 'rwd' or (bias >= 0.95 and 'fwd' or 'awd')
+    local cap = GRAVITY * (tonumber(car.grip) or 2.0) * ROAD_GRIP[layout]
+        * math.max(0.05, 1.0 - ROAD_LOW_LOSS * (tonumber(car.lowLoss) or 1.0))
+    local shiftOff = ROAD_OFF_A + ROAD_OFF_B / math.max(0.05, tonumber(car.clutchUp) or 1.0)
+    local dragK = ROAD_DRAG * (tonumber(car.drag) or 8.0) / car.mass
+    local building = s.buildBoost == true and turbo ~= nil
+    local nosRpm = math.max(0.0, tonumber(s.nosRpm) or 0.0)
+    local bottle = math.max(0.0, tonumber(s.bottle) or 0.0)
+    -- a change purges this share of the boost over its time, as whip's turbo does on the road (the middle of its range)
+    local purge = turbo and ((tonumber(PowerTurbo.lossMin) or 0.2) + (tonumber(PowerTurbo.lossMax) or 0.5)) * 0.5 or 0.0
+
+    local now = { t = 0.0, phase = building and BUILD or ROAD, r = IDLE_R, rpm = car.idle, throttle = 0.0, hp = 0.0,
+                  tq = 0.0, psi = 0.0, roll = 0.0, gear = 1, nitrous = false, mph = 0.0, since = 0.0 }
+    local trace = { t = {}, mph = {}, nitrous = {}, count = 0 }
+    local run = { step = STEP, gears = top, count = 0, length = 0.0, now = now, trace = trace, autoNitrous = 0.0,
+                  mode = 'road', rpmFrom = 0, rpmTo = car.limiter }
+    local phase, phaseT, t, n = building and BUILD or ROAD, 0.0, 0.0, 0
+    local v, gear, off, launchT, r, boost, offBoost = 0.0, 1, 0.0, 0.0, IDLE_R, 0.0, 0.0
+    local bite = building and 0.0 or ROAD_BITE
+    local launchR = building and 1.0 or ROAD_LAUNCH_R
+    local marks, topMph, stallT, lastV, peakPsi = {}, 0.0, 0.0, 0.0, 0.0
+    local coastRoll, coastR, autoUsed, tracedAt = 0.0, 1.0, 0.0, -1.0
+
+    local function step(nitrous)
+        if phase == DONE or t >= 240 then return false end
+        local throttle, revsDone, power = 0.0, false, nitrous and shot or 1.0
+        local push, roll = 0.0, v / vmaxTop
+        if phase == BUILD then
+            -- held still on the limiter, flat out, the turbo spooling against the brake
+            throttle, r = 1.0, 1.0
+        elseif phase == ROAD then
+            -- flat out the whole way, through the changes too (the clutch is in for them)
+            throttle = 1.0
+            -- the revs: the road's through the gear, or the clutch slipping off the line
+            local slip = gear == 1 and launchR * math.max(0.0, 1.0 - launchT / (bite + 0.5)) or 0.0
+            r = math.max(IDLE_R, math.min(1.0, math.max(v / vmaxIn(gear), slip)))
+        elseif phase == COAST then
+            local revs, pedal = coastRevs(phaseT, quick, coastR)
+            r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
+            roll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
+        end
+        local rpm = Dyno.rpmOf(car, r)
+        local driving = phase == ROAD and off <= 0.0
+
+        -- auto nitrous: driving flat out, from its rpm up, while the bottle lasts
+        if nosRpm > 0.0 and driving and autoUsed < bottle and rpm >= nosRpm then
+            power = shot
+            autoUsed = autoUsed + STEP
+            run.autoNitrous = autoUsed
+        end
+        if turbo then
+            if phase == ROAD and off > 0.0 then
+                boost = math.max(offBoost * (1.0 - purge), boost - offBoost * purge / shiftOff * STEP)
+            elseif throttle <= 0.05 then
+                boost = math.max(0.0, boost - STEP / BLOWOFF_SECONDS)
+            elseif boost < throttle then
+                boost = math.min(throttle, boost + STEP * throttle * (SPOOL_FLOOR + (1.0 - SPOOL_FLOOR) * r * r) / spool)
+            else
+                boost = math.max(throttle, boost - STEP / SETTLE_SECONDS)
+            end
+        end
+
+        -- the push: none through a change, and none on the limiter
+        if driving and not (gear == top and v >= vmaxIn(gear)) then
+            local k = ratios[gear] * ROAD_GEAR[math.min(gear, #ROAD_GEAR)]
+            push = car.force * GRAVITY * k * torqueShare(r) * (1.0 + gain * boost) * power
+            if gear == 1 and bite > 0.0 then push = push * math.min(1.0, launchT / bite) end
+            if v < ROAD_GRIP_TO then push = math.min(push, cap) end
+        end
+        local hp = push * car.mass * v / WATTS_PER_HP
+        local tq, n2o = hp * HP_RPM / rpm, power > 1.0
+        local psi = 0.0
+        if turbo then psi = throttle > 0.05 and boost * turbo.psi or PowerTurbo.PSI_LOW * (1.0 - boost) end
+        if psi > peakPsi then peakPsi = psi end
+        n = n + 1
+        now.t, now.phase, now.r, now.rpm, now.throttle, now.gear = t, phase, r, rpm, throttle, gear
+        now.hp, now.tq, now.psi, now.roll, now.nitrous, now.mph = hp, tq, psi, roll, n2o, (phase == COAST and roll * vmaxTop or v) * MPH
+        if phase == ROAD then now.since = phaseT end
+        if phase == ROAD and t - tracedAt >= ROAD_TRACE_S - 1e-9 then
+            tracedAt = t
+            local c = trace.count + 1
+            trace.t[c], trace.mph[c], trace.nitrous[c] = phaseT, v * MPH, n2o
+            trace.count = c
+        end
+
+        if phase == ROAD then
+            local loss = dragK * v * v + (v > 0.5 and ROAD_ROLL or 0.0)
+            local a
+            if off > 0.0 then
+                a = -loss - ROAD_SHIFT_LOSS
+                off = off - STEP
+            else
+                a = push - loss
+                -- up a gear at the road's revs (not a launch's slipping clutch)
+                if gear < top and v / vmaxIn(gear) >= (gear == 1 and ROAD_UP_FIRST or ROAD_UP) then
+                    gear, off, offBoost = gear + 1, shiftOff, boost
+                end
+            end
+            v = math.max(0.0, v + a * STEP)
+            launchT = launchT + STEP
+            local mph = v * MPH
+            if mph > topMph then topMph = mph end
+            for _, m in ipairs(Dyno.ROAD_MARKS) do
+                if not marks[m] and mph >= m then marks[m] = phaseT + STEP end
+            end
+            -- no more to gain: driving, past the launch, and barely gaining (a change is not counted)
+            if driving and launchT > 2.0 and (v - lastV) / STEP < ROAD_STALL_MS2 then
+                stallT = stallT + STEP
+            elseif driving then
+                stallT = 0.0
+            end
+            lastV = v
+        end
+
+        t, phaseT = t + STEP, phaseT + STEP
+        if phase == BUILD and phaseT >= HOLD_SECONDS and (boost >= 1.0 or phaseT >= BUILD_MOST) then
+            phase, phaseT = ROAD, 0.0
+        elseif phase == ROAD and ((marks[100] and phaseT - marks[100] >= ROAD_PAST) or stallT >= ROAD_STALL_S
+            or phaseT >= ROAD_MOST_S) then
+            phase, phaseT, coastRoll, coastR = COAST, 0.0, v / vmaxTop, r
+        elseif phase == COAST and revsDone and coastRoll - COAST_RATE * phaseT <= 0.0 then
+            phase = DONE      -- the engine back at idle and the roller stopped
+        end
+        run.count, run.length = n, t
+        return phase ~= DONE and t < 240
+    end
+
+    local function cut()
+        if phase ~= BUILD and phase ~= ROAD then return false end
+        coastRoll, coastR = v / vmaxTop, r
+        phase, phaseT = COAST, 0.0
+        run.cut = n + 1
+        return true
+    end
+
+    local function finish()
+        run.road = { top = topMph }
+        for _, m in ipairs(Dyno.ROAD_MARKS) do run.road[m] = marks[m] end
+        run.peak = { psi = peakPsi }
+        return run
+    end
+
+    return { run = run, step = step, cut = cut, finish = finish }
+end
+
 --- A run, to be stepped. Answers { run, step, cut, finish }:
 ---   step(nitrous)   one step of the run: `nitrous` is whether the bottle is open for it. False once the run is over.
 ---   cut()           the run cut short before its next step: straight into the coast, as if the pull ended there
@@ -161,13 +361,16 @@ end
 ---     nitrousSeconds        how long the bottle was open in the pull
 ---   and as it goes: autoNitrous, the seconds auto nitrous has had the bottle open (what it burns of the real one)
 --- `settings` are the dyno's (server/dyno.lua takes them as a run claims its dyno), nil for none:
----   buildBoost   a car with a turbo builds its full boost held in top gear before the pull (phase BUILD)
+---   buildBoost   a car with a turbo builds its full boost held in top gear before the pull (phase BUILD); on a road
+---                run, held on the limiter before the launch
 ---   nosRpm       the bottle opens by itself through the pull from these rpm up (0: off), while `bottle` lasts
 ---   bottle       the seconds of nitrous the car's bottle holds
+---   road         the road run in place of the pull: 0-30, 0-60 and 0-100 mph (roadBegin), timed from the launch
 ---@param car table
 ---@param settings table|nil
 ---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), finish: (fun(): table) } sim
 function Dyno.begin(car, settings)
+    if type(settings) == 'table' and settings.road == true then return roadBegin(car, settings) end
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
     local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
@@ -437,6 +640,8 @@ function Dyno.figures(car)
         force = car.force + 0.0, mass = car.mass + 0.0, flatVel = car.flatVel + 0.0, inertia = (car.inertia or 1.0) + 0.0,
         idle = car.idle + 0.0, limiter = car.limiter + 0.0, psi = (car.turbo and car.turbo.psi or 0) + 0.0,
         nitrous = (car.nitrous or 1.0) + 0.0, rollerKg = car.rollerKg + 0.0, ratios = ratios,
+        gearFlatVel = (car.gearFlatVel or car.flatVel) + 0.0, drag = (car.drag or 8.0) + 0.0, grip = (car.grip or 2.0) + 0.0,
+        lowLoss = (car.lowLoss or 1.0) + 0.0, bias = (car.bias or 0.0) + 0.0, clutchUp = (car.clutchUp or 1.0) + 0.0,
     }
 end
 
@@ -449,7 +654,8 @@ function Dyno.carOf(f)
     return {
         force = f.force, mass = f.mass, flatVel = f.flatVel, inertia = f.inertia, idle = f.idle, limiter = f.limiter,
         turbo = f.psi > 0 and TuningTurboStage({ psi = f.psi }) or nil, nitrous = f.nitrous, rollerKg = f.rollerKg,
-        ratios = ratios,
+        ratios = ratios, gearFlatVel = f.gearFlatVel, drag = f.drag, grip = f.grip, lowLoss = f.lowLoss, bias = f.bias,
+        clutchUp = f.clutchUp,
     }
 end
 
@@ -473,9 +679,12 @@ function Dyno.checkFigures(t)
         force = within(t.force, 0.001, 20), mass = within(t.mass, 1, 200000), flatVel = within(t.flatVel, 1, 2000),
         inertia = within(t.inertia, 0.01, 10), idle = within(t.idle, 100, 5000), limiter = within(t.limiter, 1000, 30000),
         psi = within(t.psi, 0, 200), nitrous = within(t.nitrous, 1, 20), rollerKg = within(t.rollerKg, 20, 20000),
-        ratios = ratios,
+        ratios = ratios, gearFlatVel = within(t.gearFlatVel, 1, 2000), drag = within(t.drag, 0, 500),
+        grip = within(t.grip, 0.01, 20), lowLoss = within(t.lowLoss, 0, 20), bias = within(t.bias, 0, 1),
+        clutchUp = within(t.clutchUp, 0.01, 100),
     }
-    for _, k in ipairs({ 'force', 'mass', 'flatVel', 'inertia', 'idle', 'limiter', 'psi', 'nitrous', 'rollerKg' }) do
+    for _, k in ipairs({ 'force', 'mass', 'flatVel', 'inertia', 'idle', 'limiter', 'psi', 'nitrous', 'rollerKg',
+                         'gearFlatVel', 'drag', 'grip', 'lowLoss', 'bias', 'clutchUp' }) do
         if not f[k] then return nil end
     end
     if #ratios == 0 or f.limiter <= f.idle then return nil end

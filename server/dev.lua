@@ -4,7 +4,7 @@
 -- The server half of /whiplashtune (client/dev.lua), and the gate of /whiplashdyno (client/dyno_test.lua).
 -- Nothing here is part of the shop.
 
---- /whiplashdyno <run [back | debug] | bed [ahead | off] | read | gears | pull [gear] | calibrate … | stop>:
+--- /whiplashdyno <run [back | debug] | bed [ahead | off] | read | gears | road | pull [gear] | calibrate … | stop>:
 --- a dyno run, a dyno bed to run it on, the dyno's test bench, and its road calibration.
 --- whip.devtools with developer mode on; the tests themselves run in the caller's game.
 Whip.command('whiplashdyno', { dev = true, console = false }, function(source, args)

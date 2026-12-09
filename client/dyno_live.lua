@@ -279,17 +279,18 @@ end)
 -- Each dyno's settings (server/dyno.lua)
 -- ============================================
 
-local NO_SETTINGS = { buildBoost = false, nosRpm = 0 }
-local dynoSettings = {}     -- [key] = { buildBoost, nosRpm }, as the server last said
+local NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
+local dynoSettings = {}     -- [key] = { buildBoost, nosRpm, road }, as the server last said
 
 local function keepSettings(key, s)
     if not DynoBed.PLACE[key] or type(s) ~= 'table' then return end
-    dynoSettings[key] = { buildBoost = s.buildBoost == true, nosRpm = math.floor(tonumber(s.nosRpm) or 0) }
+    dynoSettings[key] = { buildBoost = s.buildBoost == true, nosRpm = math.floor(tonumber(s.nosRpm) or 0),
+                          road = s.road == true }
 end
 
 --- The dyno `key`'s settings, for the runs to come.
 ---@param key string
----@return table settings  { buildBoost, nosRpm (0: off) }
+---@return table settings  { buildBoost, nosRpm (0: off), road }
 function DynoLive.settingsOf(key)
     return dynoSettings[key] or NO_SETTINGS
 end

@@ -73,6 +73,14 @@ local function multiplierFor(veh)
     return math.max(MIN_MULT, math.min(MAX_MULT, mult))
 end
 
+--- This car's gear change time against GTA's own (1: GTA's), as the layer has it for whoever drives it. The dyno works
+--- out a car nobody sits in with it (client/dyno.lua).
+---@param veh number
+---@return number
+function PowerShiftTime(veh)
+    return multiplierFor(veh) or 1.0
+end
+
 local driven = nil      -- the car this player drives, layer or not
 local watchTurn = 0     -- bumped by every watch started, so an older one stops
 local layer             -- set below; declared here so the watch can reach it

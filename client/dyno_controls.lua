@@ -11,8 +11,8 @@
 -- one never touches another. Stop is a pull's end: the roller runs down, the engine is revved on the way down, the run
 -- ends by itself, and the screen says it is incomplete.
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
--- for whoever starts a run on it. Build boost is pressed on or off; the auto nitrous rpm is typed into its row, as a
--- speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
+-- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
+-- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
 -- are the stand's alone.
 
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
@@ -83,9 +83,9 @@ local function settingsAt(ctx)
 end
 
 --- The dyno's settings, as the server is to keep them (it tells every game, these rows' labels with them).
-local function saveSettings(b, buildBoost, nosRpm)
+local function saveSettings(b, buildBoost, nosRpm, road)
     TriggerServerEvent('whip_autos:server:dynoSettings', b.place, buildBoost == true,
-        math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(nosRpm))))
+        math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(nosRpm))), road == true)
 end
 
 local function rpmText(rpm)
@@ -93,8 +93,21 @@ local function rpmText(rpm)
     return (s:reverse():gsub('(%d%d%d)', '%1,'):reverse():gsub('^,', ''))
 end
 
---- The rows of the settings page: build boost pressed on or off, and the auto nitrous rpm typed into its row.
+--- The rows of the settings page: the road run and build boost pressed on or off, and the auto nitrous rpm typed into
+--- its row.
 local SETTINGS_PAGE = {
+    {
+        id = 'road', icon = 'timer', stay = true,
+        label = function(ctx)
+            local _, s = settingsAt(ctx)
+            return 'Road run  ' .. ((s and s.road) and 'On' or 'Off')
+        end,
+        onSelect = function(ctx)
+            local b, s = settingsAt(ctx)
+            if not (b and s) then return ctx.refuse('Only the shop\'s dynos have settings') end
+            saveSettings(b, s.buildBoost, s.nosRpm, not s.road)
+        end,
+    },
     {
         id = 'build', icon = 'turbo', stay = true,
         label = function(ctx)
@@ -104,7 +117,7 @@ local SETTINGS_PAGE = {
         onSelect = function(ctx)
             local b, s = settingsAt(ctx)
             if not (b and s) then return ctx.refuse('Only the shop\'s dynos have settings') end
-            saveSettings(b, not s.buildBoost, s.nosRpm)
+            saveSettings(b, not s.buildBoost, s.nosRpm, s.road)
         end,
     },
     {
@@ -125,7 +138,7 @@ local SETTINGS_PAGE = {
                     local rpm = tonumber((tostring(text or ''):gsub('[^%d]', '')))
                     if not rpm then return end
                     local now = DynoLive.settingsOf(b.place)
-                    saveSettings(b, now.buildBoost, rpm)
+                    saveSettings(b, now.buildBoost, rpm, now.road)
                 end,
             })
             -- Not done until the typing is: the page is drawn again once this returns (`stay`), and drawing a

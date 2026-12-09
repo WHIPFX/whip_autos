@@ -129,6 +129,13 @@ html, body {
     color: var(--mid);
 }
 .tile.boost .value { font-size: 64px; }
+.tile.boost .at:empty { display: none; }
+
+/* the road run: three times to the marks, all speed's colour, one size */
+.screen.road .tile { --mark: var(--power); }
+.screen.road .tile.off { opacity: 1; }
+.screen.road .value, .screen.road .tile.boost .value { font-size: 80px; }
+.screen.road .tile.boost .at:empty { display: block; }
 .at {
     height: 20px;
     font: 500 18px/20px 'Inter', sans-serif;
@@ -178,22 +185,23 @@ canvas { position: absolute; left: 0; top: 0; }
             <div class="state">READY</div>
         </div>
         <div class="tile power">
-            <div class="label">Power</div>
-            <div class="value"><span class="hp">0</span><small>hp</small></div>
+            <div class="label l1">Power</div>
+            <div class="value"><span class="hp">0</span><small class="u1">hp</small></div>
             <div class="at hpAt"></div>
             <div class="nitrous">NITROUS</div>
         </div>
         <div class="tile torque">
-            <div class="label">Torque</div>
-            <div class="value"><span class="tq">0</span><small>lb-ft</small></div>
+            <div class="label l2">Torque</div>
+            <div class="value"><span class="tq">0</span><small class="u2">lb-ft</small></div>
             <div class="at tqAt"></div>
         </div>
         <div class="tile boost off">
-            <div class="label">Boost</div>
-            <div class="value"><span class="psi">0.0</span><small>psi</small></div>
+            <div class="label l3">Boost</div>
+            <div class="value"><span class="psi">0.0</span><small class="u3">psi</small></div>
+            <div class="at psiAt"></div>
         </div>
         <div class="foot">
-            <div class="rpm"><span class="rpmValue">0</span><small>rpm</small></div>
+            <div class="rpm"><span class="rpmValue">0</span><small class="rpmUnit">rpm</small></div>
             <div class="gear"></div>
         </div>
     </div>

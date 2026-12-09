@@ -34,7 +34,8 @@ local IDLE_MS = 15000      -- the browser is given back this long after the last
 local RETRY_MS = 30000     -- a browser that would not come up is not asked for again for this long
 local LIVE_MS = 100        -- a run's reading goes to the page this often
 
-local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'build', [Dyno.PULL] = 'pull', [Dyno.COAST] = 'coast' }
+local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'build', [Dyno.PULL] = 'pull',
+                [Dyno.COAST] = 'coast', [Dyno.ROAD] = 'road' }
 
 local dui, up = nil, false
 local refusedAt = -RETRY_MS
@@ -300,7 +301,8 @@ end
 ---@param run table  Dyno.begin's
 ---@param car table  the model's car
 function DynoScreen.start(key, run, car)
-    local start = json.encode({ type = 'start', bay = key, from = run.rpmFrom, to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
+    local start = json.encode({ type = 'start', bay = key, mode = run.mode == 'road' and 'road' or 'power', from = run.rpmFrom,
+                                to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
     told[key] = { start = start, stale = true }
     liveAt[key] = 0
     send(start)
@@ -315,6 +317,24 @@ function DynoScreen.stale(key)
     return t ~= nil and t.stale == true and cellOf[key] ~= nil and dui ~= nil and up
 end
 
+--- A pull's readings (its trace) as the page takes them: [[rpm, hp, tq, psi, n2o], ...].
+local function pullPoints(tr)
+    local points = {}
+    for n = 1, tr.count do
+        points[n] = { math.floor(tr.rpm[n] + 0.5), round(tr.hp[n]), round(tr.tq[n]), round(tr.psi[n]), tr.nitrous[n] and 1 or 0 }
+    end
+    return points
+end
+
+--- A road run's readings (its trace) as the page takes them: [[seconds, mph, n2o], ...].
+local function roadPoints(tr)
+    local points = {}
+    for n = 1, tr.count do
+        points[n] = { math.floor(tr.t[n] * 100 + 0.5) / 100, round(tr.mph[n]), tr.nitrous[n] and 1 or 0 }
+    end
+    return points
+end
+
 --- The pull so far (run.trace) told again: for a screen that has just come into view, or a browser that has just
 --- come up.
 ---@param key string
@@ -325,16 +345,14 @@ function DynoScreen.trace(key, run)
     t.stale = false
     local tr = run.trace
     if tr.count == 0 then return end
-    local points = {}
-    for n = 1, tr.count do
-        points[n] = { math.floor(tr.rpm[n] + 0.5), round(tr.hp[n]), round(tr.tq[n]), round(tr.psi[n]), tr.nitrous[n] and 1 or 0 }
-    end
-    send(json.encode({ type = 'trace', bay = key, points = points }))
+    send(json.encode({ type = 'trace', bay = key, points = run.mode == 'road' and roadPoints(tr) or pullPoints(tr) }))
 end
 
 -- The reading now, made in place: no table and encoder ten times a second for each dyno. The keys are the dynos' own
--- (DynoBed.KEYS) and the phases PHASE's, so nothing in it needs escaping.
-local LIVE = '{"type":"live","bay":"%s","phase":"%s","gear":%d,"rpm":%d,"hp":%.1f,"tq":%.1f,"psi":%.1f,"n2o":%s}'
+-- (DynoBed.KEYS) and the phases PHASE's, so nothing in it needs escaping. `mph` and `s` (seconds from the launch) are
+-- a road run's.
+local LIVE = '{"type":"live","bay":"%s","phase":"%s","gear":%d,"rpm":%d,"hp":%.1f,"tq":%.1f,"psi":%.1f,"n2o":%s,'
+    .. '"mph":%.1f,"s":%.2f}'
 
 --- The run's latest reading on the dyno `key`, at most every LIVE_MS.
 ---@param key string
@@ -346,11 +364,12 @@ function DynoScreen.live(key, run)
     liveAt[key] = at
     local now = run.now
     send(LIVE:format(key, PHASE[now.phase] or '', now.gear, math.floor(now.rpm + 0.5), now.hp, now.tq, now.psi,
-        now.nitrous and 'true' or 'false'))
+        now.nitrous and 'true' or 'false', now.mph or 0.0, now.since or 0.0))
 end
 
 --- The run on the dyno `key` is over: its curve and its peaks, when it was played to its end, or as far as its pull
---- got when it was stopped short (run.cut: the sheet says it is incomplete). They stay on its stand.
+--- got when it was stopped short (run.cut: the sheet says it is incomplete); a road run's times to its marks the same
+--- way. They stay on its stand.
 ---@param key string
 ---@param run table  finished (its curve and peaks worked out)
 ---@param finished boolean
@@ -359,7 +378,18 @@ function DynoScreen.finish(key, run, finished)
     if not t then return end
     local msg = { type = 'end', bay = key, finished = false, incomplete = run.cut ~= nil or nil }
     local peak = run.peak
-    if (finished or run.cut) and peak and peak.hp and peak.tq and run.curve and #run.curve > 1 then
+    if run.mode == 'road' then
+        -- the road run: its times to each mark (false: not reached) and its readings, as far as it got
+        if (finished or run.cut) and run.road and run.trace.count > 1 then
+            local times = {}
+            for i, m in ipairs(Dyno.ROAD_MARKS) do
+                local secs = run.road[m]
+                times[i] = secs and math.floor(secs * 100 + 0.5) / 100 or false
+            end
+            msg.finished, msg.points = true, roadPoints(run.trace)
+            msg.road = { times = times, top = round(run.road.top), psi = round(peak and peak.psi or 0) }
+        end
+    elseif (finished or run.cut) and peak and peak.hp and peak.tq and run.curve and #run.curve > 1 then
         local curve = {}
         for n, p in ipairs(run.curve) do curve[n] = { p.rpm, round(p.hp), round(p.tq), round(p.psi), p.nitrous and 1 or 0 } end
         msg.finished, msg.curve = true, curve

@@ -15,7 +15,8 @@
 --     everyone (client/dyno_live.lua). A game that arrives later asks for the lot (whip_autos:dynoRuns). The car each
 --     game shows it on is the one claimed, never one a game names.
 --   * Anyone at a dyno can stop its run (whip_autos:server:dynoStop): the game running it is asked to cut it short.
---   * Its settings (whip_autos:server:dynoSettings, set by anyone at it): build boost, and auto nitrous from an rpm.
+--   * Its settings (whip_autos:server:dynoSettings, set by anyone at it): build boost, auto nitrous from an rpm, and
+--     the road run (0-30, 0-60 and 0-100 mph, simulated) in place of the power pull.
 --     A run takes them as it claims the dyno, with the seconds the car's real bottle holds, and every game works the
 --     run out with them. What auto nitrous burns comes off the bottle as it burns: this file steps its own copy of
 --     the run a little behind its clock and bills it every BILL_MS, and settles it exactly at the run's end.
@@ -39,10 +40,11 @@ local claims = {}
 local runs = {}
 local lastId = 0
 
---- [place] = each dyno's settings, as whoever was last at it set them: { buildBoost, nosRpm (0: off) }. Kept while
---- the server runs; a run takes them as it claims its dyno, so a change goes to the next run.
+--- [place] = each dyno's settings, as whoever was last at it set them: { buildBoost, nosRpm (0: off), road (the road
+--- run in place of the power pull) }. Kept while the server runs; a run takes them as it claims its dyno, so a change
+--- goes to the next run.
 local settings = {}
-local NO_SETTINGS = { buildBoost = false, nosRpm = 0 }
+local NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
 
 -- ============================================
 -- What every game is told
@@ -279,14 +281,14 @@ end
 
 --- A run's settings, taken as it claims its dyno: the dyno's, and for auto nitrous the seconds the car's bottle holds
 --- now (none with no bottle: it never opens).
----@return table settings  { buildBoost, nosRpm, bottle }
+---@return table settings  { buildBoost, nosRpm, bottle, road }
 local function settingsFor(place, vehicleId)
     local s = settings[place] or NO_SETTINGS
     local bottle = 0.0
     if s.nosRpm > 0 and exports.whip_core:HasVehicleStat(vehicleId, 'nitro') == true then
         bottle = (tonumber(exports.whip_core:GetVehicleStat(vehicleId, 'nitro')) or 0) / PowerNitrous.burnPerSec
     end
-    return { buildBoost = s.buildBoost, nosRpm = s.nosRpm, bottle = bottle }
+    return { buildBoost = s.buildBoost, nosRpm = s.nosRpm, bottle = bottle, road = s.road == true }
 end
 
 --- 'whip_autos:dynoClaim': this game runs the dyno at `place` on that car, or is told why not. `empty`: nobody sits
@@ -389,8 +391,8 @@ local function onRelease(source, _, place, step, finished)
 end
 
 --- 'whip_autos:server:dynoSettings': whoever is at a dyno sets its settings for the runs to come; every game is told.
-local function onSettings(_, _, place, buildBoost, nosRpm)
-    settings[place] = { buildBoost = buildBoost == true, nosRpm = nosRpm }
+local function onSettings(_, _, place, buildBoost, nosRpm, road)
+    settings[place] = { buildBoost = buildBoost == true, nosRpm = nosRpm, road = road == true }
     TriggerClientEvent('whip_autos:client:dynoSettings', -1, place, settings[place])
     return true
 end
@@ -474,6 +476,7 @@ Whip.register(function()
             { 'place', 'enum', DynoBed.KEYS },
             { 'buildBoost', 'bool' },
             { 'nosRpm', 'int', 0, Dyno.MOST_NOS_RPM },     -- 0: off
+            { 'road', 'bool' },
         },
     }, onSettings)
 

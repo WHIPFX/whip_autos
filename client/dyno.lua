@@ -115,19 +115,36 @@ end
 ---   flatVel     the engine's own, without the top speed bonus, so the power agrees with the engine swap list's
 ---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
 ---   gears       the swap's gear count, for a car nobody sits in whose swap has one; nil: the car's own gears
----@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears
+---   set         the swap's handling (TuningEngineSet), for a car nobody sits in that has one
+---@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears, table|nil set
 local function engineOf(veh, mass)
     local driven = AutosDrivenCar() == veh
     local set = not driven and TuningEngineSet(Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY), mass) or nil
     local bonus = TopSpeedFlatVel(veh)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
     local fitted = type(GetVehicleAcceleration) == 'function' and GetVehicleAcceleration(veh) or live
-    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil end
-    if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil end
+    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil, nil end
+    if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil, nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
     local upgrades = live > 0 and (fitted - turboPart) / live or 1.0
     return set.fInitialDriveForce * upgrades + turboPart, set.fInitialDriveMaxFlatVel,
-        set.fInitialDriveMaxFlatVel + bonus, set.fDriveInertia, math.floor(set.nInitialDriveGears + 0.5)
+        set.fInitialDriveMaxFlatVel + bonus, set.fDriveInertia, math.floor(set.nInitialDriveGears + 0.5), set
+end
+
+--- What the road run reads of the car (shared/dyno.lua), as its driver has it: drag, grip, how its grip goes at low
+--- speed, which wheels drive and how quickly it changes up. The grip setup, the shift time and an engine swap's gearbox
+--- are handling layers on the car a player drives; for a car nobody sits in they are worked out here, as engineOf does.
+---@param set table|nil  engineOf's
+---@return number drag, number grip, number lowLoss, number bias, number clutchUp
+local function roadOf(veh, set)
+    local grip, clutchUp = handling(veh, 'fTractionCurveMax'), handling(veh, 'fClutchChangeRateScaleUpShift')
+    if AutosDrivenCar() ~= veh then
+        local setup = Whip.core:GetVehicleData({ entity = veh }, TUNING_SETUP_KEY)   -- a local first: nil arrives as no value
+        grip = grip * (TuningSetupScale(TuningCleanSetup(setup)).fTractionCurveMax or 1.0)
+        clutchUp = (set and set.fClutchChangeRateScaleUpShift or clutchUp) / PowerShiftTime(veh)
+    end
+    return handling(veh, 'fInitialDragCoeff'), grip, handling(veh, 'fLowSpeedTractionLossMult'),
+        handling(veh, 'fDriveBiasFront'), clutchUp
 end
 
 --- The car as the model wants it (shared/dyno.lua), read from the game, as its driver has it (engineOf).
@@ -136,6 +153,7 @@ end
 ---   nitrous   the torque a bottle gives while it is open (the Nitrous settings'), whether or not the car has one
 ---   ratios    its gears (an engine swap's count's, from the game's own table, on a car nobody sits in); the pull is
 ---             run in the last, `gear`, whose ratio is `ratio`
+---   drag, grip, lowLoss, bias, clutchUp   roadOf's, for the road run
 ---@param veh number
 ---@return table|false car, string|nil why
 function DynoRig.read(veh)
@@ -144,10 +162,11 @@ function DynoRig.read(veh)
 
     local mass = handling(veh, 'fMass')
     if not (type(mass) == 'number' and mass > 0) then return false, 'This vehicle has no engine to measure' end
-    local force, flatVel, gearFlatVel, inertia, gears = engineOf(veh, mass)
+    local force, flatVel, gearFlatVel, inertia, gears, set = engineOf(veh, mass)
     if not (type(force) == 'number' and force > 0 and flatVel > 0) then
         return false, 'This vehicle has no engine to measure'
     end
+    local drag, grip, lowLoss, bias, clutchUp = roadOf(veh, set)
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
     -- the swap's gearbox, for a car nobody sits in, from the game's ratios for its gear count (Dyno.gearRatios)
@@ -159,6 +178,7 @@ function DynoRig.read(veh)
         turbo = TuningTurboStage(turbo), nitrous = PowerNitrous.torque,
         ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
         rollerKg = rollerKg(class),
+        drag = drag, grip = grip, lowLoss = lowLoss, bias = bias, clutchUp = clutchUp,
     }
 end
 
