@@ -118,7 +118,7 @@ local SETTINGS_PAGE = {
             local b, s = settingsAt(ctx)
             if not (b and s) then return ctx.refuse('Only the shop\'s dynos have settings') end
             -- typed into the row, as a speaker's volume is: 0 turns it off
-            ctx.beginInput({
+            local typing = ctx.beginInput({
                 max = 5, commas = true, title = 'Auto nitrous from rpm (0: off)',
                 value = s.nosRpm > 0 and tostring(s.nosRpm) or nil,
                 onSubmit = function(text)
@@ -128,6 +128,11 @@ local SETTINGS_PAGE = {
                     saveSettings(b, now.buildBoost, rpm)
                 end,
             })
+            -- Not done until the typing is: the page is drawn again once this returns (`stay`), and drawing a
+            -- prompt's options again ends any typing on it.
+            if typing then
+                repeat Wait(100) until ctx.inputText() == nil
+            end
         end,
     },
 }
