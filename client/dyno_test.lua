@@ -519,19 +519,55 @@ end
 
 local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
 
+--- Watches a wheel's picture: does the game turn the wheel on screen, frame to frame? Its bone's own rotation is read
+--- each frame; a turning wheel's changes every frame. nil for a game that cannot read a bone's rotation.
+---@return { frame: fun(), said: fun(): string }|nil
+local function wheelWatch(veh, bone)
+    if not has('GetEntityBoneObjectRotation') or not bone then return nil end
+    local last, frames, turned = nil, 0, 0
+    return {
+        frame = function()
+            local rot = GetEntityBoneObjectRotation(veh, bone)
+            if last then
+                frames = frames + 1
+                local moved = 0.0
+                for _, axis in ipairs({ 'x', 'y', 'z' }) do
+                    moved = math.max(moved, math.abs((rot[axis] - last[axis] + 180.0) % 360.0 - 180.0))
+                end
+                if moved > 0.5 then turned = turned + 1 end
+            end
+            last = rot
+        end,
+        said = function()
+            return ('the driven wheel\'s picture turned in %d of %d frames'):format(turned, frames)
+        end,
+    }
+end
+
+--- A driven wheel's bone, for wheelWatch.
+local function drivenBone(veh)
+    for _, w in ipairs(DynoBay.wheels(veh) or {}) do
+        if w.driven then return w.bone end
+    end
+    return nil
+end
+
 local function testRun(veh, spin)
     say('--- run ---')
     local ended, finished, textAt = false, false, 0
+    local drift = nil
+    local watch = wheelWatch(veh, drivenBone(veh))
     local sheet, car = DynoRig.start(veh, {
         spin = spin,
         onFrame = function(r, i)
+            if watch and r.phase[i] == Dyno.PULL then watch.frame() end
             local now = GetGameTimer()
             if now - textAt < 250 then return end     -- the text four times a second, not every frame
             textAt = now
             Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase[i]] or '', r.gear[i],
                 r.rpm[i], r.hp[i], r.tq[i], r.nitrous[i] and '   nitrous' or ''))
         end,
-        onEnd = function(_, done) ended, finished = true, done end,
+        onEnd = function(_, done, held) ended, finished, drift = true, done, held end,
     })
     if not sheet then
         notify(tostring(car), 'error')
@@ -549,6 +585,11 @@ local function testRun(veh, spin)
     say('with no nitrous it would read: %.0f hp at %d rpm, %.0f lb-ft at %d rpm', plain.hp.hp, plain.hp.rpm, plain.tq.tq, plain.tq.rpm)
 
     while not ended and going(veh) do Wait(100) end
+    say('in the pull, %s', watch and watch.said() or 'this game cannot say whether the wheels turned')
+    if drift then
+        say('held: it drifted at most %.3f m and %.2f degrees from where it hung, and was put back outright %d times',
+            drift.metres, drift.degrees, drift.snaps)
+    end
     local peak = sheet.peak     -- there once the run has ended
     if finished and peak and peak.hp then
         say('measured: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, boost %.1f psi, pull %.1f s with the bottle open for %.1f s of it, the whole run %.1f s',
@@ -626,10 +667,10 @@ end
 -- ============================================
 -- gap: how close under a hung tyre can the ground be, with the tyre still turning freely?
 -- ============================================
--- The rig hangs a car a finger's width over the dyno's deck. This hangs it over plain flat ground, nearer a step at a
--- time, and turns its driven wheels at each: where the game starts moving the wheels' speed, the tyre has met the
--- ground. It also says whether a wheel's bone drops with its spring once the car hangs (the rig reads the tyres'
--- height from the bones).
+-- The rig hangs a car a finger's width over the dyno's drums. This hangs it over plain flat ground, held the rig's way
+-- (DynoRig.pin), nearer a step at a time, and turns its driven wheels at each: where the wheel's picture stops
+-- turning, the tyre has met the ground. It also says whether a wheel's bone drops with its spring once the car hangs
+-- (the rig reads the tyres' height from the bones).
 
 local GAPS = { 0.10, 0.05, 0.03, 0.02, 0.01, 0.0 }     -- metres of air under the driven tyres
 local GAP_SECONDS = 3.0
@@ -677,6 +718,7 @@ local function testGap(veh)
         if not DoesEntityExist(veh) then return end
         for _, w in ipairs(wheels) do SetVehicleWheelRotationSpeed(veh, w.index, 0.0) end
         SetEntityVelocity(veh, 0.0, 0.0, 0.0)
+        SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
         SetVehicleGravity(veh, true)
         SetVehicleOnGroundProperly(veh)
     end
@@ -684,20 +726,34 @@ local function testGap(veh)
     undo[#undo + 1] = function() Whip.core:UnblockControls('dynoTest') end
     undo[#undo + 1] = function() Whip.core:HideText() end
 
-    --- A frame of hanging at height `z`.
-    local function hold(z)
-        SetEntityVelocity(veh, 0.0, 0.0, 0.0)
-        SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
-        ActivatePhysics(veh)
-        SetEntityCoordsNoOffset(veh, at.x, at.y, z, false, false, false)
-        SetEntityHeading(veh, heading)
+    -- moved up once, then held there the rig's way
+    local nose = GetEntityForwardVector(veh).z
+    local hold = DynoRig.place(at.x, at.y, at.z + 0.30, math.deg(math.asin(math.max(-1.0, math.min(1.0, nose)))), heading)
+    SetEntityCoordsNoOffset(veh, at.x, at.y, hold.z, false, false, false)
+    local drift, turnDrift, snaps = 0.0, 0.0, 0
+
+    --- A frame held at the hold, its driven wheels turned.
+    local function spin()
+        local metres, degrees, snapped = DynoRig.pin(veh, hold)
+        drift, turnDrift = math.max(drift, metres), math.max(turnDrift, degrees)
+        if snapped then snaps = snaps + 1 end
+        SetVehicleCurrentRpm(veh, 0.5)
+        SetControlNormal(0, ACCELERATE, 0.7)
+        for _, w in ipairs(wheels) do
+            if w.driven then SetVehicleWheelRotationSpeed(veh, w.index, GAP_SPIN) end
+        end
     end
 
-    -- hung well clear for a second: do the bones drop with the springs?
-    local z = at.z + 0.30
-    local untilAt = GetGameTimer() + 1000
+    -- hung well clear for two seconds: do the bones drop with the springs, and does the wheel's picture turn?
+    local bone = nil
+    for _, w in ipairs(wheels) do
+        if w.driven then bone = bone or w.bone end
+    end
+    local watch = wheelWatch(veh, bone)
+    local untilAt = GetGameTimer() + 2000
     while going(veh) and GetGameTimer() < untilAt do
-        hold(z)
+        spin()
+        if watch then watch.frame() end
         Wait(0)
     end
     if not going(veh) then return end
@@ -707,38 +763,38 @@ local function testGap(veh)
         parts[i] = ('wheel %d %s%.3f'):format(w.index, hungRel[i] - stoodRel[i] <= 0 and '' or '+', hungRel[i] - stoodRel[i])
     end
     say('hung: each wheel\'s bone moved by this much in the car\'s own space (a drop of some centimetres means the bones follow the springs): %s', table.concat(parts, '  '))
+    say('hung clear: %s; it drifted at most %.3f m and %.2f degrees, put back outright %d times',
+        watch and watch.said() or 'this game cannot say whether the wheels turned', drift, turnDrift, snaps)
 
     for n, gap in ipairs(GAPS) do
         Whip.core:ShowText(('Dyno gap test %d of %d: the driven tyres %.0f cm off the ground'):format(n, #GAPS, gap * 100))
         local from = GetGameTimer()
-        local asked, moved, press, measured = false, 0.0, 0.0, 0.0
+        local press, measured = 0.0, 0.0
+        watch = wheelWatch(veh, bone)
+        drift, turnDrift, snaps = 0.0, 0.0, 0
         while going(veh) do
             local t = (GetGameTimer() - from) / 1000.0
             if t >= GAP_SECONDS then break end
             local _, low = reading()
             if t < 1.0 then
-                z = z + (floor + gap - low) * 0.4       -- brought to the gap over the first second
+                -- brought to the gap over the first second, from where the tyres are now
+                local want = GetEntityCoords(veh).z + floor + gap - low
+                hold.z = hold.z + (want - hold.z) * 0.4
             else
                 measured = low - floor
-                -- how far the game moved the wheels' speed since it was set, and how far their springs are pressed
-                for _, w in ipairs(wheels) do
-                    if w.driven then
-                        if asked then moved = math.max(moved, math.abs(GetVehicleWheelRotationSpeed(veh, w.index) - GAP_SPIN)) end
-                        if pressed then press = math.max(press, GetVehicleWheelSuspensionCompression(veh, w.index)) end
+                if watch then watch.frame() end
+                if pressed then
+                    for _, w in ipairs(wheels) do
+                        if w.driven then press = math.max(press, GetVehicleWheelSuspensionCompression(veh, w.index)) end
                     end
                 end
             end
-            hold(z)
-            SetVehicleCurrentRpm(veh, 0.5)
-            SetControlNormal(0, ACCELERATE, 0.7)
-            for _, w in ipairs(wheels) do
-                if w.driven then SetVehicleWheelRotationSpeed(veh, w.index, GAP_SPIN) end
-            end
-            asked = t >= 1.0
+            spin()
             Wait(0)
         end
-        say('gap %.0f cm (measured %.3f m): the game moved the wheels\' speed by at most %.1f of %.0f; springs pressed at most %s',
-            gap * 100, measured, moved, math.abs(GAP_SPIN), pressed and ('%.3f'):format(press) or '(this game cannot say)')
+        say('gap %.0f cm (measured %.3f m): %s; springs pressed at most %s; drifted at most %.3f m and %.2f degrees, put back outright %d times',
+            gap * 100, measured, watch and watch.said() or 'this game cannot say whether the wheels turned',
+            pressed and ('%.3f'):format(press) or '(this game cannot say)', drift, turnDrift, snaps)
         if not going(veh) then break end
     end
     notify('Gap test done. At which gap did the driven wheels stop turning, or the car start to shake? The readings are in F8.')
