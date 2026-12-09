@@ -29,7 +29,8 @@ local function yes(v) return v == true or v == 1 end
 --- at (nil for /whiplashdyno bed's), key = its place or 'test', bed, ramps, screen, face = the screen's face its
 --- picture is drawn on, carriage, drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums
 --- turn in a run }, angle = how far they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been
---- taken away; and its moving parts: needles, lamps, lcds (by name), fan, fanRotors, screw, strapParts }.
+--- taken away; and its moving parts: brakes (each drum's rotor, by the drum's number), brakeAngle, needles, lamps,
+--- lcds (by name), fan, fanRotors, screw, strapParts }.
 local bays = {}
 
 --- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
@@ -119,10 +120,12 @@ local function clearBed(b)
     drop(b.bed)
     drop(b.carriage)
     for _, d in ipairs(b.drums) do drop(d) end
+    for _, r in pairs(b.brakes or {}) do drop(r) end
     for _, r in pairs(b.fanRotors or {}) do drop(r) end
     drop(b.fan)
     drop(b.screw)
     b.bed, b.carriage, b.drums, b.drumY, b.fan, b.fanRotors, b.screw = nil, nil, {}, {}, nil, {}, nil
+    b.brakes = {}
 end
 
 --- A run's strap hooks (client/dyno_parts.lua works out where): made for its strap line, each at a
@@ -164,12 +167,11 @@ end
 local GLIDE = 0.4
 local gliding = false
 
---- A drum put at its place along the bed.
+--- A drum put at its place along the bed, and its brake rotor with it.
 local function drumAt(b, i, y)
-    local d = b.drums[i]
-    if d and DoesEntityExist(d) then
-        local x, wy, z = world(b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
-        SetEntityCoordsNoOffset(d, x, wy, z, false, false, false)
+    local x, wy, z = world(b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
+    for _, obj in ipairs({ b.drums[i] or false, b.brakes and b.brakes[i] or false }) do
+        if obj and DoesEntityExist(obj) then SetEntityCoordsNoOffset(obj, x, wy, z, false, false, false) end
     end
     b.drumY[i] = y
 end
@@ -248,6 +250,8 @@ local function dress(b)
     for i, y in ipairs(DynoBed.REST_DRUMS) do
         b.drums[i] = make(DynoBed.DRUM.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
         b.drumY[i] = y
+        -- its brake rotor, on the drum's own origin (by the drum's number: one that did not load leaves a gap)
+        b.brakes[i] = part(DynoBed.BRAKE.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
     end
     b.carriage = make(DynoBed.CARRIAGE, b.at, b.heading, 0.0, DynoBed.CARRIAGE_REST, 0.0)
     b.carriageY, b.carriageTo = DynoBed.CARRIAGE_REST, nil
@@ -336,7 +340,7 @@ local function whole(b)
     if b.face and not DoesEntityExist(b.face) then return false end
     if b.screw and not DoesEntityExist(b.screw) then return false end
     if b.fan and not DoesEntityExist(b.fan) then return false end
-    for _, list in ipairs({ b.fanRotors, b.needles, b.lamps, b.lcds }) do
+    for _, list in ipairs({ b.brakes, b.fanRotors, b.needles, b.lamps, b.lcds }) do
         for _, obj in pairs(list) do
             if not DoesEntityExist(obj) then return false end
         end
@@ -375,7 +379,8 @@ end
 ---@return table|false bed, string|nil why
 function DynoBay.stand(at, heading, where)
     local b = { at = at, heading = heading + 0.0, place = where, key = where or 'test',
-                drums = {}, drumY = {}, turns = {}, angle = 0.0, fanRotors = {}, needles = {}, lamps = {}, lcds = {} }
+                drums = {}, drumY = {}, turns = {}, angle = 0.0, brakes = {}, brakeAngle = 0.0, fanRotors = {},
+                needles = {}, lamps = {}, lcds = {} }
     if not dress(b) then
         clearBed(b)
         return false, 'The dyno\'s models are not on this server'
@@ -565,16 +570,24 @@ function DynoBay.grip(b, on)
     if b.carriage and DoesEntityExist(b.carriage) then SetEntityCollision(b.carriage, on, on) end
 end
 
---- A bed's drums turned for one frame under a tyre running at `speed` m/s. Their own angle is kept here: a drum's
---- rotation read back from the game is folded past a quarter turn.
+--- A bed's drums turned for one frame under a tyre running at `speed` m/s, and their brake rotors with them, no
+--- faster than DynoBed.BRAKE.most a frame (a smooth drum shows no speed; a finned rotor past it turns backwards).
+--- Their own angles are kept here: a drum's rotation read back from the game is folded past a quarter turn.
 ---@param b table
 ---@param speed number  the tyre's, at its tread
 ---@param dt number     seconds
 function DynoBay.turn(b, speed, dt)
     -- a tyre driving forward runs its drum's top backward: pitch rising
-    b.angle = (b.angle + math.deg(speed / DynoBed.DRUM.radius * dt) + 180.0) % 360.0 - 180.0
+    local turn = math.deg(speed / DynoBed.DRUM.radius * dt)
+    b.angle = (b.angle + turn + 180.0) % 360.0 - 180.0
+    local most = DynoBed.BRAKE.most
+    b.brakeAngle = ((b.brakeAngle or 0.0) + math.max(-most, math.min(most, turn)) + 180.0) % 360.0 - 180.0
     for i, d in ipairs(b.drums) do
-        if b.turns[i] and DoesEntityExist(d) then SetEntityRotation(d, b.angle, 0.0, b.heading, 2, true) end
+        if b.turns[i] then
+            if DoesEntityExist(d) then SetEntityRotation(d, b.angle, 0.0, b.heading, 2, true) end
+            local r = b.brakes and b.brakes[i]
+            if r and DoesEntityExist(r) then SetEntityRotation(r, b.brakeAngle, 0.0, b.heading, 2, true) end
+        end
     end
 end
 

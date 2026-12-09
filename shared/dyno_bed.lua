@@ -14,6 +14,9 @@ DynoBed.TOP = 0.44
 DynoBed.MODEL = 'whip_dyno_awd'
 --- A drum: its own prop, turned by the rig. `halfFace` is half the width a tyre can run on.
 DynoBed.DRUM = { model = 'whip_dyno_drum', radius = 0.20, axisZ = 0.24, halfFace = 1.15 }
+--- Each drum's brake rotor: its own prop, its origin the drum's (it sits out at the drum's end), turning with it. Its
+--- 18 fins repeat every 20 degrees, so it turns at most `most` degrees a frame or it is seen turning backwards.
+DynoBed.BRAKE = { model = 'whip_dyno_brake_rotor', most = 9.0 }
 DynoBed.RAMPS = 'whip_dyno_ramps'
 --- The screen on its stand, and its picture in the stand's own space: its middle, the way its right and top edges
 --- run, and its size.
