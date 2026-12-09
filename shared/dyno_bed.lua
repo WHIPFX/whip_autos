@@ -95,7 +95,8 @@ DynoBed.SCREW = { model = 'whip_dyno_screw', at = vector3(0.0, 1.185, 0.115), ti
 --- bed's tie-down eyes (on bars along the bed), and the hook and ratchet every game puts on each one
 --- (client/dyno_parts.lua). A strap starts at its hook's strap eye, `hookEye` from the bar toward the car.
 DynoBed.STRAP = {
-    look = { model = 'whip_dyno_strap', modelNoShadow = 'whip_dyno_strap_ns', thickness = 1.0 },
+    -- whip_rope takes its pieces as model hashes (a name would be dropped and its own rope drawn instead)
+    look = { model = GetHashKey('whip_dyno_strap'), modelNoShadow = GetHashKey('whip_dyno_strap_ns'), thickness = 1.0 },
     eyes = {},
     hook = 'whip_dyno_hook', hookEye = 0.06,
     ratchet = 'whip_dyno_ratchet', ratchetAt = 0.3,     -- metres along the strap from the eye
