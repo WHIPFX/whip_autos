@@ -71,21 +71,24 @@ local function torqueShare(r)
 end
 
 --- The engine `t` seconds into the coast: its revs and the pedal, or nil once its last leg is done. Every leg moves
---- quickly at first and eases off; a fall the next rev cuts short is still falling when the pedal comes.
+--- quickly at first and eases off; a fall the next rev cuts short is still falling when the pedal comes. The coast
+--- starts from the revs the engine had (`from`): the limiter at a pull's end, less for a run cut short, whose first
+--- leg still falls (to no more than 0.8 of where it was).
 ---@param t number
 ---@param quick number  how quickly this engine revs (its drive inertia, kept sane)
+---@param from number
 ---@return number|nil r, number throttle
-local function coastRevs(t, quick)
-    local from = 1.0
+local function coastRevs(t, quick, from)
     for n, leg in ipairs(COAST_LEGS) do
         local secs = leg.pedal and leg.secs / quick or leg.secs
+        local to = n == 1 and math.max(IDLE_R, math.min(leg.to, from * 0.8)) or leg.to
         if t < secs then
             local x = t / secs
             local eased = 1.0 - (1.0 - x) * (1.0 - x)
             if not leg.pedal and n < #COAST_LEGS then eased = 0.55 * x + 0.45 * eased end
-            return from + (leg.to - from) * eased, leg.pedal and 1.0 or 0.0
+            return from + (to - from) * eased, leg.pedal and 1.0 or 0.0
         end
-        t, from = t - secs, leg.to
+        t, from = t - secs, to
     end
     return nil, 0.0
 end
@@ -101,8 +104,10 @@ function Dyno.rpmOf(car, r)
     return car.idle + t * (CRUISE_R * car.limiter - car.idle)
 end
 
---- A run, to be stepped. Answers { run, step, finish }:
+--- A run, to be stepped. Answers { run, step, cut, finish }:
 ---   step(nitrous)   one step of the run: `nitrous` is whether the bottle is open for it. False once the run is over.
+---   cut()           the run cut short before its next step: straight into the coast, as if the pull ended there
+---                   (`run.cut` is then that step's number). False once the coast has begun
 ---   finish()        works out the curve and the peaks from what has been pulled, and answers the run
 ---   run             the readings, filled a step at a time:
 ---     step, count           seconds a step, and how many steps so far
@@ -120,7 +125,7 @@ end
 ---     pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
 ---     nitrousSeconds        how long the bottle was open in the pull
 ---@param car table
----@return { run: table, step: (fun(nitrous: boolean|nil): boolean), finish: (fun(): table) } sim
+---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), finish: (fun(): table) } sim
 function Dyno.begin(car)
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
@@ -145,6 +150,8 @@ function Dyno.begin(car)
     -- the spin up: the gear the car is in, the roller's speed (m/s), and a change up under way (seconds into it,
     -- and the revs it began at)
     local gear, speed, shiftT, shiftFrom = 1, 0.0, nil, 0.0
+    -- the coast: the roller's speed (a share of its speed on the limiter) and the revs it starts from
+    local coastRoll, coastR = 1.0, 1.0
 
     local function step(nitrous)
         if phase == DONE or t >= 240 then return false end
@@ -165,7 +172,7 @@ function Dyno.begin(car)
         elseif phase == HOLD then throttle = LOSS_SHARE          -- just enough to hold the roller's speed
         elseif phase == PULL then throttle = 1.0
         elseif phase == COAST then
-            local revs, pedal = coastRevs(phaseT, quick)
+            local revs, pedal = coastRevs(phaseT, quick, coastR)
             r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
         end
 
@@ -187,7 +194,7 @@ function Dyno.begin(car)
             force = base * ratios[gear] * torqueShare(r) * (1.0 + gain * boost) * throttle * power
             shown = (shiftT and shiftT >= SHIFT_SECONDS * 0.5) and gear + 1 or gear   -- the next gear goes in half way through a change
         elseif phase == COAST then
-            roll = math.max(0.0, 1.0 - COAST_RATE * phaseT)
+            roll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
         else
             force = push * torqueShare(r) * (1.0 + gain * boost) * throttle * power
         end
@@ -225,13 +232,27 @@ function Dyno.begin(car)
             if not pullTo then
                 pullTo, phaseT = t, 0.0
             elseif phaseT >= LIMITER_SECONDS then
-                phase, phaseT = COAST, 0.0
+                phase, phaseT, coastRoll, coastR = COAST, 0.0, r, r
             end
         elseif phase == COAST and revsDone and roll <= 0.0 then
             phase = DONE      -- the engine back at idle and the roller stopped
         end
         run.count, run.length = n, t
         return phase ~= DONE and t < 240
+    end
+
+    --- The run cut short, as if the pull had ended here: the clutch goes in and the coast starts, the roller running
+    --- down from its speed and the engine revved on the way down as after any pull. It still runs to its end. Only
+    --- before the coast; the run then says `cut`, the step it was cut before.
+    ---@return boolean cut
+    local function cut()
+        if phase ~= SPIN and phase ~= HOLD and phase ~= PULL then return false end
+        coastRoll = phase == SPIN and speed / redline or r
+        coastR = r
+        if phase == PULL then pullTo = pullTo or t end
+        phase, phaseT = COAST, 0.0
+        run.cut = n + 1
+        return true
     end
 
     local function finish()
@@ -292,7 +313,7 @@ function Dyno.begin(car)
         return run
     end
 
-    return { run = run, step = step, finish = finish }
+    return { run = run, step = step, cut = cut, finish = finish }
 end
 
 --- A whole run at once, the bottle open from its first step to its last (`nitrous`) or shut. Answers the run, as

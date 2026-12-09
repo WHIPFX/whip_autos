@@ -2,7 +2,8 @@
 -- whip_autos — every dyno's run, on every game near it (client)
 -- ============================================
 -- The server keeps each of the shop's dynos' run, or its last (server/dyno.lua): the car's figures, how long its
--- clock has run, the steps the nitrous bottle opened and shut at, and the step it ended at. shared/dyno.lua gives the
+-- clock has run, the steps the nitrous bottle opened and shut at, the step it was stopped short at (its pull then
+-- incomplete), and the step it ended at. shared/dyno.lua gives the
 -- same readings for the same figures on every game, so this game works each run out itself and shows it: the drums
 -- turning, the screen (client/dyno_screen.lua), and the car's wheels turning and its revs. Nothing is sent while a
 -- run goes but the bottle opening and shutting.
@@ -18,9 +19,10 @@ DynoLive = {}
 
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
 
---- [key] = { id, by = the driver's server id, car = the model's, look, at = this game's time its clock started,
---- toggles = { { step, on } }, endStep, finished, netId; while it is worked out here: sim, run, p = the next toggle,
---- on = the bottle now, shown = its start told to the screen, drawn = its end told; veh, wheels, light = another
+--- [key] = { id, by = the server id of the game running it, car = the model's, look, at = this game's time its clock
+--- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, endStep, finished, netId;
+--- while it is worked out here: sim, run, p = the next toggle, on = the bottle now, cutDone = the cut made, shown =
+--- its start told to the screen, drawn = its end told; veh, wheels, light = another
 --- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
 --- server's record of it once ended }
 local runs = {}
@@ -69,7 +71,7 @@ end
 local function catchUp(r, upTo)
     if not r.sim then
         r.sim = Dyno.begin(r.car)
-        r.run, r.p, r.on = r.sim.run, 1, false
+        r.run, r.p, r.on, r.cutDone = r.sim.run, 1, false, false
     end
     local run, toggles = r.run, r.toggles
     while run.count < upTo do
@@ -77,6 +79,11 @@ local function catchUp(r, upTo)
         while toggles[r.p] and toggles[r.p].step <= k do
             r.on = toggles[r.p].on
             r.p = r.p + 1
+        end
+        -- stopped short where its game stopped it: the coast from that step on
+        if r.cutStep and not r.cutDone and k >= r.cutStep then
+            r.cutDone = true
+            r.sim.cut()
         end
         if not r.sim.step(r.on) then return false end
     end
@@ -175,8 +182,8 @@ end
 local function recordOf(info)
     return {
         id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
-        at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), endStep = tonumber(info.endStep),
-        finished = info.finished == true, netId = tonumber(info.netId),
+        at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), cutStep = tonumber(info.cutStep),
+        endStep = tonumber(info.endStep), finished = info.finished == true, netId = tonumber(info.netId),
     }
 end
 
@@ -213,6 +220,10 @@ local function set(key, info)
         -- past where it changed. An end, once known, stays.
         old.endStep = old.endStep or tonumber(info.endStep)
         old.finished = old.finished or info.finished == true
+        if not old.cutStep and tonumber(info.cutStep) then
+            old.cutStep = tonumber(info.cutStep)
+            if old.run and old.run.count >= old.cutStep then old.sim, old.run, old.drawn = nil, nil, false end
+        end
         local toggles = togglesOf(info)
         if #toggles > #old.toggles then
             local first = toggles[#old.toggles + 1].step

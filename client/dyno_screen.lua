@@ -350,16 +350,17 @@ function DynoScreen.live(key, run, i)
     }))
 end
 
---- The run on the dyno `key` is over: its curve and its peaks, when it was played to its end. They stay on its stand.
+--- The run on the dyno `key` is over: its curve and its peaks, when it was played to its end, or as far as its pull
+--- got when it was stopped short (run.cut: the sheet says it is incomplete). They stay on its stand.
 ---@param key string
 ---@param run table  finished (its curve and peaks worked out)
 ---@param finished boolean
 function DynoScreen.finish(key, run, finished)
     local t = told[key]
     if not t then return end
-    local msg = { type = 'end', bay = key, finished = false }
+    local msg = { type = 'end', bay = key, finished = false, incomplete = run.cut ~= nil or nil }
     local peak = run.peak
-    if finished and peak and peak.hp and peak.tq and run.curve then
+    if (finished or run.cut) and peak and peak.hp and peak.tq and run.curve and #run.curve > 1 then
         local curve = {}
         for n, p in ipairs(run.curve) do curve[n] = { p.rpm, round(p.hp), round(p.tq), round(p.psi), p.nitrous and 1 or 0 } end
         msg.finished, msg.curve = true, curve

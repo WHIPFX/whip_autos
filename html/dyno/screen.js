@@ -5,8 +5,9 @@
 //   { type: 'start', bay, from, to, turbo }                        a run begins: the rpm the graph spans, the turbo's psi (0: none)
 //   { type: 'trace', bay, points }                                 the pull so far, [[rpm, hp, tq, psi, n2o], ...]
 //   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o }      the reading now; phase is spin, hold, pull or coast
-//   { type: 'end', bay, finished, curve, peak }                    the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
-//                                                                  peak { hp, hpRpm, tq, tqRpm, psi }
+//   { type: 'end', bay, finished, incomplete, curve, peak }        the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
+//                                                                  peak { hp, hpRpm, tq, tqRpm, psi }; incomplete: it was
+//                                                                  stopped short, its curve as far as its pull got
 //   { type: 'clear', bay }                                         nothing to show
 // Until told, every cell is empty.
 (function () {
@@ -146,9 +147,10 @@
     /** A dyno's readings down the side of a cell. */
     function show(v, s) {
         const el = v.el, live = s.live, peak = s.peak;
-        const done = s.state === 'done' && peak;
-        el.state.textContent = s.state === 'done' ? 'DONE' : (STATE[s.state] || 'READY');
-        el.state.className = 'state' + (s.state === 'done' ? ' done' : STATE[s.state] ? ' go' : '');
+        const ended = s.state === 'done' || s.state === 'incomplete';
+        const done = ended && peak;
+        el.state.textContent = s.state === 'done' ? 'DONE' : s.state === 'incomplete' ? 'INCOMPLETE' : (STATE[s.state] || 'READY');
+        el.state.className = 'state' + (s.state === 'done' ? ' done' : s.state === 'incomplete' ? ' cut' : STATE[s.state] ? ' go' : '');
         el.hp.textContent = num(done ? peak.hp : live ? live.hp : 0);
         el.tq.textContent = num(done ? peak.tq : live ? live.tq : 0);
         el.hpAt.textContent = done ? `at ${num(peak.hpRpm)} rpm` : '';
@@ -214,7 +216,12 @@
         } else if (m.type === 'end') {
             s.live = null; s.trace = [];
             if (m.finished && m.curve && m.curve.length > 1 && m.peak) {
-                s.curve = m.curve; s.peak = m.peak; s.state = 'done';
+                // played to its end, or stopped short: as far as its pull got, said to be incomplete
+                s.curve = m.curve; s.peak = m.peak; s.state = m.incomplete ? 'incomplete' : 'done';
+            } else if (m.incomplete) {
+                // stopped before its pull: nothing measured, and the run before stays dashed under it
+                if (s.curve) { s.last = s.curve; s.lastPeak = s.peak; }
+                s.curve = null; s.peak = null; s.state = 'incomplete';
             } else {
                 // stopped: the run before it comes back as the one shown
                 s.curve = s.last; s.peak = s.lastPeak; s.last = null; s.lastPeak = null;
