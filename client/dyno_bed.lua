@@ -29,14 +29,13 @@ local function yes(v) return v == true or v == 1 end
 --- at (nil for /whiplashdyno bed's), key = its place or 'test', bed, ramps, screen, face = the screen's face its
 --- picture is drawn on, carriage, drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums
 --- turn in a run }, angle = how far they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been
---- taken away; and its moving parts: brakes (each drum's rotor, by the drum's number), brakeAngle, needles, lamps,
---- lcds (by name), fan, fanRotors, screw, strapParts }.
+--- taken away; and its moving parts: brakes (the brake's rotors, by their drum's number: the fixed drum's only),
+--- brakeAngle, needles, lamps, lcds (by name), fan, fanRotors, screw, strapParts }.
 local bays = {}
 
 --- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
---- halfWidth takes in the brakes' guard (out to 1.737); deckRear: where the ramps meet the bed; a car whose origin
---- is ahead of it is on the bed.
-local OUTLINE = { halfWidth = 1.8, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
+--- deckRear: where the ramps meet the bed; a car whose origin is ahead of it is on the bed.
+local OUTLINE = { halfWidth = 1.6, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
 
 --- A point of a bed's space, in the world.
 local function world(at, heading, x, y, z)
@@ -168,7 +167,7 @@ end
 local GLIDE = 0.4
 local gliding = false
 
---- A drum put at its place along the bed, and its brake rotor with it.
+--- A drum put at its place along the bed, and the brake's rotors with it if it has them.
 local function drumAt(b, i, y)
     local x, wy, z = world(b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
     for _, obj in ipairs({ b.drums[i] or false, b.brakes and b.brakes[i] or false }) do
@@ -251,8 +250,10 @@ local function dress(b)
     for i, y in ipairs(DynoBed.REST_DRUMS) do
         b.drums[i] = make(DynoBed.DRUM.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
         b.drumY[i] = y
-        -- its brake rotor, on the drum's own origin (by the drum's number: one that did not load leaves a gap)
-        b.brakes[i] = part(DynoBed.BRAKE.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
+        -- the brake's rotors, on the fixed drum's own origin (by the drum's number)
+        if i == DynoBed.BRAKE.drum then
+            b.brakes[i] = part(DynoBed.BRAKE.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
+        end
     end
     b.carriage = make(DynoBed.CARRIAGE, b.at, b.heading, 0.0, DynoBed.CARRIAGE_REST, 0.0)
     b.carriageY, b.carriageTo = DynoBed.CARRIAGE_REST, nil
@@ -571,8 +572,8 @@ function DynoBay.grip(b, on)
     if b.carriage and DoesEntityExist(b.carriage) then SetEntityCollision(b.carriage, on, on) end
 end
 
---- A bed's drums turned for one frame under a tyre running at `speed` m/s, and their brake rotors with them, no
---- faster than DynoBed.BRAKE.most a frame (a smooth drum shows no speed; a finned rotor past it turns backwards).
+--- A bed's drums turned for one frame under a tyre running at `speed` m/s, and the brake's rotors with theirs, no
+--- faster than DynoBed.BRAKE.most a frame (a smooth drum shows no speed; a vaned rotor past it turns backwards).
 --- Their own angles are kept here: a drum's rotation read back from the game is folded past a quarter turn.
 ---@param b table
 ---@param speed number  the tyre's, at its tread
