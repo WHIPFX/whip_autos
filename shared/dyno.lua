@@ -34,6 +34,12 @@ local FALL_FROM, FALL_TO = 0.8, 0.6
 local STEP = 1 / 120           -- seconds a step
 Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
 
+--- GTA's gear ratios for each number of gears, first to top: the game works them out from the count alone
+--- (handling.meta has no ratios). /whiplashdyno gears reads them from the game and prints this table. The dyno uses
+--- it for a car nobody sits in whose engine swap changes its gear count (client/dyno.lua): that car's own gearbox is
+--- the stock one on any game but its driver's. A count with no entry: the car's own gears.
+Dyno.GEAR_RATIOS = {}
+
 -- The spin up: from rest in first, up through every gear to the top one
 local SPIN_THROTTLE = 0.7      -- how far the pedal is down for it
 local LAUNCH_R = 0.3           -- the revs the clutch is slipped at, pulling the roller away from rest ...

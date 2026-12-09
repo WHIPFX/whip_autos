@@ -1,7 +1,7 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [back | debug] | bed [rwd | fwd | awd | off] | read | pull [gear] | stop>, for whip.devtools
+-- /whiplashdyno <run [back | debug] | bed [rwd | fwd | awd | off] | read | gears | pull [gear] | stop>, for whip.devtools
 -- (server/dev.lua asks whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. On a dyno bed, the car is
 --           seated on it; anywhere else it is hung where it stands. `back` turns the wheels backwards. `debug` prints a
@@ -12,6 +12,7 @@
 -- And what the dyno is built on, each answered in F8 from the car you drive:
 --   read    what the game says the engine is: its drive force with each engine upgrade and with GTA's own turbo
 --           part, its gearing, and which of FiveM's engine and wheel natives this game has
+--   gears   the game's gear ratios for every gear count, printed as shared/dyno.lua's Dyno.GEAR_RATIOS
 --   pull    a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
 --           gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
 -- Nothing here is part of the shop, and none of it runs until typed.
@@ -555,6 +556,51 @@ local function testBed(veh, want)
 end
 
 -- ============================================
+-- gears: GTA's gear ratios for each number of gears
+-- ============================================
+-- The game works a car's gear ratios out from its gear count alone. This gives the car you drive each count from 1
+-- to MOST_GEARS in turn (a handling layer of its own, whip_core's, so the car goes back as it was), reads the ratios
+-- the game makes, and prints them as Dyno.GEAR_RATIOS (shared/dyno.lua) for a car nobody sits in whose engine swap
+-- changes its gear count.
+
+local MOST_GEARS = 10
+local GEARS_LAYER = 'dynoGears'
+
+local function testGears(veh)
+    say('--- gears ---')
+    if not (has('GetVehicleHighGear') and has('GetVehicleGearRatio')) then
+        say('this game has no gear natives: nothing to read')
+        return
+    end
+    GearboxPause(true)     -- the gearbox computer holds a car on one gear: GTA's own box, while this reads
+    undo[#undo + 1] = function() GearboxPause(false) end
+    undo[#undo + 1] = function() Whip.core:ClearVehicleHandlingLayer(GEARS_LAYER) end
+    Whip.core:ShowText('Reading the game\'s gear ratios')
+    undo[#undo + 1] = function() Whip.core:HideText() end
+
+    local rows, same = {}, true
+    for n = 1, MOST_GEARS do
+        if not going(veh) then return end
+        local ok, why = Whip.core:SetVehicleHandlingLayer({ entity = veh }, GEARS_LAYER, { set = { nInitialDriveGears = n }, order = 1000 })
+        if not ok then
+            say('%d gears: the layer was refused: %s', n, tostring(why))
+            return
+        end
+        Wait(300)      -- the gearbox is built again from the new count
+        local high = GetVehicleHighGear(veh)
+        local ratios = {}
+        for g = 1, (type(high) == 'number' and high or 0) do ratios[g] = ('%.4f'):format(GetVehicleGearRatio(veh, g)) end
+        say('%d gears asked: the game made %s: %s', n, tostring(high), table.concat(ratios, ', '))
+        if high == n then rows[#rows + 1] = ('    [%d] = { %s },'):format(n, table.concat(ratios, ', ')) else same = false end
+    end
+    say('As shared/dyno.lua takes it%s:', same and '' or ' (counts the game would not make are left out)')
+    say('Dyno.GEAR_RATIOS = {')
+    for _, row in ipairs(rows) do say('%s', row) end
+    say('}')
+    notify('Gear ratios read: the table is in F8')
+end
+
+-- ============================================
 -- Told by the server (server/dev.lua's /whiplashdyno, for whip.devtools)
 -- ============================================
 
@@ -563,6 +609,8 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
         if busy then stopAsked = true else notify('No dyno test is running') end
     elseif what == 'read' then
         run('read', testRead)
+    elseif what == 'gears' then
+        run('gears', testGears)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
     elseif what == 'run' then
@@ -579,7 +627,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
             notify('Usage: /whiplashdyno bed [rwd | fwd | awd | off]', 'info')
         end
     else
-        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · gears · pull [gear] · stop', 'info')
     end
 end)
 

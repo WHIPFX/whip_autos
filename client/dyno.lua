@@ -107,32 +107,34 @@ end
 --- The car's engine as its driver has it. whip_autos' engine swap and the top speed bonus are handling layers on the
 --- car a player drives (client/tuning.lua, client/power/top_speed.lua): with this player at the wheel the game has
 --- them on; a car nobody sits in has its stock handling here, so they are worked out the same way the layers work
---- them (TuningEngineSet, TopSpeedFlatVel), and the run reads the same either way. Its gears are the game's: the
---- swap's gear count is not, but the pull's power and torque do not depend on the gearing (only how long it takes).
+--- them (TuningEngineSet, TopSpeedFlatVel), and the run reads the same either way.
 ---   force       the drive force as fitted: GTA multiplies the handling's by the engine upgrades and adds its own
 ---               turbo part's on top (measured with /whiplashdyno read)
 ---   flatVel     the engine's own, without the top speed bonus, so the power agrees with the engine swap list's
 ---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
----@return number force, number flatVel, number gearFlatVel, number inertia
+---   gears       the swap's gear count, for a car nobody sits in whose swap has one; nil: the car's own gears
+---@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears
 local function engineOf(veh, mass)
     local driven = AutosDrivenCar() == veh
     local set = not driven and TuningEngineSet(Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY), mass) or nil
     local bonus = TopSpeedFlatVel(veh)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
     local fitted = type(GetVehicleAcceleration) == 'function' and GetVehicleAcceleration(veh) or live
-    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia') end
-    if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia') end
+    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil end
+    if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
     local upgrades = live > 0 and (fitted - turboPart) / live or 1.0
     return set.fInitialDriveForce * upgrades + turboPart, set.fInitialDriveMaxFlatVel,
-        set.fInitialDriveMaxFlatVel + bonus, set.fDriveInertia
+        set.fInitialDriveMaxFlatVel + bonus, set.fDriveInertia, math.floor(set.nInitialDriveGears + 0.5)
 end
 
 --- The car as the model wants it (shared/dyno.lua), read from the game, as its driver has it (engineOf).
 ---   idle, limiter   the engine's rev range, whip's rev dial's for it
 ---   force, flatVel, gearFlatVel, inertia   engineOf's
 ---   nitrous   the torque a bottle gives while it is open (the Nitrous settings'), whether or not the car has one
----   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`
+---   ratios    its gears; the pull is run in the last, `gear`, whose ratio is `ratio`. The pull's power and torque do
+---             not depend on them (only how long it takes): a gear count Dyno.GEAR_RATIOS does not have yet falls back
+---             to the car's own gears
 ---@param veh number
 ---@return table|false car, string|nil why
 function DynoRig.read(veh)
@@ -141,13 +143,14 @@ function DynoRig.read(veh)
 
     local mass = handling(veh, 'fMass')
     if not (type(mass) == 'number' and mass > 0) then return false, 'This vehicle has no engine to measure' end
-    local force, flatVel, gearFlatVel, inertia = engineOf(veh, mass)
+    local force, flatVel, gearFlatVel, inertia, gears = engineOf(veh, mass)
     if not (type(force) == 'number' and force > 0 and flatVel > 0) then
         return false, 'This vehicle has no engine to measure'
     end
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
-    local ratios = gearRatios(veh)
+    -- the swap's gearbox, for a car nobody sits in, from the game's ratios for its gear count (Dyno.GEAR_RATIOS)
+    local ratios = gears and Dyno.GEAR_RATIOS[gears] or gearRatios(veh)
     local idle, limiter = revRange(veh)
     return {
         force = force, mass = mass, flatVel = flatVel, gearFlatVel = gearFlatVel, inertia = inertia,
