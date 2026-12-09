@@ -27,6 +27,7 @@ local BRAKE_DECEL = 5.0           -- m/s² the car is reckoned to stop at, to br
 local SIDE_LIMIT, TURN_LIMIT = 12.0, 35.0   -- metres off the line, degrees off its heading: the run is called off
 local ACCELERATE, BRAKE, STEER = 71, 72, 59
 local MPH = 2.236936
+local START_MS = 10000            -- how long the engine is given to start: the key reaches the ignition from the server
 local CALIBRATION_KEY = 'calibration'
 
 --- The test cars. engine: GTA's engine upgrade 0 (stock) to 4; gtaTurbo: GTA's own turbo part; psi: a Whiplash turbo
@@ -199,7 +200,18 @@ local function runOne(n, c, start)
     SetVehicleModKit(veh, 0)
     SetVehicleMod(veh, 11, (c.engine or 0) - 1, false)
     ToggleVehicleMod(veh, 18, c.gtaTurbo == true)
-    SetVehicleEngineOn(veh, true, true, false)
+    -- Started as its driver starts it, with the ignition (scroll up): whip_core owns the engine of the car this player
+    -- sits in, keeps it off until the server's key is in, and turns a native start off again on its next pass.
+    local startBy = GetGameTimer() + START_MS
+    while not yes(GetIsVehicleEngineRunning(veh)) and GetGameTimer() < startBy and not stopAsked do
+        ExecuteCommand('+whip_ignition_on')
+        Wait(500)
+    end
+    if not yes(GetIsVehicleEngineRunning(veh)) then
+        line('CAL E|%d|engine would not start|0|0|0|0|0', n)
+        done()
+        return not stopAsked
+    end
     Wait(1500)      -- whip's layers (an engine swap, the top speed bonus) and the turbo stage land on the driven car
     header(n, c, veh, made)
 
