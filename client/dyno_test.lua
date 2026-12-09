@@ -81,9 +81,10 @@ local function run(name, fn, ...)
     end)
 end
 
---- Is the test still wanted: not stopped, the car still there and still driven?
+--- Is the test still wanted: not stopped, the car still there and still driven, by a driver alive?
 local function going(veh)
     return not stopAsked and DoesEntityExist(veh) and AutosDrivenCar() == veh and GetResourceState('whip_core') == 'started'
+        and not yes(IsEntityDead(PlayerPedId()))
 end
 
 -- ============================================
@@ -555,7 +556,7 @@ end
 local function testRun(veh, spin)
     say('--- run ---')
     local ended, finished, textAt = false, false, 0
-    local drift = nil
+    local drift, stopWhy = nil, nil
     local watch = wheelWatch(veh, drivenBone(veh))
     local sheet, car = DynoRig.start(veh, {
         spin = spin,
@@ -567,7 +568,7 @@ local function testRun(veh, spin)
             Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase[i]] or '', r.gear[i],
                 r.rpm[i], r.hp[i], r.tq[i], r.nitrous[i] and '   nitrous' or ''))
         end,
-        onEnd = function(_, done, held) ended, finished, drift = true, done, held end,
+        onEnd = function(_, done, held, why) ended, finished, drift, stopWhy = true, done, held, why end,
     })
     if not sheet then
         notify(tostring(car), 'error')
@@ -597,7 +598,9 @@ local function testRun(veh, spin)
         notify(('Dyno: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, pulled in %.1f s%s'):format(peak.hp.hp, peak.hp.rpm, peak.tq.tq,
             peak.tq.rpm, sheet.seconds, sheet.nitrousSeconds > 0 and (', nitrous for %.1f s of it'):format(sheet.nitrousSeconds) or ''))
     else
-        notify('The run was stopped')
+        -- an ending with a reason was told by the rig already
+        say('stopped: %s', (stopWhy and stopWhy ~= '') and stopWhy or 'by /whiplashdyno stop, or the driver left or died')
+        if stopWhy == nil then notify('The run was stopped') end
     end
 end
 
@@ -732,11 +735,16 @@ local function testGap(veh)
     SetEntityCoordsNoOffset(veh, at.x, at.y, hold.z, false, false, false)
     local drift, turnDrift, snaps = 0.0, 0.0, 0
 
-    --- A frame held at the hold, its driven wheels turned.
+    --- A frame held at the hold, its driven wheels turned. Something that takes the car away ends the test.
     local function spin()
-        local metres, degrees, snapped = DynoRig.pin(veh, hold)
+        local metres, degrees, how = DynoRig.pin(veh, hold)
+        if how == 'moved' then
+            say('the car was moved away: the test ends')
+            stopAsked = true
+            return
+        end
         drift, turnDrift = math.max(drift, metres), math.max(turnDrift, degrees)
-        if snapped then snaps = snaps + 1 end
+        if how == 'snapped' then snaps = snaps + 1 end
         SetVehicleCurrentRpm(veh, 0.5)
         SetControlNormal(0, ACCELERATE, 0.7)
         for _, w in ipairs(wheels) do

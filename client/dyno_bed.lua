@@ -33,9 +33,13 @@ local WRONG_BED = {
 local function yes(v) return v == true or v == 1 end
 
 --- Every bed standing. A bed: { at = its origin on the floor, heading, kind, fixed = its kind is never changed for a
---- car, bed, ramps, screen, carriage, drums = { prop }, drumY = { each drum's place along the bed }, turns = { which
---- drums turn in a run }, angle = how far they have turned, degrees, gone = it has been taken away }.
+--- car, place = which of Config.Dyno's places it stands at (nil for /whiplashdyno bed's), bed, ramps, screen, carriage,
+--- drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums turn in a run }, angle = how far
+--- they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been taken away }.
 local bays = {}
+
+--- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
+local OUTLINE = { halfWidth = 1.6, rear = -4.7, front = 2.6, height = 3.0 }
 
 --- A point of a bed's space, in the world.
 local function world(at, heading, x, y, z)
@@ -157,6 +161,42 @@ function DynoBay.at(veh)
         if d <= nearest then best, nearest = b, d end
     end
     return best
+end
+
+--- Is a vehicle other than `veh` on a bed or its ramps? Asked once, as a run starts: it looks at every vehicle.
+---@param b table
+---@param veh number
+---@return boolean
+function DynoBay.blocked(b, veh)
+    local h = math.rad(b.heading)
+    local c, s = math.cos(h), math.sin(h)
+    for _, other in ipairs(GetGamePool('CVehicle')) do
+        if other ~= veh then
+            local p = GetEntityCoords(other)
+            local dx, dy = p.x - b.at.x, p.y - b.at.y
+            local x, y = dx * c + dy * s, dy * c - dx * s       -- into the bed's space
+            if math.abs(x) <= OUTLINE.halfWidth and y >= OUTLINE.rear and y <= OUTLINE.front
+                and math.abs(p.z - b.at.z) <= OUTLINE.height then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+--- Is every prop a bed was made with still there? Something else may have deleted one.
+---@param b table
+---@return boolean
+local function whole(b)
+    if not (b.bed and DoesEntityExist(b.bed)) then return false end
+    for _, d in ipairs(b.drums) do
+        if not DoesEntityExist(d) then return false end
+    end
+    -- each on its own: a part that did not load is nil, and a list of them would stop at it
+    if b.carriage and not DoesEntityExist(b.carriage) then return false end
+    if b.ramps and not DoesEntityExist(b.ramps) then return false end
+    if b.screen and not DoesEntityExist(b.screen) then return false end
+    return true
 end
 
 --- Takes a bed away, with everything that stands with it. Never waits; safe on one already gone.
@@ -326,9 +366,10 @@ end
 -- The dyno's own places (Config.Dyno)
 -- ============================================
 -- A bed of each kind, each at its own place, stood on this game while this player is within STAND_RANGE of them and
--- taken away when they go.
+-- taken away when they go. One that loses a prop meanwhile is stood again (mend).
 
 local STAND_RANGE = 60.0
+local MEND_MS = 2000      -- how often the beds are checked for a missing prop
 local ZONE = 'whip_autos_dyno'
 --- Each bed's place in Config.Dyno: its middle on the floor, and the way a car on it faces.
 local PLACES = {
@@ -349,6 +390,43 @@ local function leave()
     if DynoRig.running() then DynoRig.stop() end
     for _, b in ipairs(placed) do DynoBay.remove(b) end
     placed = {}
+end
+
+--- One place's bed stood, for this arrival. Waits for its models.
+---@async
+---@return table|nil bed
+local function standAt(p, at, heading, turn)
+    local b, why = DynoBay.stand(at, heading, p.kind, true)
+    if turn ~= arriving then
+        if b then DynoBay.remove(b) end
+        return nil
+    end
+    if not b then
+        print(('[whip_autos] the %s dyno could not be stood: %s'):format(p.kind, tostring(why)))
+        return nil
+    end
+    b.place = p.kind
+    return b
+end
+
+--- While this player is at the places: a bed missing a prop (something else deleted it) is stood again, unless a
+--- run is on it.
+---@async
+local function mend(turn)
+    while turn == arriving do
+        Wait(MEND_MS)
+        for i = #placed, 1, -1 do
+            if turn ~= arriving then return end
+            local b = placed[i]
+            if not b.inUse and not whole(b) then
+                print(('[whip_autos] the %s dyno lost a part: it is stood again'):format(tostring(b.place)))
+                DynoBay.remove(b)
+                local again = standAt({ kind = b.place }, b.at, b.heading, turn)
+                if turn ~= arriving then return end
+                if again then placed[i] = again else table.remove(placed, i) end
+            end
+        end
+    end
 end
 
 --- This player has come to the places: each one's bed is stood on the floor there.
@@ -374,14 +452,12 @@ local function arrive()
                     Wait(250)
                 end
                 if turn ~= arriving then return end
-                local b, why = DynoBay.stand(vector3(at.x, at.y, ground or at.z), tonumber(d[p.heading]) or 0.0, p.kind, true)
-                if turn ~= arriving then
-                    if b then DynoBay.remove(b) end
-                    return
-                end
-                if b then placed[#placed + 1] = b else print(('[whip_autos] the %s dyno could not be stood: %s'):format(p.kind, tostring(why))) end
+                local b = standAt(p, vector3(at.x, at.y, ground or at.z), tonumber(d[p.heading]) or 0.0, turn)
+                if turn ~= arriving then return end
+                if b then placed[#placed + 1] = b end
             end
         end
+        mend(turn)
     end)
 end
 

@@ -29,6 +29,7 @@ server_scripts {
     'server/tuning.lua',    -- tuning prices, saved on the car
     'server/look.lua',      -- a Director car's Whiplash look; after tuning.lua
     'server/dev.lua',       -- developer tools, not part of the shop
+    'server/dyno.lua',      -- one driver to a dyno
     -- power: the turbo and the nitrous bottle
     'server/power/turbo.lua',
     'server/power/nitrous.lua',

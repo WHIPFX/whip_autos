@@ -87,6 +87,7 @@ function Session.catalogue() return catalogue end
 ---@return boolean ok, string|nil reason
 function Session.canEnter(anyPlace)
     if active then return false, 'You are already in Whiplash' end
+    if DynoRig and DynoRig.running() then return false, 'A dyno run is under way' end   -- client/dyno.lua, loaded later
 
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
