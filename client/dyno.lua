@@ -174,9 +174,9 @@ local function turnWheels(roll)
     local speed = rig.spin * roll * rig.tyreRedline
     local asked = rig.asked
     for n, w in ipairs(rig.driven) do
-        local drawn = DynoLive.drawnSpin(speed / w.radius)
-        SetVehicleWheelRotationSpeed(rig.veh, w.index, drawn)
-        if n == 1 then asked.index, asked.trueW, asked.drawnW = w.index, speed / w.radius, drawn end
+        -- by its speed or by its angle, as this game takes it (DynoLive.spinWheel)
+        local wrote = DynoLive.spinWheel(rig.veh, w.index, speed / w.radius)
+        if n == 1 then asked.index, asked.trueW, asked.drawnW = w.index, speed / w.radius, wrote or 0.0 end
     end
 end
 
@@ -303,6 +303,8 @@ end
 local function settle()
     ---@cast rig -nil
     local veh, seat, hold = rig.veh, rig.seat, rig.hold
+    -- how this game turns a wheel, found while the car comes down, before the run needs it
+    if rig.driven[1] then DynoLive.wheelMode(veh, rig.driven[1].index) end
     local front, rear = DynoBay.bottoms(veh, seat.wheels)
     local nose = GetEntityForwardVector(veh).z
     local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, nose))))
@@ -353,7 +355,7 @@ local function release(finished, why)
     local here = DoesEntityExist(veh)
     if here then
         -- stopped wheels first: a turning wheel set down on the floor throws the car forward
-        for _, w in ipairs(r.driven) do SetVehicleWheelRotationSpeed(veh, w.index, 0.0) end
+        for _, w in ipairs(r.driven) do DynoLive.stopWheel(veh, w.index) end
         SetEntityVelocity(veh, 0.0, 0.0, 0.0)
         SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
         if r.own then

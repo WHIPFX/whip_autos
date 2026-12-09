@@ -659,6 +659,7 @@ local function testRun(veh, spin, debug)
     while not ended and going(veh) do Wait(100) end
     say('in the pull, %s', watch and watch.said() or 'this game cannot say whether the wheels turned')
     if dbg then say('debug: %s', dbg.said()) end
+    say('this game turns a wheel by its %s', DynoLive.mode() or 'speed or angle: not found yet')
     if drift then
         say('held: it drifted at most %.3f m and %.2f degrees from where it hung, and was put back outright %d times',
             drift.metres, drift.degrees, drift.snaps)
