@@ -15,6 +15,9 @@
 --     everyone (client/dyno_live.lua). A game that arrives later asks for the lot (whip_autos:dynoRuns). The car each
 --     game shows it on is the one claimed, never one a game names.
 --   * Anyone at a dyno can stop its run (whip_autos:server:dynoStop): the game running it is asked to cut it short.
+--   * Its settings (whip_autos:server:dynoSettings, set by anyone at it): build boost, and auto nitrous from an rpm.
+--     A run takes them as it claims the dyno, with the seconds the car's real bottle holds, and every game works the
+--     run out with them; what auto nitrous burned is worked out again here at the run's end and taken off the bottle.
 -- Every way a run's game goes ends it and gives the dyno back: a release, the driver leaving the seat or dying,
 -- logging out, disconnecting. A game that disconnects mid-run left the car hung with its weight taken away; the game
 -- that takes the car over is asked to let it down (whip_autos:client:dynoLetDown).
@@ -26,12 +29,19 @@ local SLACK_STEPS = math.floor(2 / Dyno.STEP)       -- a game's step count may r
 local MAX_TOGGLES = 400
 local ON_BED_M = 5.0         -- an empty car this far from its dyno's place is not on it
 
---- [place] = { source = the game running it, vehicleId, at = os.time(), empty = nobody sits at the car's wheel }
+--- [place] = { source = the game running it, vehicleId, at = os.time(), empty = nobody sits at the car's wheel,
+--- settings = the run's (its dyno's as it claimed it: settingsFor) }
 local claims = {}
---- [place] = the run on it now, or its last: { id, source, netId, car = its figures, look, at = GetGameTimer() when
---- its clock started, toggles = { { step, on } }, cutStep, endStep, finished }. endStep is nil while it runs.
+--- [place] = the run on it now, or its last: { id, source, netId, vehicleId, car = its figures, look, settings, at =
+--- GetGameTimer() when its clock started, toggles = { { step, on } }, cutStep, endStep, finished }. endStep is nil
+--- while it runs.
 local runs = {}
 local lastId = 0
+
+--- [place] = each dyno's settings, as whoever was last at it set them: { buildBoost, nosRpm (0: off) }. Kept while
+--- the server runs; a run takes them as it claims its dyno, so a change goes to the next run.
+local settings = {}
+local NO_SETTINGS = { buildBoost = false, nosRpm = 0 }
 
 -- ============================================
 -- What every game is told
@@ -40,8 +50,8 @@ local lastId = 0
 --- A run as a game gets it: `ago` is how long its clock has run, in ms, as this is sent; `by` the game running it.
 local function infoOf(r)
     if not r then return nil end
-    return { id = r.id, by = r.source, car = r.car, look = r.look, ago = GetGameTimer() - r.at, toggles = r.toggles,
-             cutStep = r.cutStep, endStep = r.endStep, finished = r.finished, netId = r.netId }
+    return { id = r.id, by = r.source, car = r.car, look = r.look, settings = r.settings, ago = GetGameTimer() - r.at,
+             toggles = r.toggles, cutStep = r.cutStep, endStep = r.endStep, finished = r.finished, netId = r.netId }
 end
 
 local function tellAll(place)
@@ -100,6 +110,23 @@ local function strapsOff(r)
     r.straps = nil
 end
 
+--- What auto nitrous burned of the car's real bottle, taken off it: the run worked out again here from what every
+--- game has (never the client's count), as the bottle's own burn is billed on the road. An emptied bottle comes off
+--- the car, as one burned dry on the road does.
+local function billNitrous(r)
+    local s = r.settings
+    if not (s and s.nosRpm > 0 and s.bottle > 0 and r.vehicleId) then return end
+    local ok, run = pcall(Dyno.replay, Dyno.carOf(r.car), s, r.toggles, r.cutStep, r.endStep)
+    if not ok or type(run) ~= 'table' or not (run.autoNitrous > 0) then return end
+    local burned = run.autoNitrous * PowerNitrous.burnPerSec
+    local left = (tonumber(exports.whip_core:GetVehicleStat(r.vehicleId, 'nitro')) or 0) - burned
+    if left <= 0.01 then
+        exports.whip_core:ClearVehicleStat(r.vehicleId, 'nitro')
+    else
+        exports.whip_core:AddVehicleStat(r.vehicleId, 'nitro', -burned, 'whip_autos:dyno')
+    end
+end
+
 --- A run ends at `step` (nil: where its clock is now), and every game is told.
 local function endRun(place, step, finished)
     local r = runs[place]
@@ -107,6 +134,7 @@ local function endRun(place, step, finished)
     r.endStep = stepOf(r, step)
     r.finished = finished == true
     strapsOff(r)
+    billNitrous(r)
     tellAll(place)
 end
 
@@ -176,8 +204,20 @@ local function carAt(vehicleId)
     return GetEntityCoords(ent)
 end
 
+--- A run's settings, taken as it claims its dyno: the dyno's, and for auto nitrous the seconds the car's bottle holds
+--- now (none with no bottle: it never opens).
+---@return table settings  { buildBoost, nosRpm, bottle }
+local function settingsFor(place, vehicleId)
+    local s = settings[place] or NO_SETTINGS
+    local bottle = 0.0
+    if s.nosRpm > 0 and exports.whip_core:HasVehicleStat(vehicleId, 'nitro') == true then
+        bottle = (tonumber(exports.whip_core:GetVehicleStat(vehicleId, 'nitro')) or 0) / PowerNitrous.burnPerSec
+    end
+    return { buildBoost = s.buildBoost, nosRpm = s.nosRpm, bottle = bottle }
+end
+
 --- 'whip_autos:dynoClaim': this game runs the dyno at `place` on that car, or is told why not. `empty`: nobody sits
---- at its wheel, and this player started it from the dyno.
+--- at its wheel, and this player started it from the dyno. Answers the run's settings (settingsFor).
 local function onClaim(source, _, v, place, empty)
     if empty then
         local driver = exports.whip_core:GetVehicleDriver(v.vehicleId)
@@ -201,8 +241,9 @@ local function onClaim(source, _, v, place, empty)
             endRun(other, nil, false)
         end
     end
-    claims[place] = { source = source, vehicleId = v.vehicleId, at = os.time(), empty = empty == true }
-    return true
+    local runSettings = settingsFor(place, v.vehicleId)
+    claims[place] = { source = source, vehicleId = v.vehicleId, at = os.time(), empty = empty == true, settings = runSettings }
+    return runSettings
 end
 
 -- ============================================
@@ -218,8 +259,8 @@ local function onGo(source, _, place, figures, look)
     local def = exports.whip_core:GetVehicle(c.vehicleId)
     if runs[place] then strapsOff(runs[place]) end
     lastId = lastId + 1
-    runs[place] = { id = lastId, source = source, netId = def and def.netId or nil, car = figures, look = look,
-                    at = GetGameTimer(), toggles = {} }
+    runs[place] = { id = lastId, source = source, netId = def and def.netId or nil, vehicleId = c.vehicleId, car = figures,
+                    look = look, settings = c.settings, at = GetGameTimer(), toggles = {} }
     strapDown(place, runs[place], source)
     tellAll(place)
     return true
@@ -268,6 +309,13 @@ local function onRelease(source, _, place, step, finished)
     claims[place] = nil
     local r = runs[place]
     if r and r.source == source then endRun(place, step, finished) end
+end
+
+--- 'whip_autos:server:dynoSettings': whoever is at a dyno sets its settings for the runs to come; every game is told.
+local function onSettings(_, _, place, buildBoost, nosRpm)
+    settings[place] = { buildBoost = buildBoost == true, nosRpm = nosRpm }
+    TriggerClientEvent('whip_autos:client:dynoSettings', -1, place, settings[place])
+    return true
 end
 
 --- At the dyno: its place as /whip has it now.
@@ -342,14 +390,26 @@ Whip.register(function()
         },
     }, onRelease)
 
-    -- a game arriving: every dyno's run, or its last
+    Whip.core:SecureEvent('whip_autos:server:dynoSettings', {
+        rateLimit = 500, burst = 3,
+        near = AT_DYNO,
+        params = {
+            { 'place', 'enum', DynoBed.KEYS },
+            { 'buildBoost', 'bool' },
+            { 'nosRpm', 'int', 0, Dyno.MOST_NOS_RPM },     -- 0: off
+        },
+    }, onSettings)
+
+    -- a game arriving: every dyno's run, or its last, and every dyno's settings
     Whip.core:SecureCallback('whip_autos:dynoRuns', {
         rateLimit = 2000, burst = 2, whileDead = true,
     }, function()
-        local out = {}
+        ---@type table<string, any>  [place] = its run's info or false, and settings = [place] = its settings
+        local out = { settings = {} }
         for _, place in ipairs(DynoBed.KEYS) do
             if runs[place] then holding(place) end     -- a run whose game has gone is ended first
             out[place] = infoOf(runs[place]) or false
+            out.settings[place] = settings[place] or NO_SETTINGS
         end
         return out
     end)

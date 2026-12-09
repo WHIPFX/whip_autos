@@ -34,7 +34,7 @@ local IDLE_MS = 15000      -- the browser is given back this long after the last
 local RETRY_MS = 30000     -- a browser that would not come up is not asked for again for this long
 local LIVE_MS = 100        -- a run's reading goes to the page this often
 
-local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.PULL] = 'pull', [Dyno.COAST] = 'coast' }
+local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'build', [Dyno.PULL] = 'pull', [Dyno.COAST] = 'coast' }
 
 local dui, up = nil, false
 local refusedAt = -RETRY_MS

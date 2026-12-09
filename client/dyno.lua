@@ -522,7 +522,7 @@ local function tick(r, at)
     end
     -- the model brought up to now, a step at a time, with the bottle as it is this frame (a driver's)
     local t = (at - r.startedAt) / 1000.0
-    local nitrous = not r.empty and NitrousBoosting(r.veh) == true
+    local nitrous = not r.empty and not r.autoNos and NitrousBoosting(r.veh) == true
     if nitrous ~= r.n2o then
         -- every other game opens and shuts it at the same step
         r.n2o = nitrous
@@ -613,6 +613,8 @@ local function prepare(veh, anywhere, empty, pending)
             pending.claim = bed.place
             local got, whyClaim = Whip.core:Callback('whip_autos:dynoClaim', vehicleId, bed.place, empty == true)
             if not got then return undo(whyClaim or 'Someone else is using this dyno') end
+            -- the dyno's settings for this run, as the server took them (server/dyno.lua settingsFor)
+            pending.settings = type(got) == 'table' and got or nil
         end
     end
 
@@ -633,7 +635,7 @@ local function prepare(veh, anywhere, empty, pending)
     if seat and (seat.bay.gone or seat.bay.inUse) then return undo('The dyno was taken away') end
     local claim = pending.claim
     pending.claim = nil
-    return { car = car, seat = seat, claim = claim }
+    return { car = car, seat = seat, claim = claim, settings = pending.settings }
 end
 
 --- Starts a run on the dyno bed a car is at (DynoBay.at), or turns it away: the car this player drives, or with
@@ -671,16 +673,20 @@ function DynoRig.start(veh, opts)
         return false, 'The dyno could not start'
     end
     if not ready then return false, why or 'The dyno could not start' end
-    local car, seat = ready.car, ready.seat
+    local car, seat, settings = ready.car, ready.seat, ready.settings
     -- the run worked out from the figures every other game gets, built the way they build it, so all agree
     local fig = Dyno.figures(car)
     local model = Dyno.carOf(fig)
-    local sim = Dyno.begin(model)
+    local sim = Dyno.begin(model, settings)
     local run = sim.run
+    if settings and settings.nosRpm > 0 and not (settings.bottle > 0) then
+        pcall(function() Whip.core:Notify('No nitrous in this car: the run goes without', 'info', 5000) end)
+    end
 
     local rig = {
         veh = veh, sim = sim, run = run, car = car, fig = fig, model = model, opts = type(opts) == 'table' and opts or {},
         empty = empty, claim = ready.claim, fightSince = 0, fights = 0, n2o = false,
+        autoNos = settings ~= nil and settings.nosRpm > 0,     -- the dyno opens the bottle: the driver's key is not asked
         asked = { index = 0, trueW = 0.0, drawnW = 0.0 },
         key = seat and seat.bay.key or nil,
         driven = DynoWheels.driven(veh),

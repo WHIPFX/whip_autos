@@ -70,7 +70,7 @@ end
 --- has played to its end.
 local function catchUp(r, upTo)
     if not r.sim then
-        r.sim = Dyno.begin(r.car)
+        r.sim = Dyno.begin(r.car, r.settings)
         r.run, r.p, r.on, r.cutDone = r.sim.run, 1, false, false
     end
     local run, toggles = r.run, r.toggles
@@ -184,6 +184,7 @@ end
 local function recordOf(info)
     return {
         id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
+        settings = type(info.settings) == 'table' and info.settings or nil,     -- the server's, as the run claimed its dyno
         at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), cutStep = tonumber(info.cutStep),
         endStep = tonumber(info.endStep), finished = info.finished == true, netId = tonumber(info.netId),
     }
@@ -261,7 +262,29 @@ RegisterNetEvent('whip_autos:client:dynoNitrous', function(key, step, on)
     if r.run and r.run.count >= step then r.sim, r.run = nil, nil end
 end)
 
---- Every dyno's run, from the server: when a character comes in, and when this resource starts under one.
+-- ============================================
+-- Each dyno's settings (server/dyno.lua)
+-- ============================================
+
+local NO_SETTINGS = { buildBoost = false, nosRpm = 0 }
+local dynoSettings = {}     -- [key] = { buildBoost, nosRpm }, as the server last said
+
+local function keepSettings(key, s)
+    if not DynoBed.PLACE[key] or type(s) ~= 'table' then return end
+    dynoSettings[key] = { buildBoost = s.buildBoost == true, nosRpm = math.floor(tonumber(s.nosRpm) or 0) }
+end
+
+--- The dyno `key`'s settings, for the runs to come.
+---@param key string
+---@return table settings  { buildBoost, nosRpm (0: off) }
+function DynoLive.settingsOf(key)
+    return dynoSettings[key] or NO_SETTINGS
+end
+
+RegisterNetEvent('whip_autos:client:dynoSettings', keepSettings)
+
+--- Every dyno's run, and its settings, from the server: when a character comes in, and when this resource starts
+--- under one.
 local function fetch()
     CreateThread(function()
         if not Whip.ready(30000) then return end
@@ -270,6 +293,7 @@ local function fetch()
         for _, key in ipairs(DynoBed.KEYS) do
             local info = list[key]
             set(key, type(info) == 'table' and info or nil)
+            if type(list.settings) == 'table' then keepSettings(key, list.settings[key]) end
         end
     end)
 end

@@ -87,9 +87,15 @@ local SMOOTH = 3               -- points averaged either side
 -- 700 of them, inside the 900 the screen's page keeps (html/dyno/screen.js TRACE_MAX)
 local TRACE_RPM = 10
 
---- A run's parts, as its `phase` list names them.
-Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST = 1, 2, 3, 4
-local SPIN, HOLD, PULL, COAST, DONE = 1, 2, 3, 4, 5
+--- A run's parts, as its `phase` list names them. BUILD is the hold with boost being built (the Build boost setting).
+Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST, Dyno.BUILD = 1, 2, 3, 4, 6
+local SPIN, HOLD, PULL, COAST, DONE, BUILD = 1, 2, 3, 4, 5, 6
+
+-- Build boost: held in top gear at the cruise's revs, flat out, the roller braked so the revs stay, until the turbo
+-- is at full boost (and HOLD_SECONDS at least, BUILD_MOST at most), then the pull.
+local BUILD_MOST = 20.0
+--- The highest auto nitrous rpm a dyno's settings take (0 is off).
+Dyno.MOST_NOS_RPM = 12000
 
 local function torqueShare(r)
     if r <= FALL_FROM then return 1.0 end
@@ -153,9 +159,15 @@ end
 ---                           boost }; hp and tq are nil for a run stopped before its pull
 ---     pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
 ---     nitrousSeconds        how long the bottle was open in the pull
+---   and as it goes: autoNitrous, the seconds auto nitrous has had the bottle open (what it burns of the real one)
+--- `settings` are the dyno's (server/dyno.lua takes them as a run claims its dyno), nil for none:
+---   buildBoost   a car with a turbo builds its full boost held in top gear before the pull (phase BUILD)
+---   nosRpm       the bottle opens by itself through the pull from these rpm up (0: off), while `bottle` lasts
+---   bottle       the seconds of nitrous the car's bottle holds
 ---@param car table
+---@param settings table|nil
 ---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), finish: (fun(): table) } sim
-function Dyno.begin(car)
+function Dyno.begin(car, settings)
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
     local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
@@ -169,11 +181,17 @@ function Dyno.begin(car)
     local spool = turbo and turbo.spool or 1.0
     local shot = math.max(1.0, tonumber(car.nitrous) or 1.0)
     local quick = math.max(0.5, math.min(2.0, tonumber(car.inertia) or 1.0))
+    -- the dyno's settings: build boost only with a turbo to build; auto nitrous while the bottle has some
+    local s = type(settings) == 'table' and settings or {}
+    local building = s.buildBoost == true and turbo ~= nil
+    local nosRpm = math.max(0.0, tonumber(s.nosRpm) or 0.0)
+    local bottle = math.max(0.0, tonumber(s.bottle) or 0.0)
+    local autoUsed = 0.0
 
     local now = { t = 0.0, phase = SPIN, r = IDLE_R, rpm = car.idle, throttle = 0.0, hp = 0.0, tq = 0.0, psi = 0.0,
                   roll = 0.0, gear = 1, nitrous = false }
     local trace = { rpm = {}, hp = {}, tq = {}, psi = {}, nitrous = {}, count = 0 }
-    local run = { step = STEP, gears = top, count = 0, length = 0.0, now = now, trace = trace }
+    local run = { step = STEP, gears = top, count = 0, length = 0.0, now = now, trace = trace, autoNitrous = 0.0 }
     run.rpmFrom = math.floor(Dyno.rpmOf(car, CRUISE_R) / 500) * 500
     run.rpmTo = car.limiter
     local r, boost, t, n = IDLE_R, 0.0, 0.0, 0
@@ -240,10 +258,16 @@ function Dyno.begin(car)
                 r = math.max(speed / redlineIn(gear), gear == 1 and bite or IDLE_R)
             end
         elseif phase == HOLD then throttle = LOSS_SHARE          -- just enough to hold the roller's speed
-        elseif phase == PULL then throttle = 1.0
+        elseif phase == PULL or phase == BUILD then throttle = 1.0
         elseif phase == COAST then
             local revs, pedal = coastRevs(phaseT, quick, coastR)
             r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
+        end
+        -- auto nitrous: through the pull, from its rpm up, while the bottle lasts
+        if nosRpm > 0.0 and phase == PULL and autoUsed < bottle and Dyno.rpmOf(car, r) >= nosRpm then
+            power = shot
+            autoUsed = autoUsed + STEP
+            run.autoNitrous = autoUsed
         end
 
         if turbo then
@@ -287,14 +311,16 @@ function Dyno.begin(car)
             elseif gear < top and r >= CRUISE_R * ratios[gear] / ratios[gear + 1] then
                 shiftT, shiftFrom = 0.0, r      -- the next gear picks up at the cruise's revs from here
             end
-        elseif phase ~= COAST then
+        elseif phase ~= COAST and phase ~= BUILD then      -- building boost, the roller is braked: the revs stay
             r = math.max(IDLE_R, math.min(1.0, r + (force - drag) / car.rollerKg / redline * STEP))
         end
 
         t, phaseT = t + STEP, phaseT + STEP
         if phase == SPIN and gear == top and not shiftT and speed / redline >= CRUISE_R then
-            phase, phaseT, r = HOLD, 0.0, speed / redline
+            phase, phaseT, r = building and BUILD or HOLD, 0.0, speed / redline
         elseif phase == HOLD and phaseT >= HOLD_SECONDS then
+            phase, phaseT, pullFrom = PULL, 0.0, t
+        elseif phase == BUILD and phaseT >= HOLD_SECONDS and (boost >= 1.0 or phaseT >= BUILD_MOST) then
             phase, phaseT, pullFrom = PULL, 0.0, t
         elseif phase == PULL and r >= 1.0 then
             if not pullTo then
@@ -314,7 +340,7 @@ function Dyno.begin(car)
     --- before the coast; the run then says `cut`, the step it was cut before.
     ---@return boolean cut
     local function cut()
-        if phase ~= SPIN and phase ~= HOLD and phase ~= PULL then return false end
+        if phase ~= SPIN and phase ~= HOLD and phase ~= PULL and phase ~= BUILD then return false end
         coastRoll = phase == SPIN and speed / redline or r
         coastR = r
         if phase == PULL then pullTo = pullTo or t end
@@ -358,14 +384,39 @@ function Dyno.begin(car)
     return { run = run, step = step, cut = cut, finish = finish }
 end
 
---- A whole run at once, the bottle open from its first step to its last (`nitrous`) or shut. Answers the run, as
---- Dyno.begin has it.
+--- A whole run at once, the bottle open from its first step to its last (`nitrous`) or shut, on a dyno with
+--- `settings` (Dyno.begin's). Answers the run, as Dyno.begin has it.
 ---@param car table
 ---@param nitrous boolean|nil
+---@param settings table|nil
 ---@return table run
-function Dyno.simulate(car, nitrous)
-    local sim = Dyno.begin(car)
+function Dyno.simulate(car, nitrous, settings)
+    local sim = Dyno.begin(car, settings)
     while sim.step(nitrous) do end
+    return sim.finish()
+end
+
+--- A run's own steps again, as every game works it out: its bottle opened and shut at the steps it was (`toggles`,
+--- { { step, on } } in order), cut before `cutStep`, ended at `endStep`. Answers the run, finished. The server works
+--- a run out again this way to bill what auto nitrous burned of the real bottle.
+---@param car table
+---@param settings table|nil
+---@param toggles table
+---@param cutStep integer|nil
+---@param endStep integer
+---@return table run
+function Dyno.replay(car, settings, toggles, cutStep, endStep)
+    local sim = Dyno.begin(car, settings)
+    local run, on, p = sim.run, false, 1
+    while run.count < endStep do
+        local k = run.count + 1
+        while toggles[p] and toggles[p].step <= k do
+            on = toggles[p].on == true
+            p = p + 1
+        end
+        if cutStep and k >= cutStep and not run.cut then sim.cut() end
+        if not sim.step(on) then break end
+    end
     return sim.finish()
 end
 

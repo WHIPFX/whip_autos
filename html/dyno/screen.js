@@ -4,7 +4,7 @@
 //   { type: 'cells', cells: [bay | false, ...] }                   which dyno each cell shows
 //   { type: 'start', bay, from, to, turbo }                        a run begins: the rpm the graph spans, the turbo's psi (0: none)
 //   { type: 'trace', bay, points }                                 the pull so far, [[rpm, hp, tq, psi, n2o], ...]
-//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o }      the reading now; phase is spin, hold, pull or coast
+//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o }      the reading now; phase is spin, hold, build, pull or coast
 //   { type: 'end', bay, finished, incomplete, curve, peak }        the run is over: curve is [[rpm, hp, tq, psi, n2o], ...],
 //                                                                  peak { hp, hpRpm, tq, tqRpm, psi }; incomplete: it was
 //                                                                  stopped short, its curve as far as its pull got
@@ -17,7 +17,7 @@
     const POWER = '#ffd200', TORQUE = '#22a8ee', NAVY = '#081a45';
     const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6';
     const NITROUS = 'rgba(180, 140, 255, 0.2)', NITROUS_TEXT = '#c9b0ff';
-    const STATE = { spin: 'SPIN UP', hold: 'HOLD', pull: 'PULL', coast: 'COAST' };
+    const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', coast: 'COAST' };
     const TRACE_MAX = 900;       // points of the pull kept while it runs
 
     // each dyno's screen: the graph's span, the pull so far, the finished curve, the run before it

@@ -329,7 +329,7 @@ end
 -- run: a whole dyno run on the car
 -- ============================================
 
-local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
+local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.BUILD] = 'Building boost', [Dyno.PULL] = 'Pull', [Dyno.COAST] = 'Coast' }
 
 --- Watches a wheel's picture: does the game turn the wheel on screen, frame to frame? Its bone's own rotation is read
 --- each frame; a turning wheel's changes every frame. nil for a game that cannot read a bone's rotation.
