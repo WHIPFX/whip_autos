@@ -232,6 +232,57 @@ function Session.takeLook()
     return s
 end
 
+-- Engine Swap's revs. A car held still takes its revs no higher than about a third from its own throttle (GTA stops
+-- them there with the car frozen), so while it is held they are set from the pedal each frame: up toward the limiter
+-- as quickly as the engine revs (fDriveInertia), bouncing off it, and back down to idle off the pedal. A frozen car's
+-- revs stay where they are set, and its sound follows them.
+local IDLE_REVS = 0.2
+local REV_UP, REV_DOWN = 1.8, 1.2      -- GTA revs a second: flat out at a drive inertia of 1, and off the pedal
+local LIMITER_DROP = 0.9               -- where the limiter cuts the revs back to
+local ACCELERATE = 71                  -- INPUT_VEH_ACCELERATE (the pad's right trigger, as far as it is pressed)
+
+local revLoop = false                  -- revWhileHeld's thread is running
+
+--- Sets the held car's revs from the pedal each frame, for as long as it is held (one thread, however many times
+--- the hold is asked for).
+---@param veh number
+local function revWhileHeld(veh)
+    if revLoop then return end
+    revLoop = true
+    CreateThread(function()
+        local ok, err = pcall(function()
+            local quick = tonumber(GetVehicleHandlingFloat(veh, 'CHandlingData', 'fDriveInertia')) or 1.0
+            quick = math.max(0.3, math.min(3.0, quick))
+            local r = math.max(IDLE_REVS, GetVehicleCurrentRpm(veh))
+            local last = GetGameTimer()
+            while frozen and veh == vehicle and DoesEntityExist(veh) do
+                local cost = WhipCost.start()   -- /whipcost
+                local now = GetGameTimer()
+                local dt = math.min(0.1, (now - last) / 1000.0)
+                last = now
+                local running = GetIsVehicleEngineRunning(veh)
+                if running == true or running == 1 then
+                    local pedal = GetControlNormal(0, ACCELERATE)
+                    local want = IDLE_REVS + (1.0 - IDLE_REVS) * pedal
+                    if r < want then
+                        r = math.min(want, r + REV_UP * quick * pedal * dt)
+                    else
+                        r = math.max(want, r - REV_DOWN * dt)
+                    end
+                    if r >= 1.0 then r = LIMITER_DROP end      -- on the limiter: cut back, and up again
+                    SetVehicleCurrentRpm(veh, r + 0.0)
+                else
+                    r = IDLE_REVS
+                end
+                WhipCost.stop('shop: Engine Swap revs from the pedal', cost)
+                Wait(0)
+            end
+        end)
+        revLoop = false
+        if not ok then print(('[whip_autos] Engine Swap revs stopped: %s'):format(tostring(err))) end
+    end)
+end
+
 --- Holds the car still for Engine Swap (so the throttle revs it), or lets it go. A frozen car's bonnet jumps, so
 --- letting go is immediate and holding waits until the bonnet has stopped, at most 1.5 s.
 ---@param want boolean
@@ -261,6 +312,7 @@ local function holdStill(want)
         FreezeEntityPosition(veh, true)
         frozen = true
         blockShopControls()   -- the throttle may rev it now
+        revWhileHeld(veh)
     end)
 end
 
