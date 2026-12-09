@@ -170,7 +170,12 @@ end
 local function turnWheels(roll)
     ---@cast rig -nil
     local speed = rig.spin * roll * rig.tyreRedline
-    for _, w in ipairs(rig.driven) do SetVehicleWheelRotationSpeed(rig.veh, w.index, DynoLive.drawnSpin(speed / w.radius)) end
+    local asked = rig.asked
+    for n, w in ipairs(rig.driven) do
+        local drawn = DynoLive.drawnSpin(speed / w.radius)
+        SetVehicleWheelRotationSpeed(rig.veh, w.index, drawn)
+        if n == 1 then asked.index, asked.trueW, asked.drawnW = w.index, speed / w.radius, drawn end
+    end
 end
 
 -- ============================================
@@ -314,6 +319,7 @@ end
 local function frame(i)
     ---@cast rig -nil
     local veh, run = rig.veh, rig.run
+    if rig.opts.beforeFrame then rig.opts.beforeFrame(veh, i) end     -- the car as the game left it, before it is set
     local why = keep()
     if why then return why end
     if rig.own then holdGear(run.gear[i]) end
@@ -484,7 +490,9 @@ end
 --- Starts a run on the car this player drives. Its readings fill as it goes (run.count of them so far); its curve and
 --- peaks are there once it has ended. With a dyno bed standing at the car (DynoBay.at), the car is put on it, or
 --- turned away by it: that can wait on the bed's models, so call this from a thread.
----   opts.onFrame(run, i, seconds)   every frame of the run, with the reading the car is at
+---   opts.onFrame(run, i, seconds, asked)  every frame of the run, with the reading the car is at; asked: the first
+---                                   driven wheel's { index, trueW = its run speed, drawnW = as drawn }, rad/s
+---   opts.beforeFrame(veh, i)        every frame of the run, before the car is touched (the test bench reads it)
 ---   opts.onEnd(run, finished, held, why)  once, however it ends. held: how far the car drifted from where it hung
 ---                                   once it was down, { metres, degrees, snaps = the frames it was put back
 ---                                   outright }. why: the sentence the driver was told, '' or nil for none
@@ -519,6 +527,7 @@ function DynoRig.start(veh, opts)
     rig = {
         veh = veh, sim = sim, run = run, car = car, opts = type(opts) == 'table' and opts or {}, turn = me,
         claim = ready.claim, fightSince = 0, fights = 0, fig = fig, model = model, n2o = false,
+        asked = { index = 0, trueW = 0.0, drawnW = 0.0 },     -- the first driven wheel's turning asked for, last frame
         key = seat and seat.bay.key or nil,
         driven = drivenWheels(veh),
         spin = (type(opts) == 'table' and opts.spin == 1) and 1.0 or FORWARD,
@@ -591,7 +600,7 @@ function DynoRig.start(veh, opts)
                     end
                     stop = frame(run.count)
                     if stop then return end
-                    if rig.opts.onFrame then rig.opts.onFrame(run, run.count, t) end
+                    if rig.opts.onFrame then rig.opts.onFrame(run, run.count, t, rig.asked) end
                 end
                 Wait(0)
             end

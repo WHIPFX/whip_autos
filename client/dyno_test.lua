@@ -1,10 +1,11 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [plus] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>, for
+-- /whiplashdyno <run [plus | debug] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>, for
 -- whip.devtools (server/dev.lua asks whip_core, then tells this file).
 --   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `plus` turns the wheels the
---           other way. A nitrous bottle counts for as long as its key is held. On a bed, the car is seated on it.
+--           other way. `debug` prints a line a frame of what the game did with a driven wheel (debugFrames). A
+--           nitrous bottle counts for as long as its key is held. On a bed, the car is seated on it.
 --   bed     stands the dyno bed your car needs under it, on your game only (client/dyno_bed.lua), and sets the car
 --           down on it. With a bed named, that one is stood ahead of the car to look at. `off` takes it away.
 -- And what the dyno is built on, each answered in F8 from the car you drive:
@@ -553,14 +554,76 @@ local function drivenBone(veh)
     return nil
 end
 
-local function testRun(veh, spin)
-    say('--- run ---')
+--- `run debug`: one F8 line a frame, for the first driven wheel. Read before the rig sets anything (beforeFrame), so
+--- it is what the game did with last frame's settings:
+---   t        seconds into the run's clock;  dt  this frame's length
+---   phase    the run's;  gear  the run's gear, the game's gear / its top gear (the rig gives GTA one gear)
+---   clutch   the game's clutch (1 in, 0 out)
+---   revs     asked last frame > the game's now (0.2 idle, 1.0 the limiter)
+---   wheel    asked last frame (as drawn) > the game's turning speed now, rad/s; true = the run's speed this frame
+---   tyre     the game's tyre speed, m/s;  press  its spring's compression (above 0: touching something)
+---   bone     how far the wheel's picture turned since the last frame, degrees (+-180: no telling past half a turn)
+local function debugFrames(veh)
+    local w = nil
+    for _, wheel in ipairs(DynoBay.wheels(veh) or {}) do
+        if wheel.driven then w = wheel break end
+    end
+    if not w then return nil end
+    local canRot, canClutch = has('GetEntityBoneObjectRotation'), has('GetVehicleClutch')
+    local canTyre, canPress = has('GetVehicleWheelSpeed'), has('GetVehicleWheelSuspensionCompression')
+    local now = {}             -- this frame's reading, refilled each frame
+    local lastRot, lastAsk, lastRevs = nil, nil, nil
+    local n, overridden, worst, still = 0, 0, 0.0, 0
+    say('dbg columns: t dt | phase | gear run game/top | clutch | revs asked>game | wheel asked>game (true) | tyre | press | bone')
+    return {
+        before = function(v)
+            now.wheel = GetVehicleWheelRotationSpeed(v, w.index)
+            now.tyre = canTyre and GetVehicleWheelSpeed(v, w.index) or 0.0
+            now.press = canPress and GetVehicleWheelSuspensionCompression(v, w.index) or -1.0
+            now.revs = GetVehicleCurrentRpm(v)
+            now.gear, now.high = GetVehicleCurrentGear(v), GetVehicleHighGear(v)
+            now.clutch = canClutch and GetVehicleClutch(v) or -1.0
+            local rot = canRot and GetEntityBoneObjectRotation(v, w.bone) or nil
+            now.bone = 0.0
+            if rot and lastRot then
+                for _, axis in ipairs({ 'x', 'y', 'z' }) do
+                    local d = (rot[axis] - lastRot[axis] + 180.0) % 360.0 - 180.0
+                    if math.abs(d) > math.abs(now.bone) then now.bone = d end
+                end
+            end
+            lastRot = rot
+        end,
+        after = function(r, i, t, asked)
+            n = n + 1
+            if lastAsk then
+                local off = math.abs(now.wheel - lastAsk)
+                worst = math.max(worst, off)
+                if off > 1.0 then overridden = overridden + 1 end
+            end
+            if math.abs(now.bone) < 0.5 then still = still + 1 end
+            say('dbg %7.3f %.4f | %-5s | %d %d/%d | %.2f | %.3f>%.3f | %7.1f>%7.1f (%7.1f) | %5.1f | %.3f | %+6.1f',
+                t, GetFrameTime(), PHASE[r.phase[i]] or '?', r.gear[i], now.gear, now.high, now.clutch,
+                lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, asked.trueW, now.tyre, now.press, now.bone)
+            lastAsk, lastRevs = asked.drawnW, r.r[i]
+        end,
+        said = function()
+            return ('%d frames; the game had moved the wheel off what was asked (by over 1 rad/s) in %d, at most %.1f rad/s; the wheel\'s picture stood still in %d'):format(
+                n, overridden, worst, still)
+        end,
+    }
+end
+
+local function testRun(veh, spin, debug)
+    say('--- run%s ---', debug and ' (debug)' or '')
     local ended, finished, textAt = false, false, 0
     local drift, stopWhy = nil, nil
     local watch = wheelWatch(veh, drivenBone(veh))
+    local dbg = debug and debugFrames(veh) or nil
     local sheet, car = DynoRig.start(veh, {
         spin = spin,
-        onFrame = function(r, i)
+        beforeFrame = dbg and dbg.before or nil,
+        onFrame = function(r, i, seconds, asked)
+            if dbg then dbg.after(r, i, seconds, asked) end
             if watch and r.phase[i] == Dyno.PULL then watch.frame() end
             local now = GetGameTimer()
             if now - textAt < 250 then return end     -- the text four times a second, not every frame
@@ -587,6 +650,7 @@ local function testRun(veh, spin)
 
     while not ended and going(veh) do Wait(100) end
     say('in the pull, %s', watch and watch.said() or 'this game cannot say whether the wheels turned')
+    if dbg then say('debug: %s', dbg.said()) end
     if drift then
         say('held: it drifted at most %.3f m and %.2f degrees from where it hung, and was put back outright %d times',
             drift.metres, drift.degrees, drift.snaps)
@@ -824,7 +888,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
     elseif what == 'run' then
-        run('run', testRun, option == 'plus' and 1 or nil)
+        run('run', testRun, option == 'plus' and 1 or nil, option == 'debug')
     elseif what == 'bed' then
         option = type(option) == 'string' and option:lower() or nil
         if option == 'off' then
@@ -839,7 +903,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
     elseif what == 'gap' then
         run('gap', testGap)
     else
-        notify('Usage: /whiplashdyno run [plus] · bed [rwd | fwd | awd | off] · read · revs · wheels · gap · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [plus | debug] · bed [rwd | fwd | awd | off] · read · revs · wheels · gap · pull [gear] · stop', 'info')
     end
 end)
 
