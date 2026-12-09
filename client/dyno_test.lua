@@ -1,10 +1,10 @@
 -- ============================================
 -- whip_autos — the dyno's test bench (developer tool)
 -- ============================================
--- /whiplashdyno <run [plus | debug] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>, for
+-- /whiplashdyno <run [back | debug] | bed [rwd | fwd | awd | off] | read | revs | wheels | gap | pull [gear] | stop>, for
 -- whip.devtools (server/dev.lua asks whip_core, then tells this file).
---   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `plus` turns the wheels the
---           other way. `debug` prints a line a frame of what the game did with a driven wheel (debugFrames). A
+--   run     a whole dyno run on the car you drive (client/dyno.lua), its figures in F8. `back` turns the wheels
+--           backwards. `debug` prints a line a frame of what the game did with a driven wheel (debugFrames). A
 --           nitrous bottle counts for as long as its key is held. On a bed, the car is seated on it.
 --   bed     stands the dyno bed your car needs under it, on your game only (client/dyno_bed.lua), and sets the car
 --           down on it. With a bed named, that one is stood ahead of the car to look at. `off` takes it away.
@@ -888,7 +888,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
     elseif what == 'pull' then
         run('pull', testPull, tonumber(option))
     elseif what == 'run' then
-        run('run', testRun, option == 'plus' and 1 or nil, option == 'debug')
+        run('run', testRun, option == 'back' and -1 or nil, option == 'debug')
     elseif what == 'bed' then
         option = type(option) == 'string' and option:lower() or nil
         if option == 'off' then
@@ -903,7 +903,7 @@ RegisterNetEvent('whip_autos:client:dynoTest', function(what, option)
     elseif what == 'gap' then
         run('gap', testGap)
     else
-        notify('Usage: /whiplashdyno run [plus | debug] · bed [rwd | fwd | awd | off] · read · revs · wheels · gap · pull [gear] · stop', 'info')
+        notify('Usage: /whiplashdyno run [back | debug] · bed [rwd | fwd | awd | off] · read · revs · wheels · gap · pull [gear] · stop', 'info')
     end
 end)
 

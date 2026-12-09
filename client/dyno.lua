@@ -26,7 +26,9 @@ DynoRig = {}
 
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 local LIFT = 0.25              -- metres the car hangs off the ground, with no bed under it
-local FORWARD = -1.0           -- the sign of a wheel turning forward
+-- The sign of a wheel turning forward: the game's own engine drives a wheel this way. Turned the other way, the
+-- engine pulls the wheel back toward it every frame (/whiplashdyno run debug shows it).
+local FORWARD = 1.0
 
 -- On a bed: the car is put over its seat, then brought down onto the drum tops as its wheels drop on their springs.
 local HOVER = 0.01             -- metres of air left between a tyre and its drum
@@ -496,7 +498,7 @@ end
 ---   opts.onEnd(run, finished, held, why)  once, however it ends. held: how far the car drifted from where it hung
 ---                                   once it was down, { metres, degrees, snaps = the frames it was put back
 ---                                   outright }. why: the sentence the driver was told, '' or nil for none
----   opts.spin = 1                   the wheels turned the other way (the test bench's, to tell which way is forward)
+---   opts.spin = -1                  the wheels turned backwards (the test bench's, to tell which way is forward)
 --- The driver can get out at any time: the run ends and the car comes down.
 ---@async
 ---@param veh number
@@ -530,7 +532,7 @@ function DynoRig.start(veh, opts)
         asked = { index = 0, trueW = 0.0, drawnW = 0.0 },     -- the first driven wheel's turning asked for, last frame
         key = seat and seat.bay.key or nil,
         driven = drivenWheels(veh),
-        spin = (type(opts) == 'table' and opts.spin == 1) and 1.0 or FORWARD,
+        spin = (type(opts) == 'table' and opts.spin == -1) and -FORWARD or FORWARD,
         -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
         -- revs the game reads off the wheels are the revs set
         tyreRedline = handling(veh, 'fInitialDriveMaxFlatVel') * 1.2 / (3.6 * car.ratio),

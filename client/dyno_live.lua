@@ -17,7 +17,7 @@ DynoLive = {}
 
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
 local PLACES = { 'rwd', 'awd', 'fwd' }
-local FORWARD = -1             -- the sign of a wheel turning forward (client/dyno.lua's)
+local FORWARD = 1              -- the sign of a wheel turning forward (client/dyno.lua's)
 
 --- [key] = { id = the server's for it, car = the model's, look, at = this game's time its clock started, toggles = { { step, on } },
 --- endStep, finished, netId, own = this game's own run, sim, run, p = the next toggle, on = the bottle now,
@@ -61,6 +61,18 @@ end
 -- The car on the bed, on this game
 -- ============================================
 
+--- A frame's length, smoothed: frames come a few milliseconds apart either way, and a limit taken from each one's own
+--- length made the wheel's drawn speed jump from frame to frame.
+local smoothDt, smoothFrame = 1 / 60, -1
+local function frameTime()
+    local n = GetFrameCount()
+    if n ~= smoothFrame then
+        smoothFrame = n
+        smoothDt = smoothDt + (math.min(GetFrameTime(), 0.1) - smoothDt) * 0.05
+    end
+    return math.max(smoothDt, 1 / 240)
+end
+
 --- A wheel's turning speed (radians a second) as it is drawn: no more than Config.Dyno.WheelSpinCap degrees a frame.
 --- Faster, a spoked wheel strobes, as in film: it looks to slow down, stop or run backwards as it speeds up. The drums
 --- have no spokes to strobe, and they, the revs and the readings keep the run's true speed.
@@ -69,7 +81,7 @@ end
 function DynoLive.drawnSpin(speed)
     local cap = tonumber(type(Config.Dyno) == 'table' and Config.Dyno.WheelSpinCap) or 0
     if cap <= 0 then return speed end
-    local most = math.rad(cap) / math.max(GetFrameTime(), 1 / 240)
+    local most = math.rad(cap) / frameTime()
     return math.max(-most, math.min(most, speed))
 end
 

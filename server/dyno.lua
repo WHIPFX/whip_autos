@@ -153,7 +153,7 @@ end
 ---@return table|nil look
 local function lookOf(t)
     if type(t) ~= 'table' then return nil end
-    local look = { tyre = num(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
+    local look = { tyre = num(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or 1) < 0 and -1 or 1, drums = {},
                    carriage = num(t.carriage, -5, 5), turns = {} }
     if not look.tyre then return nil end
     for i = 1, 2 do
