@@ -614,7 +614,7 @@ local function leave()
     here = false
     if #placed == 0 then return end
     DynoRig.stopAll()
-    DynoTie.letAllDown()
+    DynoTie.letAllGo()
     for _, b in ipairs(placed) do DynoBay.remove(b) end
     placed = {}
 end

@@ -6,11 +6,13 @@
 -- until they are tight (server/dyno.lua). Every game hangs the straps' hooks on the bed's eyes (DynoParts.straps).
 -- A tied car stays on its seat, through its runs, until it is let go, held by whichever game has it:
 --   * Nobody at the wheel: it rests on the rollers, and is put back on its seat if something pushes it off.
---   * Its driver at the wheel (their game has it): it hangs a finger's width over the rollers with its weight taken
---     away, as on a run (DynoRig), held where it hangs. Its engine turns its driven wheels freely, as rollers let
---     them, and the drums turn with them; the car goes nowhere.
--- A run on a tied car never wobbles (server/dyno.lua). The rig (client/dyno.lua) takes a hung car from its hold as a
--- run starts (DynoTie.handOver), and gives it back when the run ends (DynoTie.takes).
+--   * Its driver at the wheel (their game has it): it stays on the rollers with its weight on them, and the straps
+--     pull it back toward its seat as it strains against them (strain): two pulls, near its front and rear wheels,
+--     each a stiff spring on how far that end of the car is off its place across the floor, and a damper on how fast
+--     it moves. It lunges a few centimetres and rocks on its springs; it goes nowhere. Up and down, pitch and roll
+--     are its own. The drums turn with its driven wheels.
+-- A run on a tied car never wobbles (server/dyno.lua). The rig (client/dyno.lua) takes the car as a run starts
+-- (DynoTie.handOver), and lets it down onto the rollers when it ends, where the straps hold it again.
 
 DynoTie = {}
 
@@ -19,17 +21,23 @@ local SEAT_NEAR_M, SEAT_NEAR_DEG = 0.02, 0.5
 local SLIDE_GAIN, SLIDE_TOP, SLIDE_TURN_TOP = 4.0, 0.8, 0.6     -- per second; m/s and radians a second at the most
 local REST_MS = 300                  -- how long it is left on its springs before where it sits is read
 local PUSHED_M, PUSHED_DEG = 0.3, 6.0     -- a resting tied car pushed further than this is put back on its seat
-local LOOK_MS = 125                  -- how often the tied cars are looked at while none hangs here
-local SETTLE_MS = 1000               -- a car hung to be revved is brought down onto the drums for this long
+local LOOK_MS = 125                  -- how often the tied cars are looked at while none is driven here
 local DRUM_LAG = 2.5                 -- per second: the drums follow the wheels as a heavy roller does
 local IDLE_R = 0.2                   -- GTA's revs at idle
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 
+-- The straps' pull on a driven tied car (strain): flat out against them, a car moves STRAP_K's worth: about 5 cm
+-- for a pull of 1 g
+local STRAP_K = 220.0                -- per second squared, for each metre an end of the car is off its place
+local STRAP_C = 26.0                 -- per second: the damper, about critical for STRAP_K
+local STRAP_MOST = 1.5               -- m/s: the most an end's speed is changed in a frame
+local IMPULSE_FELT = 0.5             -- a car feels half of an impulse ApplyForceToEntity gives it (measured)
+
 --- [key] = the car tied down on that dyno, as the server says: { id, netId, vehicleId, look = { straps, along,
 --- carZ }, state = 'tying' | 'held' | 'releasing' }
 local ties = {}
---- [veh] = this game's hold on a tied car it has, hung while its driver is at the wheel: { key, bay, seat, hold,
---- settleUntil, drum = the drums' speed, m/s }
+--- [veh] = this game's hold on a tied car it drives: { key, ends = { { y = along the car, tx, ty = its place on the
+--- floor, px, py = where it was last frame } }, drum = the drums' speed, m/s }
 local holds = {}
 local looping = false
 
@@ -48,33 +56,49 @@ end
 -- Holding a tied car
 -- ============================================
 
---- A hung car let down: its weight back, the bed under it again. Never waits.
-local function letDown(veh, h)
-    holds[veh] = nil
-    if DoesEntityExist(veh) then
-        SetEntityVelocity(veh, 0.0, 0.0, 0.0)
-        SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
-        SetVehicleGravity(veh, true)
-        DynoRig.rideLetGo(veh)
-    end
-    local b = h.bay
-    if b and not b.gone and not b.inUse then DynoBay.grip(b, true) end
-end
-
---- A tied car its driver is at the wheel of, hung over the drums to be revved: as a run hangs one (DynoRig), its
---- weight taken away and brought down onto the drum tops over SETTLE_MS.
-local function hang(key, veh, b)
+--- A tied car its driver has just taken the wheel of: the places on the floor of its two ends (its axles), from the
+--- tie's place along the bed, square to it; and the drums its wheels drive set turning.
+local function holdFor(key, veh, b, t)
     local seat = DynoBay.seatFor(veh, b)
     if not seat then return nil end
-    DynoBay.arrange(b, seat)            -- the drums its wheels drive turn
-    DynoBay.grip(b, false)
-    SetVehicleGravity(veh, false)
-    DynoRig.rideHold(veh, seat.wheels)
-    local p = GetEntityCoords(veh)
-    local h = { key = key, bay = b, seat = seat, hold = DynoRig.place(seat.x, seat.y, p.z, 0.0, seat.heading),
-                settleUntil = GetGameTimer() + SETTLE_MS, drum = 0.0 }
+    DynoBay.arrange(b, seat)
+    local front, rear = 1.2, -1.2
+    for _, w in ipairs(seat.wheels) do
+        if w.front then front = w.y else rear = w.y end
+    end
+    local ends = {}
+    for i, y in ipairs({ front, rear }) do
+        local at = DynoBed.world(b.at, b.heading, vector3(0.0, t.look.along + y, 0.0))
+        ends[i] = { y = y, tx = at.x, ty = at.y }
+    end
+    local h = { key = key, ends = ends, drum = 0.0 }
     holds[veh] = h
     return h
+end
+
+--- The straps' pull on a driven tied car, a frame's worth: at each end, a stiff spring on how far it is off its place
+--- across the floor and a damper on how fast it moves there, given as a push at that end at the car's own height.
+--- Half the car's weight is at each end. Up and down, pitch and roll are left to the car and its springs.
+local function strain(veh, h, dt)
+    if dt <= 0.0 or dt > 0.1 then
+        -- a long frame: where its ends were is too old to tell their speed by
+        for _, e in ipairs(h.ends) do e.px = nil end
+        return
+    end
+    local fwd, right, up = GetEntityMatrix(veh)
+    for _, e in ipairs(h.ends) do
+        local p = GetOffsetFromEntityInWorldCoords(veh, 0.0, e.y, 0.0)
+        local ux, uy = 0.0, 0.0
+        if e.px then ux, uy = (p.x - e.px) / dt, (p.y - e.py) / dt end
+        e.px, e.py = p.x, p.y
+        local dx = (STRAP_K * (e.tx - p.x) - STRAP_C * ux) * dt * 0.5
+        local dy = (STRAP_K * (e.ty - p.y) - STRAP_C * uy) * dt * 0.5
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > STRAP_MOST then dx, dy = dx * STRAP_MOST / d, dy * STRAP_MOST / d end
+        -- into the car's own axes, scaled so the car feels all of it (ApplyForceToEntity: its weight times this)
+        ApplyForceToEntity(veh, 1, (dx * right.x + dy * right.y) / IMPULSE_FELT, (dx * fwd.x + dy * fwd.y) / IMPULSE_FELT,
+            (dx * up.x + dy * up.y) / IMPULSE_FELT, 0.0, e.y, 0.0, 0, true, true, true, false, true)
+    end
 end
 
 --- How fast the driven tyres run, m/s, from the revs through the gear the car is in: GTA's revs follow the wheels with
@@ -89,18 +113,9 @@ local function tyreSpeed(veh)
     return r * flat * 1.2 / (3.6 * ratio)
 end
 
---- A frame of a hung tied car: brought down onto the drums, then held where it hangs, the drums turned with its
---- wheels.
-local function hungFrame(veh, h, b, dt, now)
-    h.bay = b
-    if h.settleUntil then
-        if DynoRig.settle(veh, h.seat, h.hold) then return letDown(veh, h) end
-        if now >= h.settleUntil then h.settleUntil = nil end
-    else
-        local _, _, how = DynoRig.pin(veh, h.hold)
-        if how == 'moved' then return letDown(veh, h) end
-        DynoRig.rideKeep(veh)
-    end
+--- A frame of a driven tied car: the straps' pull on it, and the drums turned with its wheels.
+local function heldFrame(veh, h, b, dt)
+    strain(veh, h, dt)
     h.drum = h.drum + (tyreSpeed(veh) - h.drum) * math.min(1.0, DRUM_LAG * dt)
     DynoBay.turn(b, h.drum, dt)
 end
@@ -120,8 +135,8 @@ local function rest(t, veh, b, now)
     end
 end
 
---- One look at every tied car: each this game has is held, hung while this player drives it; a hold on a car no
---- longer tied, gone, or another game's is let go.
+--- One look at every tied car: each this game has is held, the straps pulling on it while this player drives it; a
+--- hold on a car no longer tied, gone, on a run or another game's is let go of.
 local function tick(dt, now)
     local me = PlayerPedId()
     for key, t in pairs(ties) do
@@ -129,21 +144,23 @@ local function tick(dt, now)
         if veh and b and t.state ~= 'releasing' and not DynoRig.has(veh) and NetworkHasControlOfEntity(veh) then
             local h = holds[veh]
             if GetPedInVehicleSeat(veh, -1) == me and not yes(IsEntityDead(me)) then
-                h = h or hang(key, veh, b)
-                if h then hungFrame(veh, h, b, dt, now) end
+                h = h or holdFor(key, veh, b, t)
+                if h then heldFrame(veh, h, b, dt) end
             else
-                if h then letDown(veh, h) end
+                holds[veh] = nil
                 rest(t, veh, b, now)
             end
         end
     end
     for veh, h in pairs(holds) do
         local t = ties[h.key]
-        if not t or t.state == 'releasing' or vehOf(t) ~= veh or not NetworkHasControlOfEntity(veh) then letDown(veh, h) end
+        if not t or t.state == 'releasing' or vehOf(t) ~= veh or DynoRig.has(veh) or not NetworkHasControlOfEntity(veh) then
+            holds[veh] = nil
+        end
     end
 end
 
---- While a car is tied down anywhere: every frame while one hangs here, every LOOK_MS while none does.
+--- While a car is tied down anywhere: every frame while this player drives one, every LOOK_MS while not.
 local function loop()
     if looping then return end
     looping = true
@@ -217,35 +234,16 @@ function DynoTie.of(key)
     return ties[key]
 end
 
---- Every tied car this game hangs, let down: this player left the dynos, or this resource stops. Never waits.
-function DynoTie.letAllDown()
-    for veh, h in pairs(holds) do letDown(veh, h) end
+--- Every tied car this game holds, let go of: this player left the dynos, or this resource stops. Never waits.
+function DynoTie.letAllGo()
+    holds = {}
 end
 
--- ============================================
--- The rig's runs on a tied car (client/dyno.lua)
--- ============================================
-
---- A run starts on this car: the rig hangs it from here, as it hangs now.
+--- A run starts on this car (client/dyno.lua): the rig holds it from here. Once the run lets it down onto the rollers,
+--- the straps hold it again.
 ---@param veh number
 function DynoTie.handOver(veh)
     holds[veh] = nil
-end
-
---- A run on this car has ended: if it is tied down on that bed and this player drives it, its hold takes it on where
---- the rig held it, still hung, and the rig does not let it down.
----@param veh number
----@param seat table  the run's (DynoBay.seatFor's)
----@param hold table  the run's (DynoRig.place's)
----@return boolean taken
-function DynoTie.takes(veh, seat, hold)
-    local key = seat.bay.key
-    local t = ties[key]
-    if not t or t.state == 'releasing' or vehOf(t) ~= veh then return false end
-    if GetPedInVehicleSeat(veh, -1) ~= PlayerPedId() or not NetworkHasControlOfEntity(veh) then return false end
-    holds[veh] = { key = key, bay = seat.bay, seat = seat, hold = hold, drum = 0.0 }
-    loop()
-    return true
 end
 
 -- ============================================
@@ -323,8 +321,3 @@ function DynoTie.release(b)
     if not ok then return false, why or 'The car could not be let go' end
     return true
 end
-
--- This resource stopping: every car this game hangs is let down. (Nothing here waits.)
-AddEventHandler('onResourceStop', function(res)
-    if res == GetCurrentResourceName() then DynoTie.letAllDown() end
-end)

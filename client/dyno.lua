@@ -632,8 +632,6 @@ local function release(r, finished, why)
     local here = DoesEntityExist(veh)
     -- thrown off the rollers already (fling): the car is let be
     local held = here and not r.flung
-    -- a car tied down here that this player drives stays hung, its tie's hold taking it on (client/dyno_tie.lua)
-    local tiedOn = held and r.seat ~= nil and not r.empty and DynoTie.takes(veh, r.seat, r.hold) == true
     if held then
         -- stopped wheels first: a turning wheel set down on the floor throws the car forward
         for _, w in ipairs(r.driven) do DynoWheels.stop(veh, w.index) end
@@ -643,10 +641,10 @@ local function release(r, finished, why)
     giveCarBack(r, here)
     if r.seat then
         -- the bed carries it again, before it has its weight back
-        if not r.flung and not tiedOn then DynoBay.grip(r.seat.bay, true) end
+        if not r.flung then DynoBay.grip(r.seat.bay, true) end
         r.seat.bay.inUse = nil
     end
-    if held and not tiedOn then
+    if held then
         SetVehicleGravity(veh, true)
         DynoRig.rideLetGo(veh)
         -- on a bed it is a finger's width over the drums already, and comes down by itself
@@ -952,7 +950,7 @@ function DynoRig.start(veh, opts)
         Whip.core:BlockControls('dyno', { controls = { BRAKE, HANDBRAKE } })
     end
     local at = GetEntityCoords(veh)
-    -- a tied car this player was revving hangs already: the rig takes it from its tie's hold (client/dyno_tie.lua)
+    -- a tied car's straps stop pulling on it while the rig holds it (client/dyno_tie.lua)
     DynoTie.handOver(veh)
     SetVehicleGravity(veh, false)
     -- moved into place once; from then on it is steered there (DynoRig.pin)
