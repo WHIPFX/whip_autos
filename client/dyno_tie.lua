@@ -19,7 +19,7 @@ local SLIDE_GAIN, SLIDE_TOP, SLIDE_TURN_TOP = 4.0, 0.8, 0.6     -- per second; m
 local REST_MS = 300                  -- how long it is left on its springs before where it sits is read
 local LOOK_MS = 125                  -- how often the tied cars are looked at while none is driven here
 local DRUM_LAG = 2.5                 -- per second: the drums follow the wheels as a heavy roller does
-local IDLE_R = 0.2                   -- GTA's revs at idle
+local IDLE_R = Dyno.IDLE_R           -- GTA's revs at idle
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 
 --- [key] = the car tied down on that dyno, as the server says: { id, netId, look = { straps, along, carZ, floor },
@@ -63,7 +63,7 @@ local function tyreSpeed(veh)
     local ratio = type(GetVehicleGearRatio) == 'function' and GetVehicleGearRatio(veh, gear) or nil
     if not (type(ratio) == 'number' and ratio > 0) then return 0.0 end
     local flat = GetVehicleHandlingFloat(veh, 'CHandlingData', 'fInitialDriveMaxFlatVel')
-    return r * flat * 1.2 / (3.6 * ratio)
+    return r * Dyno.tyreTop(flat, ratio)
 end
 
 --- One look at every tied car: the drums under one this player drives turned with its wheels; one no longer tied,

@@ -47,6 +47,13 @@ PowerTurbo = {
     MAX  = 100.0,     -- the top of the gauge
     PSI_LOW  = -3,    -- what the gauge reads at 0 (vacuum: off the throttle) ...
     PSI_HIGH = 30,    -- ... and at MAX
+    -- How boost builds and goes, on the road (client/power/turbo.lua) and on the dyno (shared/dyno.lua):
+    SPOOL_FLOOR = 0.12,   -- it spools at the stage's rate × the throttle × (this + the rest × revs²): GTA's revs are
+                          -- 0.2 at idle, so about six times slower there than at the limiter
+    BLOWOFF_S = 0.3,      -- off the throttle, the blow-off valve dumps it all in this long
+    SETTLE_S = 1.0,       -- easing off (still on the throttle), the wastegate trims full boost to none in this long
+    GTA_SLOT = 18,        -- GTA's own turbo part, a mod slot: on with any stage (client/catalogue.lua) ...
+    GTA_PART = 0.1,       -- ... and the drive force it adds on top of the engine upgrades (measured on the dyno)
     rows = {
         { key = 'Turbo.TorquePerPsi', type = 'number', min = 0, max = 0.1, unit = '×', label = 'Torque per psi',
           help = 'Extra engine torque per psi of full boost: 0.03 is 3%, so a 15 psi turbo adds 45% and a 30 psi one 90%. 0: no extra torque; a turbo is then only GTA\'s own small turbo part and its sound.' },

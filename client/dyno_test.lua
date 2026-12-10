@@ -18,7 +18,7 @@
 --           gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
 -- Nothing here is part of the shop, and none of it runs until typed.
 
-local ENGINE_SLOT, TURBO_SLOT = 11, 18      -- GTA's mod slots: engine upgrades, and its own turbo part (on or off)
+local ENGINE_SLOT, TURBO_SLOT = 11, PowerTurbo.GTA_SLOT      -- GTA's mod slots: engine upgrades, and its own turbo part
 local GRAVITY = 9.81
 local ACCELERATE = 71                      -- INPUT_VEH_ACCELERATE
 

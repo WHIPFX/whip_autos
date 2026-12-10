@@ -28,8 +28,7 @@
 DynoRig = {}
 
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
-local TURBO_SLOT = 18          -- GTA's own turbo part (a mod slot)
-local TURBO_PART = 0.1         -- the drive force it adds, on top of the engine upgrades (measured)
+local TURBO_SLOT, TURBO_PART = PowerTurbo.GTA_SLOT, PowerTurbo.GTA_PART     -- GTA's own turbo part, and its push
 local LIFT = 0.25              -- metres the car hangs off the ground, with no bed under it (the test bench's)
 local FORWARD = DynoWheels.FORWARD
 
@@ -61,9 +60,6 @@ local CONTROL_MS = 1000        -- this long without control of the car (another 
 local CHECK_MS = 100           -- how often a run asks the things that end it that a frame or two late does not matter
 local MOVED_WHY = 'The vehicle was moved off the dyno'
 
---- An engine's rev range in rpm when whip_core cannot say it: one from before GetVehicleRevRange.
-local IDLE_RPM, LIMITER_RPM = 800, 8000
-
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
 local function yes(v) return v == true or v == 1 end
 
@@ -83,18 +79,12 @@ local function handling(veh, field)
     return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
 end
 
---- The car's gears: each one's ratio, first to top. One gear of 1.0 for a game that cannot say. Read with the gearbox
---- computer paused (GearboxPause), which gives the car back its own gears.
+--- The car's gears: each one's ratio, first to top (GearboxRead). One gear of 1.0 for a game that cannot say. Read
+--- with the gearbox computer paused (GearboxPause), which gives the car back its own gears.
 ---@return number[] ratios
 local function gearRatios(veh)
-    if not gearsOk then return { 1.0 } end
-    local high, out = GetVehicleHighGear(veh), {}
-    for g = 1, (type(high) == 'number' and high or 0) do
-        local r = GetVehicleGearRatio(veh, g)
-        if type(r) ~= 'number' or r <= 0 then return { 1.0 } end
-        out[g] = r
-    end
-    return #out > 0 and out or { 1.0 }
+    local box = GearboxRead(veh)
+    return box and box.ratio or { 1.0 }
 end
 
 --- The engine's rev range in rpm, as whip's rev dial has it: by the engine, so an engine swap moves it, and worked
@@ -107,7 +97,7 @@ local function revRange(veh)
             return range.idle * 1000, range.max * 1000
         end
     end
-    return IDLE_RPM, LIMITER_RPM
+    return Dyno.IDLE_RPM, Dyno.LIMITER_RPM
 end
 
 --- The roller's weight for this kind of vehicle (Config.Dyno), kept sane.
@@ -520,27 +510,14 @@ local function keep(r)
     return nil
 end
 
---- The rev dial shows `gear` (nil: the game's again). Asked at the run's end too, when whip_core may be the reason it
---- ended: a whip_core that is not there is not asked.
-local function showGear(veh, gear)
-    if not Whip.isReady() then return end
-    pcall(function() Whip.core:SetVehicleDialGear({ entity = veh }, gear) end)
-end
-
---- The car held in `gear`, the way the gearbox computer holds one (client/power/gearbox.lua): GTA is given one gear
---- and that gear the wanted one's ratio. Asking GTA's own box for a gear does not hold: it puts its own back within
---- a few frames, and every change it makes is a gear change to the turbo, which dumps boost for it.
+--- The car held in the run's `gear`, as the gearbox computer holds one (GearboxHold, client/power/gearbox.lua), and
+--- the rev dial showing it.
 local function holdGear(r, gear)
-    local veh = r.veh
-    if r.inGear ~= gear or GetVehicleHighGear(veh) ~= 1 then
-        SetVehicleHighGear(veh, 1)
-        SetVehicleGearRatio(veh, 1, r.car.ratios[gear] + 0.0)
-        if r.inGear ~= gear then showGear(veh, gear) end
+    local changed = r.inGear ~= gear
+    GearboxHold(r.veh, r.car.ratios[gear], changed)
+    if changed then
+        GearboxShowGear(r.veh, gear)
         r.inGear = gear
-    end
-    if GetVehicleCurrentGear(veh) ~= 1 then
-        SetVehicleNextGear(veh, 1)
-        SetVehicleCurrentGear(veh, 1)
     end
 end
 
@@ -585,16 +562,12 @@ end
 local function giveCarBack(r, here)
     if r.carBack then return end
     r.carBack = true
-    if here and r.own then
-        -- its own gearbox back, in first
-        SetVehicleGearRatio(r.veh, 1, r.own.first + 0.0)
-        SetVehicleHighGear(r.veh, r.own.high)
-    end
+    if here and r.own then GearboxRestore(r.veh, r.own.high, r.own.first, nil) end      -- its own gearbox back
     -- once the car has its own gears again: the gearbox computer reads them when it takes a car
     if not r.empty then GearboxPause(false) end
     if not r.empty and r.autoNos then NitrousPause(false) end
     if not r.empty then pcall(function() Whip.core:UnblockControls('dyno') end) end
-    if here and r.own then showGear(r.veh, nil) end
+    if here and r.own then GearboxShowGear(r.veh, nil) end
 end
 
 --- The car comes off the rollers (the server judged its wobble not stopped in time): the bed carries it again, it
@@ -952,7 +925,7 @@ function DynoRig.start(veh, opts)
         spin = (type(opts) == 'table' and opts.spin == -1) and -FORWARD or FORWARD,
         -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
         -- revs the game reads off the wheels are the revs set
-        tyreRedline = car.gearFlatVel * 1.2 / (3.6 * car.ratio),
+        tyreRedline = Dyno.tyreTop(car.gearFlatVel, car.ratio),
         -- the car's gearbox as GTA has it, put back when the run ends; nil for a game that cannot hold a gear
         own = gearsOk and { high = GetVehicleHighGear(veh), first = GetVehicleGearRatio(veh, 1) } or nil,
     }

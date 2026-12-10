@@ -48,7 +48,7 @@ local lastId = 0
 --- run in place of the power pull) }. Kept while the server runs; a run takes them as it claims its dyno, so a change
 --- goes to the next run.
 local settings = {}
-local NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
+local NO_SETTINGS = Dyno.NO_SETTINGS
 
 --- A dyno's place as /whip has it now: where its bed stands and which way it faces, or nil.
 ---@return vector3|nil at, number heading
@@ -201,30 +201,20 @@ local function bottleTake(vehicleId, seconds)
     end
 end
 
---- A run's own copy stepped to `upTo`, its bottle opened and shut and cut short at the steps it was, as every game
---- steps it (Dyno.replay's way); one marked `redo` is worked out again from its start first.
-local function stepBill(r, upTo)
-    local b = r.bill
-    if b.redo then b.sim, b.p, b.on, b.redo = Dyno.begin(Dyno.carOf(r.car), r.settings), 1, false, false end
-    local sim = b.sim
-    local run = sim.run
-    while run.count < upTo do
-        local k = run.count + 1
-        while r.toggles[b.p] and r.toggles[b.p].step <= k do
-            b.on = r.toggles[b.p].on == true
-            b.p = b.p + 1
-        end
-        if r.cutStep and k >= r.cutStep and not run.cut then sim.cut() end
-        if r.crashStep and k >= r.crashStep and not run.crash then sim.crash() end
-        if not sim.step(b.on) then break end
-    end
+--- Has a run's own copy been worked out past `step`? A change heard at that step (a toggle, a cut, a crash) means it
+--- is worked out again from its start.
+local function billedPast(r, step)
+    return r.bill ~= nil and r.bill.f.run.count >= step
 end
 
---- What a run's auto nitrous has burned up to `upTo`, taken off the bottle less what was taken already.
+--- What a run's auto nitrous has burned up to `upTo`, taken off the bottle less what was taken already. Its own copy
+--- is stepped from its record as every game steps it (Dyno.follow); one marked `redo`, or past `upTo`, is worked out
+--- again from its start first.
 local function billTo(r, upTo)
-    if r.bill.sim.run.count > upTo then r.bill.redo = true end     -- billed past its end: worked out again
-    stepBill(r, upTo)
-    local used = r.bill.sim.run.autoNitrous
+    local b = r.bill
+    if b.redo or b.f.run.count > upTo then b.f, b.redo = Dyno.follow(Dyno.carOf(r.car), r.settings, r), false end
+    b.f.to(upTo)
+    local used = b.f.run.autoNitrous
     bottleTake(r.vehicleId, used - r.bill.billed)
     r.bill.billed = used
 end
@@ -257,7 +247,7 @@ end
 local function startBill(r)
     local s = r.settings
     if not (s and s.nosRpm > 0 and s.bottle > 0 and r.vehicleId) then return end
-    r.bill = { sim = Dyno.begin(Dyno.carOf(r.car), s), p = 1, on = false, billed = 0.0 }
+    r.bill = { f = Dyno.follow(Dyno.carOf(r.car), s, r), billed = 0.0 }
     billLoop()
 end
 
@@ -497,7 +487,7 @@ local function judge(place, r)
     SetTimeout(CRASH_WAIT_MS, function()
         if runs[place] ~= r or r.crashStep or r.endStep then return end
         r.crashStep = w.crash
-        if r.bill and r.bill.sim.run.count >= r.crashStep then r.bill.redo = true end
+        if billedPast(r, r.crashStep) then r.bill.redo = true end
         tellAll(place)
     end)
 end
@@ -533,7 +523,7 @@ local function onCrashed(source, _, place, step)
     local r = runs[place]
     if not r or r.endStep or r.source ~= source or r.crashStep or not r.crashAsked then return end
     r.crashStep = math.max(r.wobble.crash, stepOf(r, step))
-    if r.bill and r.bill.sim.run.count >= r.crashStep then r.bill.redo = true end
+    if billedPast(r, r.crashStep) then r.bill.redo = true end
     tellAll(place)
 end
 
@@ -553,7 +543,7 @@ local function onNitrous(source, _, place, step, on)
     step = stepOf(r, step)
     if last and step < last.step then step = last.step end
     r.toggles[#r.toggles + 1] = { step = step, on = on }
-    if r.bill and r.bill.sim.run.count >= step then r.bill.redo = true end     -- heard after it was billed past
+    if billedPast(r, step) then r.bill.redo = true end     -- heard after it was billed past
     TriggerClientEvent('whip_autos:client:dynoNitrous', -1, place, step, on)
 end
 
@@ -563,7 +553,7 @@ local function onCut(source, _, place, step)
     if not r or r.cutStep then return end
     r.cutStep = stepOf(r, step)
     -- its nitrous billed past the cut: worked out again (what it took past it goes back)
-    if r.bill and r.bill.sim.run.count >= r.cutStep then r.bill.redo = true end
+    if billedPast(r, r.cutStep) then r.bill.redo = true end
     tellAll(place)
 end
 
@@ -589,7 +579,7 @@ end
 
 --- 'whip_autos:server:dynoSettings': whoever is at a dyno sets its settings for the runs to come; every game is told.
 local function onSettings(_, _, place, buildBoost, nosRpm, road)
-    settings[place] = { buildBoost = buildBoost == true, nosRpm = nosRpm, road = road == true }
+    settings[place] = Dyno.cleanSettings({ buildBoost = buildBoost, nosRpm = nosRpm, road = road })
     TriggerClientEvent('whip_autos:client:dynoSettings', -1, place, settings[place])
     return true
 end

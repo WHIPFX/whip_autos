@@ -15,7 +15,7 @@
 
 DynoParts = {}
 
-local MPH = 2.236936
+local MPH = Dyno.MPH
 local OIL_IDLE, OIL_TOP = 20.0, 65.0   -- psi: the oil pressure with the engine still, and on the limiter
 --- How quickly each needle follows its reading: the share of the gap closed each second, as a rate.
 local NEEDLE_RATE = { rpm = 12.0, boost = 8.0, hp = 8.0, torque = 8.0, oil = 3.0, speed = 6.0 }

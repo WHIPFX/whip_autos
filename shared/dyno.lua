@@ -31,6 +31,7 @@ Dyno = {}
 
 local GRAVITY, WATTS_PER_HP, HP_RPM = 9.81, 745.7, 5252
 local IDLE_R = 0.2             -- GTA's revs at idle
+Dyno.IDLE_R = IDLE_R
 local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
 local STEP = 1 / 120           -- seconds a step
@@ -61,6 +62,42 @@ function Dyno.gearRatios(count)
     return Dyno.GEAR_RATIOS[math.min(math.floor(count), #Dyno.GEAR_RATIOS)]
 end
 
+--- GTA's top gear: the last of every count (Dyno.GEAR_RATIOS).
+local TOP_RATIO = 0.9
+local MPH = 2.236936
+Dyno.MPH = MPH                  -- miles an hour in a metre a second
+--- An engine's rev range in rpm when whip_core cannot say (before GetVehicleRevRange): idle and the limiter.
+Dyno.IDLE_RPM, Dyno.LIMITER_RPM = 800, 8000
+
+--- How fast the tyre turns, m/s at its tread, with the engine on the limiter in a gear of `ratio`, for its
+--- fInitialDriveMaxFlatVel (km/h): GTA's top speed is that × 1.2 in its top gear of 0.9 (measured).
+---@param flatVel number
+---@param ratio number
+---@return number
+function Dyno.tyreTop(flatVel, ratio)
+    return flatVel * 1.2 / (3.6 * ratio)
+end
+
+--- An engine's power at its peak as the dyno reads it, hp at the wheels: its drive force (as fitted) × the car's
+--- weight × g, through the top gear, at FALL_FROM of its top-gear speed on the limiter, where GTA's flat push starts
+--- to fall. The engine list reads engines this way (server/engines.lua).
+---@param force number  fInitialDriveForce, as fitted
+---@param mass number  kg
+---@param flatVel number  fInitialDriveMaxFlatVel, km/h
+---@return number hp
+function Dyno.peakHp(force, mass, flatVel)
+    return force * mass * GRAVITY * TOP_RATIO * FALL_FROM * Dyno.tyreTop(flatVel, TOP_RATIO) / WATTS_PER_HP
+end
+
+--- An engine's torque at its power's peak, lb-ft, for a limiter of `limiter` rpm: its push is flat up to FALL_FROM of
+--- the revs, so its power there over those rpm. The engine list reads engines this way (client/tuning.lua).
+---@param hp number
+---@param limiter number  rpm
+---@return number lbft
+function Dyno.peakTorque(hp, limiter)
+    return hp * HP_RPM / (FALL_FROM * limiter)
+end
+
 -- The spin up: from rest in first, up through every gear to the top one
 local SPIN_THROTTLE = 0.7      -- how far the pedal is down for it
 local LAUNCH_R = 0.3           -- the revs the clutch is slipped at, pulling the roller away from rest ...
@@ -70,8 +107,8 @@ local HOLD_SECONDS = 1.0       -- at the cruise in top gear, before the foot goe
 local LIMITER_SECONDS = 0.3    -- held on the limiter before lifting
 local LOSS_SHARE = 0.04        -- the roller's own drag, as a share of the engine's flat push
 
--- How boost builds and goes, as client/power/turbo.lua has it on the road (SPOOL_FLOOR, BLOWOFF_RATE, SETTLE_RATE)
-local SPOOL_FLOOR, BLOWOFF_SECONDS, SETTLE_SECONDS = 0.12, 0.3, 1.0
+-- How boost builds and goes, as on the road (shared/power.lua PowerTurbo)
+local SPOOL_FLOOR, BLOWOFF_SECONDS, SETTLE_SECONDS = PowerTurbo.SPOOL_FLOOR, PowerTurbo.BLOWOFF_S, PowerTurbo.SETTLE_S
 
 -- The coast
 local COAST_RATE = 0.36        -- the roller's speed lost a second, as a share of its speed on the limiter
@@ -112,6 +149,18 @@ end
 local BUILD_MOST = 20.0
 --- The highest auto nitrous rpm a dyno's settings take (0 is off).
 Dyno.MOST_NOS_RPM = 12000
+
+--- A dyno's settings with nothing set.
+Dyno.NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
+
+--- A dyno's settings as the server keeps them and every game reads them: build boost, auto nitrous from an rpm (0:
+--- off) and the road run.
+---@return table settings  { buildBoost, nosRpm, road }
+function Dyno.cleanSettings(s)
+    s = type(s) == 'table' and s or {}
+    return { buildBoost = s.buildBoost == true, road = s.road == true,
+             nosRpm = math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(tonumber(s.nosRpm) or 0))) }
+end
 
 local function torqueShare(r)
     if r <= FALL_FROM then return 1.0 end
@@ -180,7 +229,6 @@ local ROAD_STALL_S, ROAD_STALL_MS2 = 2.0, 0.1       -- gaining less than this fo
 local ROAD_MOST_S = 50.0
 local ROAD_LAUNCH_R = 0.55       -- the revs a launch from idle slips the clutch at (shown only)
 local ROAD_TRACE_S = 0.1         -- seconds between the run's readings as a screen draws it
-local MPH = 2.236936
 
 --- The marks a road run is timed to, in mph.
 Dyno.ROAD_MARKS = { 30, 60, 100 }
@@ -197,7 +245,7 @@ local function roadBegin(car, s)
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
     local gearFlat = tonumber(car.gearFlatVel) or car.flatVel
-    local function vmaxIn(g) return gearFlat * 1.2 / (3.6 * ratios[g]) end
+    local function vmaxIn(g) return Dyno.tyreTop(gearFlat, ratios[g]) end
     local vmaxTop = vmaxIn(top)
     local turbo = type(car.turbo) == 'table' and car.turbo or nil
     local gain = turbo and turbo.gain or 0.0
@@ -409,7 +457,7 @@ function Dyno.begin(car, settings)
     local top = #ratios
     local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
     --- m/s at the roller when the engine is on the limiter in gear `g`
-    local function redlineIn(g) return car.flatVel * 1.2 / (3.6 * ratios[g]) end
+    local function redlineIn(g) return Dyno.tyreTop(car.flatVel, ratios[g]) end
     local redline = redlineIn(top)                           -- in top gear, the pull's
     local push = base * ratios[top]
     local drag = LOSS_SHARE * push
@@ -659,31 +707,33 @@ function Dyno.simulate(car, nitrous, settings)
     return sim.finish()
 end
 
---- A run's own steps again, as every game works it out: its bottle opened and shut at the steps it was (`toggles`,
---- { { step, on } } in order), cut before `cutStep`, ended at `endStep`, the car off the rollers before `crashStep`.
---- Answers the run, finished. The server works a run out again this way to bill what auto nitrous burned of the real
---- bottle.
+--- Another game's run worked out from its record, a step at a time, as every game and the server work it out:
+--- `rec` = { toggles = { { step, on } } in order, cutStep, crashStep }, read as it grows. Answers { sim, run, to }:
+--- to(upTo) steps the run up to step `upTo`, the bottle opened and shut, the run cut short and the car off the rollers
+--- at the steps the record says, and answers false once the run has ended. client/dyno_live.lua shows other games'
+--- runs this way, and server/dyno.lua bills what auto nitrous burned of the real bottle.
 ---@param car table
 ---@param settings table|nil
----@param toggles table
----@param cutStep integer|nil
----@param endStep integer
----@param crashStep integer|nil
----@return table run
-function Dyno.replay(car, settings, toggles, cutStep, endStep, crashStep)
+---@param rec table
+---@return { sim: table, run: table, to: fun(upTo: integer): boolean }
+function Dyno.follow(car, settings, rec)
     local sim = Dyno.begin(car, settings)
-    local run, on, p = sim.run, false, 1
-    while run.count < endStep do
-        local k = run.count + 1
-        while toggles[p] and toggles[p].step <= k do
-            on = toggles[p].on == true
-            p = p + 1
+    local run, p, on = sim.run, 1, false
+    local function to(upTo)
+        local toggles = rec.toggles
+        while run.count < upTo do
+            local k = run.count + 1
+            while toggles[p] and toggles[p].step <= k do
+                on = toggles[p].on == true
+                p = p + 1
+            end
+            if rec.cutStep and k >= rec.cutStep and not run.cut then sim.cut() end
+            if rec.crashStep and k >= rec.crashStep and not run.crash then sim.crash() end
+            if not sim.step(on) then return false end
         end
-        if cutStep and k >= cutStep and not run.cut then sim.cut() end
-        if crashStep and k >= crashStep and not run.crash then sim.crash() end
-        if not sim.step(on) then break end
+        return true
     end
-    return sim.finish()
+    return { sim = sim, run = run, to = to }
 end
 
 -- ============================================

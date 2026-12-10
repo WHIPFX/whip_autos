@@ -141,23 +141,73 @@ end
 ---@type WhipAutosGearCar|nil
 local car = nil
 
---- The car's gearbox as GTA has it: its gears and their ratios. nil, why when it cannot be driven.
-local function readGearbox(veh, high)
+-- Holding a gear. GTA's own box does not stay in a gear it is asked for: it puts its own back within a few frames,
+-- and every change it makes is a gear change to the turbo, which dumps boost for it. So a gear is held by giving GTA
+-- one gear with the wanted gear's ratio. The computer drives a car this way, and so does the dyno (client/dyno.lua).
+
+--- A car's gearbox as GTA has it: { high = its gears, ratio = { [gear] = its ratio } } (`high` given: that many), or
+--- false and why.
+---@param veh number
+---@param high integer|nil
+---@return table|false box, string|nil why
+function GearboxRead(veh, high)
+    if not gearsOk then return false, 'this game has no gear natives' end
     high = high or GetVehicleHighGear(veh)
-    if type(high) ~= 'number' or high < 2 then return nil, 'it has one gear' end
+    if type(high) ~= 'number' or high < 1 then return false, 'it has no gears' end
     local ratio = {}
     for g = 1, high do
         local r = GetVehicleGearRatio(veh, g)
-        if type(r) ~= 'number' or r <= 0 then return nil, ('gear %d has no ratio'):format(g) end
+        if type(r) ~= 'number' or r <= 0 then return false, ('gear %d has no ratio'):format(g) end
         ratio[g] = r
     end
     return { high = high, ratio = ratio }
 end
 
---- The rev dial shows `gear` (nil: the game's again).
-local function showGear(veh, gear)
+--- A car held in a gear of `ratio`: GTA's box given one gear, of that ratio, and put in it. `set`: the ratio is written
+--- (the gear changed); otherwise only what GTA moved is put back, so it costs two natives a frame.
+---@param veh number
+---@param ratio number
+---@param set boolean|nil
+function GearboxHold(veh, ratio, set)
+    if set or GetVehicleHighGear(veh) ~= 1 then
+        SetVehicleHighGear(veh, 1)
+        SetVehicleGearRatio(veh, 1, ratio + 0.0)
+    end
+    if GetVehicleCurrentGear(veh) ~= 1 then
+        SetVehicleNextGear(veh, 1)
+        SetVehicleCurrentGear(veh, 1)
+    end
+end
+
+--- A held car given its own box back (`high` gears, the first of ratio `first`), going on in `gear` if it is going
+--- forward (nil: the gear GTA's box picks).
+---@param veh number
+---@param high integer
+---@param first number
+---@param gear integer|nil
+function GearboxRestore(veh, high, first, gear)
+    SetVehicleGearRatio(veh, 1, first + 0.0)
+    SetVehicleHighGear(veh, high)
+    if gear and GetVehicleCurrentGear(veh) >= 1 then
+        SetVehicleNextGear(veh, gear)
+        SetVehicleCurrentGear(veh, gear)
+    end
+end
+
+--- The rev dial shows `gear` (nil: the game's again). A whip_core that is not there is not asked.
+---@param veh number
+---@param gear integer|nil
+function GearboxShowGear(veh, gear)
     if GetResourceState('whip_core') ~= 'started' then return end
     pcall(function() exports.whip_core:SetVehicleDialGear({ entity = veh }, gear) end)
+end
+local showGear = GearboxShowGear
+
+--- The car's gearbox as GTA has it, for the computer to drive: nil, why when it has one gear.
+local function readGearbox(veh, high)
+    local box, why = GearboxRead(veh, high)
+    if box and box.high < 2 then return false, 'it has one gear' end
+    return box, why
 end
 
 --- Gear 1 gets the ratio of the gear wanted, if it has not already.
@@ -229,15 +279,8 @@ local function giveBack(why)
     endShift()
     check = nil
     if DoesEntityExist(c.veh) then
-        pcall(function()
-            SetVehicleGearRatio(c.veh, 1, c.ratio[1] + 0.0)
-            SetVehicleHighGear(c.veh, c.high)
-            -- Going forward, from the gear it was really in: GTA's box goes on from there.
-            if GetVehicleCurrentGear(c.veh) >= 1 then
-                SetVehicleNextGear(c.veh, c.want)
-                SetVehicleCurrentGear(c.veh, c.want)
-            end
-        end)
+        -- going forward, from the gear it was really in: GTA's box goes on from there
+        pcall(GearboxRestore, c.veh, c.high, c.ratio[1], c.want)
         showGear(c.veh, nil)
     end
     say('GTA\'s own box again (%s)', why)

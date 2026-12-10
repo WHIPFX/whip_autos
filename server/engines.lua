@@ -40,18 +40,14 @@ function Engines.data(model)
 end
 
 --- An engine's horsepower, worked out from its handling (GTA keeps none) as the dyno reads it at its peak
---- (shared/dyno.lua): the drive force × the donor's weight (which an engine swap carries over: TuningEngineSet)
---- × g × 0.9 (the top gear), pushing at 80% of the top-gear redline speed (fInitialDriveMaxFlatVel × 1.2 ÷ 0.9
---- km/h), where GTA's flat push starts to fall. Its torque goes by its rev range, which each player's game knows
---- (client/tuning.lua). nil when engines.json lacks a figure.
+--- (Dyno.peakHp), with the donor's weight (which an engine swap carries over: TuningEngineSet). Its torque goes by its
+--- rev range, which each player's game knows (client/tuning.lua). nil when engines.json lacks a figure.
 ---@return integer|nil hp
 local function power(e)
     local drive = type(e.drive) == 'table' and e.drive or {}
     local force, flatVel, mass = tonumber(drive.fInitialDriveForce), tonumber(drive.fInitialDriveMaxFlatVel), tonumber(e.mass)
     if not force or not flatVel or not mass then return nil end
-    local metresPerSecond = 0.8 * flatVel * 1.2 / 0.9 / 3.6
-    local watts = force * mass * 9.81 * 0.9 * metresPerSecond
-    return math.floor(watts / 745.7 + 0.5)
+    return math.floor(Dyno.peakHp(force, mass, flatVel) + 0.5)
 end
 
 --- Every engine the shop lists, sorted by label.

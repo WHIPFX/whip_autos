@@ -15,15 +15,12 @@
 local BOOST_MAX  = PowerTurbo.MAX
 local BOOST_IDLE = PowerTurbo.IDLE
 
---- Spool rate: the stage's spoolPeak × the throttle × (SPOOL_FLOOR + the rest × revs²), GTA rpm being
---- 0.2 at idle and 1.0 at the limiter. So about six times slower at idle than at the limiter.
-local SPOOL_FLOOR = 0.12
-
---- Lifting off: the blow-off valve dumps the lot in a third of a second.
-local BLOWOFF_RATE = BOOST_MAX / 0.3
-
---- Easing off (throttle down, but less): the wastegate trims boost to the new target.
-local SETTLE_RATE = BOOST_MAX / 1.0
+--- Spool rate: the stage's spoolPeak × the throttle × (SPOOL_FLOOR + the rest × revs²). Lifting off, the blow-off
+--- valve dumps the lot; easing off (throttle down, but less), the wastegate trims boost to the new target. The dyno
+--- builds and loses boost the same way (shared/power.lua PowerTurbo, shared/dyno.lua).
+local SPOOL_FLOOR = PowerTurbo.SPOOL_FLOOR
+local BLOWOFF_RATE = BOOST_MAX / PowerTurbo.BLOWOFF_S
+local SETTLE_RATE = BOOST_MAX / PowerTurbo.SETTLE_S
 
 --- A foot this far down or less is off the throttle.
 local THROTTLE_OFF = 0.05

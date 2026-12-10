@@ -36,7 +36,7 @@ local PROBE_MS, PROBE_SPARE, PROBE_RADIUS, PROBE_UP = 250, 25.0, 0.5, 1.0
 local BRAKE_DECEL = 5.0           -- m/s² the car is reckoned to stop at, to brake before the straight's end
 local SIDE_LIMIT, TURN_LIMIT = 12.0, 35.0   -- metres off the line, degrees off its heading: the run is called off
 local ACCELERATE, BRAKE, STEER = 71, 72, 59
-local MPH = 2.236936
+local MPH = Dyno.MPH
 local START_MS = 10000            -- how long the engine is given to start: the key reaches the ignition from the server
 local CALIBRATION_KEY = 'calibration'
 
@@ -209,7 +209,7 @@ local function runOne(n, c, start)
     SetVehicleOnGroundProperly(veh)
     SetVehicleModKit(veh, 0)
     SetVehicleMod(veh, 11, (c.engine or 0) - 1, false)
-    ToggleVehicleMod(veh, 18, c.gtaTurbo == true)
+    ToggleVehicleMod(veh, PowerTurbo.GTA_SLOT, c.gtaTurbo == true)
     -- Started as its driver starts it, with the ignition (scroll up): whip_core owns the engine of the car this player
     -- sits in, keeps it off until the server's key is in, and turns a native start off again on its next pass.
     local startBy = GetGameTimer() + START_MS

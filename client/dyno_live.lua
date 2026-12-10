@@ -22,8 +22,8 @@ local DELAY = 0.5              -- seconds another game's run is shown behind its
 --- [key] = { id, by = the server id of the game running it, car = the model's, look, at = this game's time its clock
 --- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, crashStep = the step its car
 --- came off the rollers before, wobble (Dyno.checkWobble's: a car not tied down), endStep, finished, netId;
---- while it is worked out here: sim, run, p = the next toggle, on = the bottle now, cutDone, crashDone = the cut and
---- the crash made, shown = its start told to the screen, drawn = its end told; veh, wheels, light = another
+--- while it is worked out here: follow (Dyno.follow's, on this record), sim and run (its), shown = its start told to
+--- the screen, drawn = its end told; veh, wheels, light = another
 --- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
 --- server's record of it once ended }
 local runs = {}
@@ -81,29 +81,11 @@ end
 --- has played to its end.
 local function catchUp(r, upTo)
     if not r.sim then
-        r.sim = Dyno.begin(r.car, r.settings)
-        r.run, r.p, r.on, r.cutDone, r.crashDone = r.sim.run, 1, false, false, false
+        -- the record itself is what is followed: a toggle, a cut or a crash heard later is read from it
+        r.follow = Dyno.follow(r.car, r.settings, r)
+        r.sim, r.run = r.follow.sim, r.follow.run
     end
-    local run, toggles = r.run, r.toggles
-    while run.count < upTo do
-        local k = run.count + 1
-        while toggles[r.p] and toggles[r.p].step <= k do
-            r.on = toggles[r.p].on
-            r.p = r.p + 1
-        end
-        -- stopped short where its game stopped it: the coast from that step on
-        if r.cutStep and not r.cutDone and k >= r.cutStep then
-            r.cutDone = true
-            r.sim.cut()
-        end
-        -- its car off the rollers: the emergency stop from that step on
-        if r.crashStep and not r.crashDone and k >= r.crashStep then
-            r.crashDone = true
-            r.sim.crash()
-        end
-        if not r.sim.step(r.on) then return false end
-    end
-    return true
+    return r.follow.to(upTo)
 end
 
 --- Is a run's car wobbling at its latest step: past its wobble's start, not stopped or off the rollers?
@@ -311,20 +293,18 @@ end)
 -- Each dyno's settings (server/dyno.lua)
 -- ============================================
 
-local NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
 local dynoSettings = {}     -- [key] = { buildBoost, nosRpm, road }, as the server last said
 
 local function keepSettings(key, s)
     if not DynoBed.PLACE[key] or type(s) ~= 'table' then return end
-    dynoSettings[key] = { buildBoost = s.buildBoost == true, nosRpm = math.floor(tonumber(s.nosRpm) or 0),
-                          road = s.road == true }
+    dynoSettings[key] = Dyno.cleanSettings(s)
 end
 
 --- The dyno `key`'s settings, for the runs to come.
 ---@param key string
 ---@return table settings  { buildBoost, nosRpm (0: off), road }
 function DynoLive.settingsOf(key)
-    return dynoSettings[key] or NO_SETTINGS
+    return dynoSettings[key] or Dyno.NO_SETTINGS
 end
 
 RegisterNetEvent('whip_autos:client:dynoSettings', keepSettings)
