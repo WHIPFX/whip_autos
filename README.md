@@ -19,6 +19,9 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - **Nitrous.** A Nitrous Bottle item, fitted from the inventory in a car or on a motorbike.
 - **Every car.** A top speed bonus, gear changes timed by class that transmission upgrades make quicker, and a
   gearbox computer that shifts like an automatic for players on a controller.
+- **Dyno.** Three dynos in the shop's hall measure a car's power and torque on the rollers, or time its 0-30, 0-60
+  and 0-100 mph (simulated), on a screen everyone nearby sees. Cars are tied down from the dyno's stand; one run
+  without its straps may wobble off the rollers.
 - **Ownership rules.** Let anyone work on any car, or keep performance and tuning, or everything but repairs, to the
   car's owner.
 - **Safe payments.** The server prices every order from its own config and refunds the payment if fitting fails.
@@ -33,6 +36,7 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
   in the settings.
 - [chameleon_paint](https://github.com/WHIPFX/chameleon_paint) for the Chameleon paints' colour ramps. Without it those
   paints turn a car black.
+- [whip_rope](https://github.com/WHIPFX/whip_rope) for the dyno's straps. Without it a car cannot be tied down.
 
 ## Installation
 
@@ -64,6 +68,10 @@ Drive onto the lift inside Whiplash, open the **F1** wheel and pick **Enter Whip
 
 **Nitrous:** use a Nitrous Bottle from the inventory while sitting in the car. Then hold **Shift** (**A** on a
 controller) to boost. Players can rebind Shift in GTA's **Settings > Key Bindings > FiveM**.
+
+**Dyno:** drive onto a dyno and pick **Start Dyno Run** on the **F1** wheel, or use the red button on the dyno's stand
+(it starts a car nobody sits in, if its key is in the ignition). The button also stops a run, ties the car down or lets
+it go, and has the dyno's settings: build boost, auto nitrous from an rpm, and the road run.
 
 ## Configuration
 

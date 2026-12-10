@@ -34,7 +34,9 @@ local SLACK = 0.05                              -- a tyre this far off a drum's 
 --- The shop's dynos, in the order they stand: each one's key, where Config.Dyno keeps its place and its facing, and
 --- its screen's face. A face is a prop over the picture, under the stand's glass, at the stand's origin; its picture
 --- is the render target named like it without 'face_' (whip_dyno_1), drawn on each frame (client/dyno_screen.lua).
---- One face to a place, so each screen shows its own. DynoBed.PLACE has the same by key.
+--- One face to a place, so each screen shows its own. DynoBed.PLACE has the same by key. The keys and the Config
+--- names (rwd, awd, fwd) are those of the first beds, one for each drive; every place stands the same bed now, and the
+--- settings page calls them Dyno 1, 2 and 3. They stay as they are so saved places and settings keep their keys.
 DynoBed.PLACES = {
     { key = 'rwd', coords = 'RwdCoords', heading = 'RwdHeading', face = 'whip_dyno_face_1' },
     { key = 'awd', coords = 'AwdCoords', heading = 'AwdHeading', face = 'whip_dyno_face_2' },

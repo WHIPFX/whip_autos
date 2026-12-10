@@ -800,18 +800,15 @@ function Dyno.checkFigures(t)
 end
 
 local MAX_STRAPS = 4
-local MAX_EYES = 12           -- more than any bed has: shared/dyno_bed.lua loads after this file
 
 --- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
 --- where the drums and the carriage go and which drums turn, where the car sits on the bed (along it, and its height
---- once down), how far the fan goes up (DynoBed.FAN: standing or flat), and its straps (DynoBay.straps: an eye's
---- number each, and the car's end in the car's own space). A strap that does not check out is left off; the rest
---- stand.
+--- once down), and how far the fan goes up (DynoBed.FAN: standing or flat).
 ---@return table|nil look
 function Dyno.checkLook(t)
     if type(t) ~= 'table' then return nil end
     local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
-                   carriage = within(t.carriage, -5, 5), turns = {}, straps = {},
+                   carriage = within(t.carriage, -5, 5), turns = {},
                    along = within(t.along, -3, 3), carZ = within(t.carZ, 0, 3),
                    fan = (tonumber(t.fan) or 0) < -45 and -90.0 or 0.0 }
     if not look.tyre then return nil end
@@ -819,29 +816,28 @@ function Dyno.checkLook(t)
         look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
         look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false
     end
-    if type(t.straps) == 'table' then
-        for i = 1, MAX_STRAPS do
-            local s = t.straps[i]
-            if type(s) == 'table' then
-                local eye = math.tointeger(tonumber(s.eye) or 0)
-                local x, y, z = within(s.x, -2, 2), within(s.y, -4, 4), within(s.z, -1.5, 2.5)
-                if eye and eye >= 1 and eye <= MAX_EYES and x and y and z then
-                    look.straps[#look.straps + 1] = { eye = eye, x = x, y = y, z = z }
-                end
-            end
-        end
-    end
     return look
 end
 
---- A car's tie-down from another game, checked: its straps (an eye's number each, and the car's end in the car's own
---- space), where it sits along its bed and its height there, and the height of the floor the bed stands on there
---- (the server keeps it near its dyno's place). nil when its place does not check out or no strap does.
+--- A car's tie-down from another game, checked: its straps (DynoBay.straps: an eye's number each, of the bed's eyes,
+--- and the car's end in the car's own space), where it sits along its bed and its height there, and the height of
+--- the floor the bed stands on there (the server keeps it near its dyno's place). A strap that does not check out is
+--- left off; nil when its place does not check out or no strap does.
 ---@return table|nil tie  { straps, along, carZ, floor }
 function Dyno.checkTie(t)
     if type(t) ~= 'table' then return nil end
-    local look = Dyno.checkLook({ tyre = 1, straps = t.straps, along = t.along, carZ = t.carZ })
-    local floor = within(t.floor, -500, 3000)
-    if not look or not look.along or not look.carZ or not floor or #look.straps == 0 then return nil end
-    return { straps = look.straps, along = look.along, carZ = look.carZ, floor = floor }
+    local tie = { straps = {}, along = within(t.along, -3, 3), carZ = within(t.carZ, 0, 3), floor = within(t.floor, -500, 3000) }
+    local eyes = #DynoBed.STRAP.eyes       -- (shared/dyno_bed.lua loads after this file: asked when called)
+    for i = 1, type(t.straps) == 'table' and MAX_STRAPS or 0 do
+        local s = t.straps[i]
+        if type(s) == 'table' then
+            local eye = math.tointeger(tonumber(s.eye) or 0)
+            local x, y, z = within(s.x, -2, 2), within(s.y, -4, 4), within(s.z, -1.5, 2.5)
+            if eye and eye >= 1 and eye <= eyes and x and y and z then
+                tie.straps[#tie.straps + 1] = { eye = eye, x = x, y = y, z = z }
+            end
+        end
+    end
+    if not tie.along or not tie.carZ or not tie.floor or #tie.straps == 0 then return nil end
+    return tie
 end

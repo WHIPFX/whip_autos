@@ -34,7 +34,7 @@ local NEEDLE, SCREW, FAN, STRAP = DynoBed.NEEDLE, DynoBed.SCREW, DynoBed.FAN, Dy
 ---@param heading number  degrees
 ---@param tilt number  degrees
 ---@return table q  { x, y, z, w }
-function DynoParts.base(heading, tilt)
+local function turnBase(heading, tilt)
     local h, t = math.rad(heading) * 0.5, math.rad(tilt) * 0.5
     local ch, sh, ct, st = math.cos(h), math.sin(h), math.cos(t), math.sin(t)
     return { x = ch * st, y = sh * st, z = sh * ct, w = ch * ct }
@@ -42,7 +42,7 @@ end
 
 --- The quaternion that turns a part's own X, Y and Z onto `x`, `y` and `z` (unit, square to each other, z = x × y).
 ---@return table q  { x, y, z, w }
-function DynoParts.quatOf(x, y, z)
+local function quatOf(x, y, z)
     local m00, m01, m02 = x.x, y.x, z.x
     local m10, m11, m12 = x.y, y.y, z.y
     local m20, m21, m22 = x.z, y.z, z.z
@@ -61,7 +61,7 @@ function DynoParts.quatOf(x, y, z)
     return { w = (m10 - m01) / s, x = (m02 + m20) / s, y = (m12 + m21) / s, z = 0.25 * s }
 end
 
---- A part turned to `deg` about its own Z, from its base (DynoParts.base). No table is made: it runs each frame.
+--- A part turned to `deg` about its own Z, from its base (turnBase). No table is made: it runs each frame.
 ---@param obj number
 ---@param q table
 ---@param deg number
@@ -91,10 +91,10 @@ end
 --- The fan at `angle` on its hinge, and its rotors with it (they turn `spinDeg` in their ducts).
 local function placeFan(b, angle, spinDeg)
     if b.fan and DoesEntityExist(b.fan) then
-        local q = DynoParts.base(b.heading, angle)
+        local q = turnBase(b.heading, angle)
         SetEntityQuaternion(b.fan, q.x, q.y, q.z, q.w)
     end
-    local rotorBase = DynoParts.base(b.heading, angle + 90.0)
+    local rotorBase = turnBase(b.heading, angle + 90.0)
     local a = math.rad(angle)
     local ca, sa = math.cos(a), math.sin(a)
     for i, o in ipairs(FAN.rotors) do
@@ -126,8 +126,8 @@ end
 --- needles, lamps, lcds = { [name] = prop }, fan, fanRotors = { [i] = prop }, screw.
 ---@param b table
 function DynoParts.rest(b)
-    b.needleBase = DynoParts.base(b.heading, NEEDLE.tilt)
-    b.screwBase = DynoParts.base(b.heading, SCREW.tilt)
+    b.needleBase = turnBase(b.heading, NEEDLE.tilt)
+    b.screwBase = turnBase(b.heading, SCREW.tilt)
     b.gauge, b.needleAt = {}, {}
     for _, g in ipairs(NEEDLE.gauges) do
         b.gauge[g.key] = g.lo
@@ -265,7 +265,7 @@ local function strapParts(b, look)
         if eye then
             -- its X along the bar, its Y toward the car
             local hz = vector3(bar.y * hookY.z - bar.z * hookY.y, bar.z * hookY.x - bar.x * hookY.z, bar.x * hookY.y - bar.y * hookY.x)
-            list[#list + 1] = { model = STRAP.hook, at = eye, q = DynoParts.quatOf(bar, hookY, hz) }
+            list[#list + 1] = { model = STRAP.hook, at = eye, q = quatOf(bar, hookY, hz) }
         end
     end
     return list

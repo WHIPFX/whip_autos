@@ -15,29 +15,30 @@ end)
 -- car is a temporary one, made for the caller with its key in the ignition, its engine swap and turbo stage written
 -- as the shop writes them, and taken away when its run is done.
 local CALIBRATION_TAG = 'whip_autos_calibration'
+--- [vehicleId] = the developer each test car was made for: only those are taken away (any resource's temporary car
+--- is `temp`)
+local made = {}
 
 local function RegisterCalibration()
-    exports.whip_core:SecureCallback('whip_autos:calibrationCar', {
-        ace = 'whip.devtools',
+    Whip.core:SecureCallback('whip_autos:calibrationCar', {
+        ace = 'whip.devtools',     -- developer mode on, too
         rateLimit = 1000,
         params = {
-            { 'model', 'any' },
-            { 'at', 'any' },         -- { x, y, z, h }: where it is made
-            { 'swap', 'any' },       -- an engine from the engine list, or nil
-            { 'psi', 'int', 0, 100 },  -- a turbo stage, or 0
+            { 'model', 'string', 32 },
+            { 'at', 'record', { { 'x', 'number', -20000, 20000 }, { 'y', 'number', -20000, 20000 },
+                                { 'z', 'number', -1000, 3000 }, { 'h', 'number', -360, 360 } } },   -- where it is made
+            { 'swap', 'string', 64, '' },   -- an engine from the engine list, or '' for its own
+            { 'psi', 'int', 0, 100 },       -- a turbo stage, or 0
         },
     }, function(source, _, model, at, swap, psi)
-        if type(model) ~= 'string' or model == '' or #model > 32 then return false, 'No such model' end
-        local x, y, z, h = type(at) == 'table' and tonumber(at.x), type(at) == 'table' and tonumber(at.y),
-            type(at) == 'table' and tonumber(at.z), type(at) == 'table' and tonumber(at.h)
-        if not (x and y and z and h) then return false, 'No place to make it' end
-        local vehicleId, why = exports.whip_core:SpawnTempVehicle(model, vector4(x + 0.0, y + 0.0, z + 0.0, h + 0.0), {
+        local vehicleId, why = exports.whip_core:SpawnTempVehicle(model, vector4(at.x, at.y, at.z, at.h), {
             forSource = source, keyInIgnition = true, locked = false, idleDespawn = false, despawnAfter = 900,
             tag = CALIBRATION_TAG, force = true,
         })
         if not vehicleId then return false, why or 'It could not be made' end
+        made[vehicleId] = source
         local changes, swapped, fitted = {}, nil, 0
-        if type(swap) == 'string' then
+        if swap ~= '' then
             local data = Engines.data(swap)
             if data then
                 changes[#changes + 1] = { key = TUNING_ENGINE_KEY, value = data }
@@ -57,13 +58,13 @@ local function RegisterCalibration()
         return { vehicleId = vehicleId, netId = def and def.netId or 0, swap = swapped, psi = fitted }
     end)
 
-    exports.whip_core:SecureEvent('whip_autos:server:calibrationDone', {
+    Whip.core:SecureEvent('whip_autos:server:calibrationDone', {
         ace = 'whip.devtools',
         rateLimit = 500,
         params = { { 'vehicleId', 'int', 1, 2147483647 } },
-    }, function(_, _, vehicleId)
-        local def = exports.whip_core:GetVehicle(vehicleId)
-        if not def or not def.temp then return false, 'Not a test car' end
+    }, function(source, _, vehicleId)
+        if made[vehicleId] ~= source then return false, 'Not your test car' end
+        made[vehicleId] = nil
         exports.whip_core:DespawnVehicle(vehicleId)
     end)
 end
