@@ -575,14 +575,10 @@ local function giveBack(place, step, finished)
     if place then TriggerServerEvent('whip_autos:server:dynoRelease', place, step or 0, finished == true) end
 end
 
---- Ends a run: the car comes down and is its driver's again. Every exit comes here; safe to call twice, and it never
---- waits. The car is seen to first and whip_core last, each part on its own: whip_core stopping may be why the run
---- ends.
----@param r table|nil  the run
----@param finished boolean|nil  the run played to its end
----@param why string|nil  why it ended, told to the player; '' or nil tells them nothing
 --- The car given back its own gearbox, its controls and its driver's gearbox computer: at the run's end, or as it
 --- comes off the rollers. Once.
+---@param r table  the run
+---@param here boolean  the car still exists
 local function giveCarBack(r, here)
     if r.carBack then return end
     r.carBack = true
@@ -624,6 +620,12 @@ local function fling(r)
     end
 end
 
+--- Ends a run: the car comes down and is its driver's again. Every exit comes here; safe to call twice, and it never
+--- waits. The car is seen to first and whip_core last, each part on its own: whip_core stopping may be why the run
+--- ends.
+---@param r table|nil  the run
+---@param finished boolean|nil  the run played to its end
+---@param why string|nil  why it ended, told to the player; '' or nil tells them nothing
 local function release(r, finished, why)
     if not r or rigs[r.veh] ~= r then return end
     rigs[r.veh] = nil

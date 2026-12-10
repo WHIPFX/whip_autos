@@ -399,7 +399,7 @@ end
 ---   road         the road run in place of the pull: 0-30, 0-60 and 0-100 mph (roadBegin), timed from the launch
 ---@param car table
 ---@param settings table|nil
----@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), finish: (fun(): table) } sim
+---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), crash: (fun(): boolean), finish: (fun(): table) } sim
 function Dyno.begin(car, settings)
     if type(settings) == 'table' and settings.road == true then return roadBegin(car, settings) end
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
