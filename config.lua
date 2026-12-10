@@ -220,8 +220,8 @@ Config.WheelCategories = {
     [12] = 'Track',
 }
 
---- Performance parts: ordinary GTA mod slots. The Turbo (slot 18) is whip's turbo, sold in stages (Config.Turbo.Stages);
---- GTA's own turbo part goes on with it, for its sound.
+--- Performance parts: ordinary GTA mod slots. The Turbo (slot 18) is whip's turbo (Config.Turbo); GTA's own turbo part
+--- goes on with it, for its sound.
 Config.Performance = {
     { id = 11, name = 'Engine',          price = 12000 },
     { id = 12, name = 'Brakes',          price = 8000  },
@@ -230,8 +230,7 @@ Config.Performance = {
     { id = 16, name = 'Armour',          price = 9000  },
 }
 
---- Slots that are on or off rather than a list. The Turbo is the exception: a list of Config.Turbo.Stages, each at its
---- own price (its price here is not used).
+--- Slots that are on or off rather than a list. The Turbo's price is Config.Turbo.Price (its price here is not used).
 Config.Toggles = {
     { id = 18, name = 'Turbo',           price = 0     },
     { id = 20, name = 'Tyre Smoke',      price = 1500  },
@@ -700,22 +699,16 @@ Config.Tuning = {
 -- change every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
 -- Gearbox.Enabled = false.
 
--- Turbo: sold at Whiplash (Performance → Turbo) in stages, each the most boost (psi) a turbo makes, with a price.
--- A bigger turbo is slower to build boost. Add and reprice stages freely, but never remove one or change its psi once
--- bought: a car keeps the psi it bought, and a psi no longer listed gives it no boost and no refund. Each psi is a
--- whole number from 1 to 30, no two the same. Keep 15.
+-- Turbo: sold at Whiplash (Performance → Turbo), on or off. More boost is more power, slower to build. A car keeps the
+-- psi it has: narrowing MinPsi..MaxPsi past it leaves that car no boost until it is tuned back inside.
 Config.Turbo = {
-    Stages = {
-        { psi = 5,  price = 10000 },
-        { psi = 10, price = 15000 },
-        { psi = 15, price = 20000 },
-        { psi = 20, price = 25000 },
-        { psi = 25, price = 30000 },
-        { psi = 30, price = 35000 },
-    },
+    Price          = 20000,  -- a turbo, on the Performance shelf
+    Psi            = 15,     -- the full boost it is fitted at; an ECU tunes it from MinPsi to MaxPsi (whole psi, 1 to 30)
+    MinPsi         = 5,
+    MaxPsi         = 30,
     TorquePerPsi   = 0.033,  -- extra torque per psi at full boost: 0.033 = a 15 psi turbo adds about 50%, a 30 psi one 99%
-    SpoolFastest   = 0.5,    -- seconds the smallest turbo (5 psi) takes to build full boost, foot flat at the limiter
-    SpoolSlowest   = 3.0,    -- and the biggest (30 psi); the ones between in a straight line. About six times as long at idle revs
+    SpoolFastest   = 0.5,    -- seconds a turbo at MinPsi takes to build full boost, foot flat at the limiter
+    SpoolSlowest   = 3.0,    -- and at MaxPsi; the ones between in a straight line. About six times as long at idle revs
     ShiftLossMin   = 20,     -- each gear change dumps between these two percent of the boost
     ShiftLossMax   = 50,
 }
@@ -731,8 +724,15 @@ Config.Nitrous = {
 -- ECU: sold on the Performance shelf, then tuned on a dyno's screen for free.
 Config.Ecu = {
     Price        = 25000,
-    Points       = 5,        -- the most a tune may add up to: each % peak power, peak torque, 0-60 and top speed is a point
-    FuelPerNotch = 10,       -- %: more fuel burned for every notch a slider is right of the middle (with whip_fuel)
+    Ignition     = 15,       -- %: advanced fully, this much more torque low and mid, as much less at the top
+    Cam          = 15,       -- %: top end fully, this much more torque at the limiter and less low down; low end the
+                             -- other way (burns no more fuel either way)
+    Mixture      = 10,       -- %: rich fully, this much more torque; lean this much less
+    LeanSave     = 40,       -- %: lean fully, this much less fuel burned
+    NitrousJet   = 50,       -- %: big shot fully, this much more nitrous torque, the bottle emptying as much faster
+    FuelPerNotch = 10,       -- %: more fuel burned for every notch a slider is right of the middle, the cam's aside
+                             -- (with whip_fuel)
+    Points       = 0,        -- a cap on what a tune adds up to (each % of peak power, torque, 0-60, top speed); 0: none
 }
 
 -- Top speed: how much faster every car and motorbike can go, in mph. The gears are made longer, so a car only gets

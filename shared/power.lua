@@ -39,9 +39,19 @@ local function spoolCross(get)
     return true
 end
 
---- The turbo, sold at Whiplash in stages (Config.Turbo.Stages: the most boost each makes, in psi). The 'boost' stat
---- runs IDLE..MAX, which the gauge reads as PSI_LOW..PSI_HIGH (server/power/turbo.lua registers it with that
---- `display`): a stage's full boost is the level its psi reads at (levelOf).
+local function psiCross(get)
+    local least, most, fitted = tonumber(get('Turbo.MinPsi')), tonumber(get('Turbo.MaxPsi')), tonumber(get('Turbo.Psi'))
+    if least and most and most < least then return false, 'The most boost is below the least' end
+    if fitted and least and most and (fitted < least or fitted > most) then return false, 'A fitted turbo\'s boost is outside the range' end
+    return true
+end
+
+--- The turbo, sold at Whiplash on or off (Config.Turbo.Price), fitted at Config.Turbo.Psi of full boost; an ECU's boost
+--- slider (shared/ecu.lua) moves it anywhere from MinPsi to MaxPsi. A car's turbo is its turbo data { psi }
+--- (TUNING_TURBO_KEY), and every whole psi in the range is a stage of its own (PowerTurbo.stage): a bigger one spools
+--- slower and gives more torque. The 'boost' stat runs IDLE..MAX, which the gauge reads as PSI_LOW..PSI_HIGH
+--- (server/power/turbo.lua registers it with that `display`): a stage's full boost is the level its psi reads at
+--- (levelOf).
 PowerTurbo = {
     IDLE = 1.0,       -- the 'boost' stat at rest: just above vacuum
     MAX  = 100.0,     -- the top of the gauge
@@ -55,12 +65,18 @@ PowerTurbo = {
     GTA_SLOT = 18,        -- GTA's own turbo part, a mod slot: on with any stage (client/catalogue.lua) ...
     GTA_PART = 0.1,       -- ... and the drive force it adds on top of the engine upgrades (measured on the dyno)
     rows = {
+        { key = 'Turbo.Psi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Fitted at', cross = psiCross,
+          help = 'The full boost a turbo makes when it is fitted at Whiplash. An ECU tunes it up or down from there.' },
+        { key = 'Turbo.MinPsi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Least boost', cross = psiCross,
+          help = 'The least full boost an ECU can tune a turbo down to.' },
+        { key = 'Turbo.MaxPsi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Most boost', cross = psiCross,
+          help = 'The most full boost an ECU can tune a turbo up to.' },
         { key = 'Turbo.TorquePerPsi', type = 'number', min = 0, max = 0.1, unit = '×', label = 'Torque per psi',
           help = 'Extra engine torque per psi of full boost: 0.03 is 3%, so a 15 psi turbo adds 45% and a 30 psi one 90%. 0: no extra torque; a turbo is then only GTA\'s own small turbo part and its sound.' },
-        { key = 'Turbo.SpoolFastest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, smallest turbo', cross = spoolCross,
-          help = 'Seconds the smallest turbo takes from no boost to full, foot flat at the limiter. At idle revs it takes about six times as long.' },
-        { key = 'Turbo.SpoolSlowest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, biggest turbo', cross = spoolCross,
-          help = 'The same for the biggest turbo. The ones between are spaced evenly by their psi.' },
+        { key = 'Turbo.SpoolFastest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, least boost', cross = spoolCross,
+          help = 'Seconds a turbo at the least boost takes from none to full, foot flat at the limiter. At idle revs it takes about six times as long.' },
+        { key = 'Turbo.SpoolSlowest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, most boost', cross = spoolCross,
+          help = 'The same at the most boost. The boosts between are spaced evenly.' },
         { key = 'Turbo.ShiftLossMin', type = 'number', min = 0, max = 90, unit = '%', label = 'Gear change: least lost', cross = shiftLossCross,
           help = 'Each gear change dumps a random share of the boost, between this and the most.' },
         { key = 'Turbo.ShiftLossMax', type = 'number', min = 0, max = 90, unit = '%', label = 'Gear change: most lost', cross = shiftLossCross,
@@ -76,17 +92,13 @@ function PowerTurbo.levelOf(psi)
     return math.max(PowerTurbo.IDLE, math.min(PowerTurbo.MAX, level))
 end
 
---- The stage sold at `psi`, or nil: { index, psi, price, top (its full-boost level), spool (seconds), spoolPeak (boost a
---- second, flat out at the limiter), gain (extra torque at full boost) }. Worked out by read() below.
+--- The turbo at `psi` (a whole psi from MinPsi to MaxPsi), or nil: { psi, top (its full-boost level), spool (seconds),
+--- spoolPeak (boost a second, flat out at the limiter), gain (extra torque at full boost) }. Worked out by read() below.
 ---@param psi any
 ---@return table|nil
 function PowerTurbo.stage(psi)
-    psi = tonumber(psi)
-    if not psi then return nil end
-    for _, s in ipairs(PowerTurbo.stages or {}) do
-        if s.psi == psi then return s end
-    end
-    return nil
+    psi = math.tointeger(tonumber(psi))
+    return psi and PowerTurbo.byPsi and PowerTurbo.byPsi[psi] or nil
 end
 
 PowerNitrous = {
@@ -116,47 +128,30 @@ local function setting(key, fallback)
     return math.max(row.min, math.min(row.max, v))
 end
 
---- Config.Turbo.Stages, checked: whole psi from 1 to PSI_HIGH, each once, a price of 0 or more, smallest first. A row
---- that is not one is left out, with a line in the console.
-local function readStages()
-    local list, seen = {}, {}
-    local src = type(Config.Turbo) == 'table' and type(Config.Turbo.Stages) == 'table' and Config.Turbo.Stages or {}
-    for i, s in ipairs(src) do
-        local psi = type(s) == 'table' and tonumber(s.psi) or nil
-        local price = type(s) == 'table' and tonumber(s.price) or nil
-        if psi and psi == math.floor(psi) and psi >= 1 and psi <= PowerTurbo.PSI_HIGH and price and price >= 0 and not seen[psi] then
-            seen[psi] = true
-            list[#list + 1] = { psi = psi, price = math.floor(price) }
-        else
-            Whip.startProblem('Config.Turbo.Stages[%d] is not { psi = 1-%d, price = 0 or more }, or repeats a psi: left out',
-                i, PowerTurbo.PSI_HIGH)
-        end
-    end
-    table.sort(list, function(a, b) return a.psi < b.psi end)
-    return list
-end
-
---- Fills in the values the power files read: PowerTurbo.stages and the rest. Again on any change.
+--- Fills in the values the power files read: the turbo at every psi in its range (PowerTurbo.stage) and the rest. Again
+--- on any change.
 local function read()
-    -- Each stage's numbers. Spool time runs from SpoolFastest (the smallest turbo) to SpoolSlowest (the biggest),
-    -- spaced by psi; boost a second is its full level over that, flat out at the limiter (client/power/turbo.lua
-    -- scales it down by the revs). fastestRise: the quickest any stage climbs, the server's cap on boost reports.
+    -- The range, and the boost a turbo is fitted at, inside it
+    local lo = math.floor(setting('Turbo.MinPsi', 5))
+    local hi = math.max(lo, math.floor(setting('Turbo.MaxPsi', 30)))
+    PowerTurbo.minPsi, PowerTurbo.maxPsi = lo, hi
+    PowerTurbo.psi = math.max(lo, math.min(hi, math.floor(setting('Turbo.Psi', 15))))
+    -- Each psi's numbers. Spool time runs from SpoolFastest (the least boost) to SpoolSlowest (the most), spaced by psi;
+    -- boost a second is its full level over that, flat out at the limiter (client/power/turbo.lua scales it down by the
+    -- revs). fastestRise: the quickest any climbs, the server's cap on boost reports.
     local perPsi  = setting('Turbo.TorquePerPsi', 0.033)
     local fastest = setting('Turbo.SpoolFastest', 0.5)
     local slowest = math.max(fastest, setting('Turbo.SpoolSlowest', 3.0))
-    local stages  = readStages()
-    local lo = stages[1] and stages[1].psi
-    local hi = stages[#stages] and stages[#stages].psi
+    local byPsi = {}
     PowerTurbo.fastestRise = 1.0
-    for i, s in ipairs(stages) do
-        s.index     = i
-        s.top       = PowerTurbo.levelOf(s.psi)
-        s.spool     = (hi > lo) and fastest + (s.psi - lo) / (hi - lo) * (slowest - fastest) or fastest
+    for psi = lo, hi do
+        local s = { psi = psi, top = PowerTurbo.levelOf(psi), gain = perPsi * psi }
+        s.spool     = (hi > lo) and fastest + (psi - lo) / (hi - lo) * (slowest - fastest) or fastest
         s.spoolPeak = (s.top - PowerTurbo.IDLE) / s.spool
-        s.gain      = perPsi * s.psi
         PowerTurbo.fastestRise = math.max(PowerTurbo.fastestRise, s.spoolPeak)
+        byPsi[psi] = s
     end
-    PowerTurbo.stages = stages
+    PowerTurbo.byPsi = byPsi
 
     PowerTurbo.lossMin    = setting('Turbo.ShiftLossMin', 20) / 100
     PowerTurbo.lossMax    = math.max(PowerTurbo.lossMin, setting('Turbo.ShiftLossMax', 50) / 100)

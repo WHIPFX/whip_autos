@@ -7,7 +7,7 @@
 --   /whiplashdyno calibrate [from]          every test car in CARS in turn, from `from` (to carry on after a stop)
 --   /whiplashdyno stop                      stops at once; the test car goes
 -- Each test car is a temporary one (server/dev.lua), with its engine upgrades, GTA's turbo part, a Whiplash turbo
--- stage or engine swap as listed, or a torque multiplier like a turbo at full boost or nitrous above some revs. This
+-- or engine swap as listed, or a torque multiplier like a turbo at full boost or nitrous above some revs. This
 -- player is put at its wheel; the throttle is held down and the car is kept on the line by steering, through the
 -- gears by whatever drives them on the road. Every SAMPLE_MS a line goes to F8 (and the client log), for the fit:
 --   CAL H|n|name|field=value;...   the car: its figures as the game has them now
@@ -41,7 +41,7 @@ local START_MS = 10000            -- how long the engine is given to start: the 
 local CALIBRATION_KEY = 'calibration'
 
 --- The test cars. engine: GTA's engine upgrade 0 (stock) to 4; gtaTurbo: GTA's own turbo part; psi: a Whiplash turbo
---- stage ('low' or 'high': the smallest or biggest sold); swap: an engine from the engine list; torque: a multiplier
+--- ('low' or 'high': at the least or the most boost an ECU tunes to); swap: an engine from the engine list; torque: a multiplier
 --- held the whole run, like a turbo at full boost; nitrous: the Nitrous torque above `nitrousAt` revs (0.2-1.0).
 local CARS = {
     { model = 'blista' },
@@ -171,9 +171,7 @@ local function runOne(n, c, start)
     SetEntityCoords(ped, start.x + math.cos(math.rad(start.h)) * 6.0, start.y + math.sin(math.rad(start.h)) * 6.0, start.z, false, false, false, false)
     Wait(300)
     local psi = 0
-    if c.psi and PowerTurbo.stages and #PowerTurbo.stages > 0 then
-        psi = c.psi == 'high' and PowerTurbo.stages[#PowerTurbo.stages].psi or PowerTurbo.stages[1].psi
-    end
+    if c.psi then psi = c.psi == 'high' and PowerTurbo.maxPsi or PowerTurbo.minPsi end
     local made, why = Whip.core:Callback('whip_autos:calibrationCar', c.model, { x = start.x, y = start.y, z = start.z, h = start.h }, c.swap, psi)
     if type(made) ~= 'table' then
         line('CAL E|%d|not made: %s|0|0|0|0|0', n, tostring(why))
@@ -222,7 +220,7 @@ local function runOne(n, c, start)
         done()
         return not stopAsked
     end
-    Wait(1500)      -- whip's layers (an engine swap, the top speed bonus) and the turbo stage land on the driven car
+    Wait(1500)      -- whip's layers (an engine swap, the top speed bonus) and the turbo land on the driven car
     header(n, c, veh, made)
 
     local h = math.rad(start.h)

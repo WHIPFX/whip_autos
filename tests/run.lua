@@ -447,80 +447,90 @@ test('ecu', function()
     H.load(false)
 
     -- a tune, checked
-    local t = Ecu.clean({ timing = 3.4, fuel = -12, boost = 'x' })
+    local t = Ecu.clean({ ignition = 3.4, fuel = 'x' })
     check(t == nil, 'a slider that is not a number refuses the tune')
-    t = Ecu.clean({ timing = 3.4, fuel = -12, final = 9.6 })
-    check(t and t.timing == 3 and t.fuel == -10 and t.final == 10 and t.boost == 0 and t.shift == 0 and t.v == 1,
-        'sliders rounded, kept in range, missing ones 0')
+    t = Ecu.clean({ ignition = 3.4, fuel = -12, cam = 9.6 })
+    check(t and t.ignition == 3 and t.fuel == -10 and t.cam == 10 and t.nitrous == 0 and t.boost == nil and t.v == 1,
+        'sliders rounded, kept in range, missing ones 0 (the boost stays missing: the turbo says it)')
     t = Ecu.clean({ fuel = 5, boost = 5 }, { turbo = false, fuel = false })
-    check(t and t.fuel == 0 and t.boost == 0, 'a slider the car cannot use is 0')
-    check(Ecu.checkFigure({ timing = 2.5 }) == nil and Ecu.checkFigure({ shift = 11 }) == nil
-        and Ecu.checkFigure({ final = -10 }) ~= nil, 'a tune from another game: whole numbers in range, or refused')
-    check(Ecu.isStock(Ecu.stock()) and not Ecu.isStock({ final = 1 }), 'stock is every slider at 0')
+    check(t and t.fuel == 0 and t.boost == nil, 'a slider the car cannot use is 0 (the boost: missing)')
+    check(Ecu.kept({ v = 1, cam = 2, boost = 4 }).boost == nil, 'the boost is not kept with the tune: the turbo keeps it')
+    check(Ecu.checkFigure({ ignition = 2.5 }) == nil and Ecu.checkFigure({ cam = 11 }) == nil
+        and Ecu.checkFigure({ boost = -10 }) ~= nil and Ecu.checkFigure({}).boost == nil,
+        'a tune from another game: whole numbers in range, or refused; the boost may be missing')
+
+    -- the boost slider is the turbo's psi: the middle where a turbo is fitted, the ends the range, each notch its own
+    check(Ecu.psiOf(0) == PowerTurbo.psi and Ecu.psiOf(-Ecu.STEPS) == PowerTurbo.minPsi
+        and Ecu.psiOf(Ecu.STEPS) == PowerTurbo.maxPsi, 'boost: the middle is the fitted psi, the ends the range')
+    local backAndForth = true
+    for n = -Ecu.STEPS, Ecu.STEPS do backAndForth = backAndForth and Ecu.notchOf(Ecu.psiOf(n)) == n end
+    check(backAndForth, 'boost: every notch a psi of its own, and back')
+    local low, high = PowerTurbo.stage(PowerTurbo.minPsi), PowerTurbo.stage(PowerTurbo.maxPsi)
+    check(low and high and high.spool > low.spool and high.gain > low.gain and PowerTurbo.stage(PowerTurbo.maxPsi + 1) == nil,
+        'boost: more spools slower for more torque, nothing outside the range')
 
     -- what each slider does
-    check(Ecu.torque({ timing = 10 }, 0.5) < 1 and Ecu.torque({ timing = 10 }, 0.85) > 1
-        and Ecu.torque({ timing = -10 }, 0.5) > 1 and Ecu.torque({ timing = -10 }, 0.85) < 1,
-        'timing: the flat torque lower and its fall later, or higher and sooner')
+    check(Ecu.torque({ ignition = 10 }, 0.5) > 1 and Ecu.torque({ ignition = 10 }, 1.0) < 1
+        and Ecu.torque({ ignition = -10 }, 0.5) < 1 and Ecu.torque({ ignition = -10 }, 1.0) > 1,
+        'ignition: advance more torque low and mid and less at the top; retard the other way')
+    check(Ecu.torque({ cam = 10 }, 0.5) < 1 and Ecu.torque({ cam = 10 }, 0.95) > 1
+        and Ecu.torque({ cam = -10 }, 0.5) > 1 and Ecu.torque({ cam = -10 }, 0.95) < 1,
+        'cam: the torque lower and holding on later, or higher and falling sooner')
     check(Ecu.torque({ fuel = 10 }, 0.6) > 1 and Ecu.torque({ fuel = -10 }, 0.6) < 1, 'fuel: rich more torque, lean less')
+    check(Ecu.torque(nil, 0.5) == 1.0 and Ecu.torque(Ecu.stock(), 0.9) == 1.0, 'no tune: no torque change')
     local per = Config.Ecu.FuelPerNotch / 100
-    check(math.abs(Ecu.fuelRate({ timing = 3, final = 2, shift = -4 }) - (1 + 5 * per)) < 1e-9
-        and math.abs(Ecu.fuelRate({ fuel = 10 }) - (1 + 10 * per)) < 1e-9 and Ecu.fuelRate({ timing = -10 }) == 1.0
-        and Ecu.fuelRate({ fuel = -10 }) < 1.0, 'fuel use: a notch right of the middle burns more, the lean side less')
-    local layer = Ecu.layer({ final = 10 })
-    check(layer and layer.scale.fInitialDriveMaxFlatVel > 1
-        and math.abs(layer.scale.fInitialDriveMaxFlatVel * layer.scale.fInitialDriveForce - 1.0) < 1e-9,
-        'final drive: longer gearing, the push less by as much')
-    check(Ecu.layer(Ecu.stock()) == nil and Ecu.torque(nil, 0.5) == 1.0, 'no tune: no layer, no torque change')
-    check(Ecu.shiftRate({ shift = 10 }) > 1 and Ecu.shiftLoss({ shift = 10 }) > 1 and Ecu.torque({ shift = 10 }, 0.5) < 1
-        and Ecu.shiftRate({ shift = -10 }) < 1 and Ecu.shiftLoss({ shift = -10 }) < 1 and Ecu.torque({ shift = -10 }, 0.5) == 1,
-        'shift: quick changes dump more boost and hold the torque lower; smooth ones are slower and dump less')
-    local stage = TuningTurboStage({ psi = 15 })
-    local more, less = Ecu.turbo(stage, { boost = 10 }), Ecu.turbo(stage, { boost = -10 })
-    check(more.psi > stage.psi and more.spool > stage.spool and more.gain > stage.gain
-        and less.psi < stage.psi and less.spool < stage.spool, 'boost: more boost spools slower, less spools quicker')
-    check(less.spoolPeak <= PowerTurbo.fastestRise + 1e-9, 'boost: never climbs faster than the server believes')
-    check(Ecu.turbo(stage, Ecu.stock()) == stage and Ecu.turbo(nil, { boost = 10 }) == nil, 'boost: no turbo, no stage')
+    check(math.abs(Ecu.fuelRate({ ignition = 3, cam = 2, nitrous = -4, boost = 4 }) - (1 + 7 * per)) < 1e-9
+        and math.abs(Ecu.fuelRate({ fuel = 10 }) - (1 + 10 * per)) < 1e-9 and Ecu.fuelRate({ cam = -10 }) == 1.0
+        and Ecu.fuelRate({ fuel = -10 }) < 1.0,
+        'fuel use: every notch right of the middle burns more (the cam\'s aside), the lean side less')
+    check(Ecu.jet({ nitrous = 10 }) > 1 and Ecu.jet({ nitrous = -10 }) < 1 and Ecu.jet(nil) == 1.0
+        and Ecu.nitrous({ nitrous = 10 }, 3.0) > 3.0 and Ecu.nitrous({ nitrous = -10 }, 3.0) < 3.0,
+        'nitrous jet: a bigger shot or a smaller one')
+    local base = carOf(allCars()[12])
+    base.turbo, base.nitrous = PowerTurbo.stage(PowerTurbo.psi), 3.0
+    local tuned = Ecu.car(tunedCar(base, { boost = 6, nitrous = 5 }))
+    check(tuned.turbo.psi == Ecu.psiOf(6) and tuned.nitrous > base.nitrous, 'the model car: the draft\'s boost and jet')
+    check(Ecu.car(tunedCar(base, { cam = 3 })).turbo == base.turbo, 'the model car: a tune with no boost leaves its turbo')
 
-    -- on every test car (with whip's top speed bonus, as in game), on the dyno: the timing trades peak torque for peak
-    -- power (top end: power up, torque down; low end the other way), the final drive leaves the engine's power as it is
-    -- (gearing spreads it over more or less speed), and every slider at whichever end is its best on its own, all at
-    -- once, is over the points
-    local most = Ecu.mostPoints()
-    local function greedy(car, own)
-        local tune = {}
-        for _, sl in ipairs(Ecu.SLIDERS) do
-            if not (sl.turbo and not car.turbo) then
-                local up = Ecu.points(own, Ecu.figures(tunedCar(car, { [sl.key] = Ecu.STEPS })))
-                local down = Ecu.points(own, Ecu.figures(tunedCar(car, { [sl.key] = -Ecu.STEPS })))
-                tune[sl.key] = up >= down and Ecu.STEPS or -Ecu.STEPS
-            end
-        end
-        return tune
-    end
+    -- on every test car (with whip's top speed bonus, as in game), on the dyno and the road: the cam's top end is more
+    -- peak power for a slower 0-60, its low end more torque and a quicker 0-60 for less power; advancing the ignition
+    -- gives torque, and a turbo turned up gives power
     for i, c in ipairs(allCars()) do
         local car = carOf(c)
         car.gearFlatVel = car.gearFlatVel + 35 * 1.609344 * 0.9 / 1.2
+        if car.turbo then car.turbo = PowerTurbo.stage(PowerTurbo.psi) end     -- as an untuned ECU has it
         local own = Ecu.figures(car)
         local function figuresWith(tune) return Ecu.figures(tunedCar(car, tune)) end
-        local top, low = figuresWith({ timing = 10 }), figuresWith({ timing = -10 })
-        check(top.hp > own.hp and top.tq < own.tq, ('car %d timing +10: power %+.1f%%, torque %+.1f%%'):format(i,
-            (top.hp / own.hp - 1) * 100, (top.tq / own.tq - 1) * 100))
-        check(low.hp < own.hp and low.tq > own.tq, ('car %d timing -10: power %+.1f%%, torque %+.1f%%'):format(i,
-            (low.hp / own.hp - 1) * 100, (low.tq / own.tq - 1) * 100))
-        for _, v in ipairs({ -10, 10 }) do
-            local f = figuresWith({ final = v })
-            check(math.abs(f.hp / own.hp - 1) < 0.01, ('car %d final %+d: power %+.1f%% on the dyno'):format(i, v,
-                (f.hp / own.hp - 1) * 100))
+        local camTop, camLow = figuresWith({ cam = 10 }), figuresWith({ cam = -10 })
+        local s60, top60, low60 = own.s60 or 0, camTop.s60 or 0, camLow.s60 or 0
+        check(camTop.hp > own.hp and top60 > s60, ('car %d cam +10: power %+.1f%%, 0-60 %+.2f s'):format(i,
+            (camTop.hp / own.hp - 1) * 100, top60 - s60))
+        check(camLow.hp < own.hp and camLow.tq > own.tq and low60 < s60,
+            ('car %d cam -10: power %+.1f%%, torque %+.1f%%, 0-60 %+.2f s'):format(i, (camLow.hp / own.hp - 1) * 100,
+                (camLow.tq / own.tq - 1) * 100, low60 - s60))
+        check(Ecu.fuelRate({ cam = 10 }) == 1.0, 'the cam only moves torque: no more fuel')
+        local adv = figuresWith({ ignition = 10 })
+        check(adv.tq > own.tq, ('car %d ignition +10: torque %+.1f%%'):format(i, (adv.tq / own.tq - 1) * 100))
+        if car.turbo then
+            local up = figuresWith({ boost = Ecu.STEPS })
+            check(up.hp > own.hp, ('car %d boost +10: power %+.1f%%'):format(i, (up.hp / own.hp - 1) * 100))
         end
-        local best = Ecu.points(own, figuresWith(greedy(car, own)))
-        check(best > most, ('car %d every slider at its best end: %+.1f points, inside the limit'):format(i, best))
         check(math.abs(Ecu.points(own, own)) < 1e-9, 'no tune: no points')
     end
 
+    -- the jet on the dyno: auto nitrous empties the same bottle faster with a bigger shot
+    local nosCar = carOf(allCars()[5])
+    nosCar.nitrous = 3.0
+    local settings = { nosRpm = 4000, bottle = 3.0 }
+    local plainRun = Dyno.simulate(nosCar, false, settings)
+    local bigRun = Dyno.simulate(tunedCar(nosCar, { nitrous = 10 }), false, settings)
+    check(bigRun.nitrousSeconds < plainRun.nitrousSeconds * 0.8 and math.abs(bigRun.autoNitrous - plainRun.autoNitrous) < 0.05,
+        ('nitrous jet: the bottle open %.2f s against %.2f s, the same bottle burned'):format(bigRun.nitrousSeconds,
+            plainRun.nitrousSeconds))
+
     -- a run with a tune: the same on every game (its figures carry the tune), and a bad one refused whole
     local car = carOf(allCars()[5])
-    car.ecu = { timing = 4, final = -3, shift = 6 }
+    car.ecu = { ignition = 4, cam = -3, nitrous = 6 }
     local fig = Dyno.figures(car)
     local again = Dyno.carOf(Dyno.checkFigures(fig))
     local a, b = Dyno.simulate(Dyno.carOf(fig), false, nil), Dyno.simulate(again, false, nil)
@@ -529,17 +539,25 @@ test('ecu', function()
     for k, x in pairs(car) do plain[k] = x end
     plain.ecu = nil
     check(Dyno.simulate(plain, false, nil).peak.hp.hp ~= a.peak.hp.hp, 'a tuned run reads differently from the car\'s own')
-    fig.ecu = { timing = 40 }
+    fig.ecu = { ignition = 40 }
     check(Dyno.checkFigures(fig) == nil, 'figures with a tune out of range: refused whole')
 
-    -- the server: one tuner to a dyno, the tune checked and written, the fuel rate asked
-    local data, rate, written = {}, {}, nil
+    -- the server: one tuner to a dyno, the tune checked and written with the boost as the turbo's psi, what it burns
+    -- asked of whip_core
+    local data, rates, writes = {}, {}, 0
+    local function put(id, key, value)
+        data[id] = data[id] or {}
+        data[id][key] = value
+    end
     H.core = {
         GetVehicleData = function(_, id, key) return data[id] and data[id][key] end,
         SetVehicleData = function(_, id, key, value)
-            data[id] = data[id] or {}
-            data[id][key] = value
-            written = value
+            writes = writes + 1
+            if type(key) == 'table' then
+                for k, v in pairs(key) do put(id, k, v) end
+            else
+                put(id, key, value)
+            end
             return true
         end,
         GetVehicleStat = function(_, _, name) return name == 'fuel' and 80.0 or nil end,
@@ -548,21 +566,23 @@ test('ecu', function()
         IsPlayerDrivingVehicle = function() return false end,
         IsVehicleKeyInIgnition = function() return true end,
         HasVehicleStat = function() return false end,
-        SetVehicleStatUseRate = function(_, id, name, r) rate[id] = { name = name, r = r } return true end,
-        ClearVehicleStatUseRate = function(_, id) rate[id] = nil return true end,
+        SetVehicleStatUseRate = function(_, id, name, r) rates[id .. name] = r return true end,
+        ClearVehicleStatUseRate = function(_, id, name) rates[id .. name] = nil return true end,
     }
     H.rope = {}
     H.load(true)
     local on = H.handlers
-    local fig7 = Dyno.figures(carOf(allCars()[5]))
+    local turboCar = carOf(allCars()[5])
+    turboCar.turbo = PowerTurbo.stage(PowerTurbo.psi)
+    local fig7 = Dyno.figures(turboCar)
     local ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'rwd', fig7)
     check(ok == false and why == 'This car has no ECU: fit one at Whiplash', 'open: no ECU, refused (' .. tostring(why) .. ')')
-    data[7] = { [ECU_KEY] = Ecu.stock() }
+    data[7] = { [ECU_KEY] = Ecu.stock(), [TUNING_TURBO_KEY] = { psi = 20 } }
     ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'awd', fig7)
     check(ok == false and why == 'There is no car on the dyno', 'open: the car on another dyno, refused')
     local got = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'rwd', fig7)
-    check(type(got) == 'table' and got.can.fuel == true and got.can.turbo == false and got.tune.timing == 0,
-        'open: the tune, and what this car can tune')
+    check(type(got) == 'table' and got.can.fuel == true and got.can.turbo == true and got.tune.cam == 0
+        and got.tune.boost == Ecu.notchOf(20), 'open: the tune, its boost where the turbo is, and what this car can tune')
     ok, why = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'rwd', fig7)
     check(ok == false and why == 'Someone is tuning the car on this dyno', 'open: a second tuner, refused')
     ok, why = on['whip_autos:dynoClaim'](2, nil, { vehicleId = 7 }, 'rwd', true)
@@ -571,29 +591,41 @@ test('ecu', function()
     check(#watchedOpen == 1 and watchedOpen[1].to == 2 and watchedOpen[1].args[2].open == true,
         'open: the other player near the dyno is shown it')
 
-    -- over the limit: refused, nothing written (a rich mixture alone is more than the points)
-    ok, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { fuel = 10 })
-    check(ok == false and written == nil, 'save: over the limit, refused (' .. tostring(why) .. ')')
-    ok, why = on['whip_autos:ecuSave'](2, nil, 'rwd', { timing = 2 })
+    -- with a cap on points: over it, refused and nothing written
+    Config.Ecu.Points = 5
+    ok, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { fuel = 10, boost = 10 })
+    check(ok == false and writes == 0, 'save: over the cap, refused (' .. tostring(why) .. ')')
+    Config.Ecu.Points = 0
+    ok, why = on['whip_autos:ecuSave'](2, nil, 'rwd', { cam = 2 })
     check(ok == false and why == 'You are not tuning this car', 'save: by someone not tuning, refused')
-    got, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { timing = -2, fuel = -2, boost = 9 })
-    check(type(got) == 'table' and written and written.timing == -2 and written.fuel == -2 and written.boost == 0,
-        'save: written, a slider the car cannot use at 0 (' .. tostring(why) .. ')')
-    H.dataListeners[ECU_KEY](7, written, false)
-    check(rate[7] and rate[7].name == 'fuel' and math.abs(rate[7].r - Ecu.fuelRate(written)) < 1e-9, 'save: the fuel rate asked')
-    H.dataListeners[ECU_KEY](7, nil, true)
-    check(rate[7] == nil, 'the ECU off: the fuel rate taken back')
+    got, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { ignition = 3, cam = -2, fuel = 10, boost = 10, nitrous = -5 })
+    local kept = data[7][ECU_KEY]
+    check(got == true and writes == 1 and kept.ignition == 3 and kept.fuel == 10 and kept.boost == nil
+        and data[7][TUNING_TURBO_KEY].psi == PowerTurbo.maxPsi,
+        'save: no cap, written in one write, the boost as the turbo\'s psi (' .. tostring(why) .. ')')
+    H.dataListeners[ECU_KEY]({ vehicleId = 7, key = ECU_KEY, value = kept, cleared = false })
+    local withBoost = {}
+    for k, v in pairs(kept) do withBoost[k] = v end
+    withBoost.boost = Ecu.STEPS
+    check(math.abs((rates['7fuel'] or 0) - Ecu.fuelRate(withBoost)) < 1e-9 and math.abs((rates['7nitro'] or 0) - Ecu.jet(kept)) < 1e-9,
+        'save: the fuel rate (the boost\'s notches with it) and the nitrous rate asked')
+    data[7][ECU_KEY] = nil
+    H.dataListeners[ECU_KEY]({ vehicleId = 7, key = ECU_KEY, cleared = true })
+    check(rates['7fuel'] == nil and rates['7nitro'] == nil and data[7][TUNING_TURBO_KEY].psi == PowerTurbo.psi,
+        'the ECU off: the rates taken back, the turbo back to the boost it was fitted at')
 
     -- what the program shows, passed on checked; closed: everyone shown it is told, and the dyno is free again
     H.sent = {}
+    data[7][ECU_KEY] = Ecu.stock()
     on['whip_autos:server:ecuState'](1, nil, 'rwd', { cursor = { 300, 200 }, focus = 'write', points = 3.2,
-        changes = { { label = 'Peak power', text = '+12 hp (+4.0%)', tone = 'good' } } })
+        changes = { { label = 'Peak power', text = '+12 hp (+4.0%)', tone = 'good' } }, labels = { boost = '20 psi' } })
     on['whip_autos:server:ecuState'](1, nil, 'rwd', { cursor = { 9000, 200 } })
     on['whip_autos:server:ecuState'](1, nil, 'rwd', { changes = { { label = 'x', text = 'y', tone = 'loud' } } })
     on['whip_autos:server:ecuState'](2, nil, 'rwd', { focus = 'run' })
     local states = H.sentOf('whip_autos:client:ecuState')
     check(#states == 1 and states[1].args[2].focus == 'write' and states[1].args[2].points == 3.2
-        and states[1].args[2].changes[1].tone == 'good', 'state: passed on checked, only from the tuner')
+        and states[1].args[2].changes[1].tone == 'good' and states[1].args[2].labels.boost == '20 psi',
+        'state: passed on checked, only from the tuner')
     on['whip_autos:server:ecuClose'](1, nil, 'rwd')
     states = H.sentOf('whip_autos:client:ecuState')
     check(states[#states] and states[#states].args[2].open == false, 'close: the watchers told')

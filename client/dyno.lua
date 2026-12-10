@@ -109,9 +109,7 @@ end
 ---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
 ---   gears       the swap's gear count, for a car nobody sits in whose swap has one; nil: the car's own gears
 ---   set         the swap's handling (TuningEngineSet), for a car nobody sits in that has one
---- Its ECU's tune is left off (the run puts it on: shared/ecu.lua Ecu.car): on the car this player drives its layer is
---- taken back off what the game has (the gearing scaled by Ecu.gearing, the drive force the other way, GTA's own turbo
---- part added after).
+--- Its ECU's tune is left off: it is a torque ask, not handling (the run puts it on: shared/ecu.lua Ecu.car).
 ---@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears, table|nil set
 local function engineOf(veh, mass)
     local driven = AutosDrivenCar() == veh
@@ -119,11 +117,7 @@ local function engineOf(veh, mass)
     local bonus = TopSpeedFlatVel(veh)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
     local fitted = GetVehicleAcceleration(veh)
-    if driven then
-        local k = Ecu.gearing(EcuDriven(veh))
-        local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
-        return (fitted - turboPart) * k + turboPart, liveFlat / k - bonus, liveFlat / k, handling(veh, 'fDriveInertia'), nil, nil
-    end
+    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil, nil end
     if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil, nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
     local upgrades = live > 0 and (fitted - turboPart) / live or 1.0
@@ -134,14 +128,11 @@ end
 --- What the road run reads of the car (shared/dyno.lua), as its driver has it: drag, grip, how its grip goes at low
 --- speed, which wheels drive and how quickly it changes up. The grip setup, the shift time and an engine swap's gearbox
 --- are handling layers on the car a player drives; for a car nobody sits in they are worked out here, as engineOf does.
---- The ECU's shift speed is left off, as engineOf leaves its gearing.
 ---@param set table|nil  engineOf's
 ---@return number drag, number grip, number lowLoss, number bias, number clutchUp
 local function roadOf(veh, set)
     local grip, clutchUp = handling(veh, 'fTractionCurveMax'), handling(veh, 'fClutchChangeRateScaleUpShift')
-    if AutosDrivenCar() == veh then
-        clutchUp = clutchUp / Ecu.shiftRate(EcuDriven(veh))
-    else
+    if AutosDrivenCar() ~= veh then
         local setup = Whip.core:GetVehicleData({ entity = veh }, TUNING_SETUP_KEY)   -- a local first: nil arrives as no value
         grip = grip * (TuningSetupScale(TuningCleanSetup(setup)).fTractionCurveMax or 1.0)
         clutchUp = (set and set.fClutchChangeRateScaleUpShift or clutchUp) / PowerShiftTime(veh)
@@ -929,9 +920,9 @@ function DynoRig.start(veh, opts)
         key = seat and seat.bay.key or nil,
         driven = DynoWheels.driven(veh),
         spin = (type(opts) == 'table' and opts.spin == -1) and -FORWARD or FORWARD,
-        -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus and its ECU's final
-        -- drive included), so the revs the game reads off the wheels are the revs set
-        tyreRedline = Dyno.tyreTop(car.gearFlatVel * Ecu.gearing(car.ecu), car.ratio),
+        -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
+        -- revs the game reads off the wheels are the revs set
+        tyreRedline = Dyno.tyreTop(car.gearFlatVel, car.ratio),
         -- the car's gearbox as GTA has it (GearboxRead), put back when the run ends; nil for a car whose gears GTA
         -- cannot say, which the run takes as one gear and does not hold (gearRatios)
         own = box and { high = box.high, first = box.ratio[1] } or nil,

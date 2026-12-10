@@ -10,7 +10,7 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 
 - **Looks.** Body parts (Benny's included), wheels from 13 ranges, tyre smoke, xenon lights, neon underglow, window
   tint, extras, liveries, and every GTA paint, the colour-shifting Chameleon paints included.
-- **Performance.** Engine, brakes, transmission, suspension and armour upgrades, and a turbo sold in stages from
+- **Performance.** Engine, brakes, transmission, suspension and armour upgrades, and a turbo, tuned by an ECU from
   5 to 30 psi.
 - **Tuning.** Engine swaps from other vehicles, stance (ride height, track, camber, wheel size and width),
   handling (springs, dampers, anti-roll, steering lock, grip, handbrake) and drivetrain (FWD, RWD or AWD).
@@ -22,9 +22,10 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - **Dyno.** Three dynos in the shop's hall measure a car's power and torque on the rollers, or time its 0-30, 0-60
   and 0-100 mph (simulated), on a screen everyone nearby sees. Cars are tied down from the dyno's stand; one run
   without its straps may wobble off the rollers.
-- **ECU tuning.** An ECU from the Performance shelf, tuned on a dyno's screen: ignition timing, fuel mixture, boost,
-  final drive and shift speed, each a trade (more of one thing for less of another), with a cap on what a tune adds
-  up to. The tune stays with the car for whoever drives it.
+- **ECU tuning.** An ECU from the Performance shelf, tuned on a dyno's screen: ignition timing, cam timing, fuel
+  mixture, the turbo's boost and the nitrous jet. Each is a trade: torque given up somewhere in the revs, fuel burned,
+  a slower spool or a shorter bottle. The tune stays with the car for whoever drives it, the nitrous jet with or
+  without a bottle fitted.
 - **Ownership rules.** Let anyone work on any car, or keep performance and tuning, or everything but repairs, to the
   car's owner.
 - **Safe payments.** The server prices every order from its own config and refunds the payment if fitting fails.
@@ -40,8 +41,8 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - [chameleon_paint](https://github.com/WHIPFX/chameleon_paint) for the Chameleon paints' colour ramps. Without it those
   paints turn a car black.
 - [whip_rope](https://github.com/WHIPFX/whip_rope) for the dyno's straps. Without it a car cannot be tied down.
-- [whip_fuel](https://github.com/WHIPFX/whip_fuel) for the ECU's fuel mixture slider (it trades power for fuel burned).
-  Without it the slider is off.
+- [whip_fuel](https://github.com/WHIPFX/whip_fuel) for the ECU's fuel costs (a tune burns more fuel; the fuel mixture
+  trades power for fuel). Without it the fuel mixture slider is off.
 
 ## Installation
 
@@ -98,8 +99,9 @@ first:
 | Realistic shifting | On | Stock gear changes take 1.6 to 5 times GTA's time, by class. Each transmission upgrade makes them quicker. |
 | Gearbox computer | On | Shifts like an automatic, from how hard the player drives. Controller only. |
 
-**Turbo stages** are `Config.Turbo.Stages` in `config.lua`. Reprice them freely, but don't remove a stage or change
-its psi once players have bought it: a car keeps the psi it paid for, and a psi missing from the list gives no boost.
+**The turbo** is sold on or off (`Config.Turbo.Price`), fitted at `Config.Turbo.Psi`. An ECU tunes its boost between
+`MinPsi` and `MaxPsi`. A car keeps the psi it has: narrowing the range past it gives that car no boost until it's
+tuned back inside.
 
 **Engine sounds:** an add-on car whose sound is named differently from its model goes in
 `Config.Tuning.EngineSoundOverrides`.
@@ -130,7 +132,7 @@ lists each free order as `whiplash_free`, with what it would have cost.
 | Only Repair, or no Performance and Tuning | **Who can modify a car**: the player doesn't own it. |
 | Paid, but the part isn't on | The server console prints `refunded` or `COULD NOT REFUND`. The activity log lists each sale as "Whiplash customisation". |
 | Chameleon paints come out black | `chameleon_paint` isn't started, or another resource streams `vehicle_paint_ramps.ytd` too. |
-| A turbo does nothing | Its psi is missing from `Config.Turbo.Stages`, or **Torque per psi** is 0. |
+| A turbo does nothing | Its psi is outside `Config.Turbo.MinPsi` to `MaxPsi`, or **Torque per psi** is 0. |
 | The engine list is missing add-on cars | Run `/whiplashengines`. |
 
 ## For developers
@@ -151,9 +153,9 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
   it; a crash brakes and replays the same; a wobble falls inside the drive.
 - `tie`: straps, wobbles and crashes on the server.
 - `bill`: auto nitrous comes off the bottle as it burns, and settles exactly at the run's end.
-- `ecu`: a tune's checks, what each slider does, that no slider alone passes the gain limit on any test car and the
-  final drive always trades pace for top speed, and the server's tuning: one tuner to a dyno, the tune checked and
-  written, the fuel rate asked.
+- `ecu`: a tune's checks, what each slider does (on every test car: the cam trades peak power for 0-60, the boost is
+  the turbo's psi, the nitrous jet empties the bottle faster), and the server's tuning: one tuner to a dyno, the tune
+  and the turbo's psi written together, the fuel and nitrous rates asked.
 
 After a change to the model's readings that is meant, `lua54 tests/run.lua --record model` records them again.
 

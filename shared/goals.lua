@@ -212,6 +212,8 @@ function ShopGoal.lineMeets(row, line)
         return l ~= nil and l == row.layout
     end
     local index = int(line.index)
+    -- the turbo is On or Off: a row from when turbos were sold in stages (an index past 1) asks for On
+    if slot == 18 and index ~= nil and row.index ~= nil then return (index >= 1) == (row.index >= 1) end
     return index ~= nil and index == row.index and (row.wheelType == nil or int(line.wheelType) == row.wheelType)
 end
 
@@ -244,7 +246,7 @@ end
 --- again: the same test for parts (ShopFitted), and for an engine or a drivetrain what the car carries.
 ---@param row table
 ---@param props table|nil  the car's stored appearance
----@param turboIndex number|nil  the car's turbo stage (TuningTurboIndex: its data, not its look; 0 for none)
+---@param turboIndex number|nil  the car's turbo (TuningTurboIndex: its data, not its look; 1 On, 0 none)
 ---@param tuning table|nil  { engine, drive, ecu }: the car's engine swap and drivetrain data (TuningServer.current), nil for
 ---                         none, and whether it carries an ECU
 ---@return boolean

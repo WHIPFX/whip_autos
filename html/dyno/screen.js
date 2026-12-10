@@ -31,7 +31,9 @@
 //                                                                  'exit', 'run', 'write'); points the tune's (not a
 //                                                                  number: being worked out); changes [{ label, text,
 //                                                                  tone: good | bad | even }], a line each under the
-//                                                                  points; view 'run' shows the screen's run under it
+//                                                                  points; labels { slider: words } shown in place of
+//                                                                  a slider's number ('20 psi'); view 'run' shows the
+//                                                                  screen's run under it
 //   { type: 'tuneCurves', key, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
 //                                                                  (dashed) and with it
 //   { type: 'tuneCursor', key, x, y }                              the operator's pointer (x null: hidden); moved alone
@@ -602,7 +604,8 @@
             const raw = Number(values[sl.key]);
             const val = Number.isFinite(raw) ? Math.max(-STEPS, Math.min(STEPS, Math.round(raw))) : 0;
             r.row.className = 'abs row' + (sl.enabled === false ? ' off' : '') + st(sl.key);
-            r.value.textContent = signed(val);
+            const words = t.labels && typeof t.labels[sl.key] === 'string' ? t.labels[sl.key] : null;
+            r.value.textContent = words || signed(val);
             r.value.className = 'abs rvalue' + (val === 0 ? ' zero' : '');
             const mid = r.w / 2, at = (val + STEPS) / (2 * STEPS) * r.w;
             r.knob.style.left = `${at}px`;
@@ -678,7 +681,7 @@
         const t = s.tune;
         if (m.type === 'tuneState') {
             if (m.values && typeof m.values === 'object') t.values = Object.assign({}, t.values, m.values);
-            for (const k of ['focus', 'hover', 'pressed', 'points', 'changes', 'over', 'dirty', 'status', 'view']) {
+            for (const k of ['focus', 'hover', 'pressed', 'points', 'changes', 'labels', 'over', 'dirty', 'status', 'view']) {
                 if (k in m) t[k] = m[k];
             }
             return true;

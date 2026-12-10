@@ -189,12 +189,13 @@ local STOCK_TINT = 4
 --- what the shop will not sell. A mod slot or tint the record does not mention is stock.
 ---@param props table|nil  the car's stored appearance
 ---@param line table  { slot, index, wheelType? }
----@param turboIndex number|nil  the car's turbo stage (TuningTurboIndex: its data, not its look; 0 for none)
+---@param turboIndex number|nil  the car's turbo (TuningTurboIndex: its data, not its look; 1 On, 0 none)
 ---@param ecu boolean|nil  the car carries an ECU (its ECU_KEY data, not its look)
 ---@return boolean
 function ShopFitted(props, line, turboIndex, ecu)
     local slot, index = line.slot, line.index
-    if slot == 18 then return (turboIndex or 0) == index end
+    -- the turbo: On (1) or Off (0); a goal or look from when turbos were sold in stages (an index past 1) is On
+    if slot == 18 then return (turboIndex or 0) == ((tonumber(index) or 0) >= 1 and 1 or 0) end
     if slot == 'ecu' then return (ecu and 1 or 0) == index end   -- On (1) or Off (0)
     if type(props) ~= 'table' then return false end
 

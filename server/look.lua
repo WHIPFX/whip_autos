@@ -32,13 +32,13 @@ local function orderOf(look)
             local clean = TuningCleanDrive(line.drive)
             if clean then changes[#changes + 1] = { key = TUNING_DRIVE_KEY, value = clean } end
         elseif slot == 18 then
-            -- The turbo: a stage (1..) as tuning data with GTA's part for the sound, or Off (0), as an order fits it
-            -- (server/main.lua). An index past the stages sold now is dropped.
-            local index = line.index
-            local s = index and index >= 1 and PowerTurbo.stages[index] or nil
-            if index == 0 or s then
-                parts[#parts + 1] = { slot = 18, index = index }
-                changes[#changes + 1] = { key = TUNING_TURBO_KEY, value = s and { psi = s.psi } or nil }
+            -- The turbo: On (1) as tuning data, fitted at PowerTurbo.psi, with GTA's part for the sound, or Off (0), as
+            -- an order fits it (server/main.lua). A look from when turbos were sold in stages (an index past 1) is On.
+            local index = tonumber(line.index)
+            if index and index >= 0 then
+                local on = index >= 1
+                parts[#parts + 1] = { slot = 18, index = on and 1 or 0 }
+                changes[#changes + 1] = { key = TUNING_TURBO_KEY, value = on and { psi = PowerTurbo.psi } or nil }
             end
         elseif slot == 'ecu' then
             -- The ECU: fitted (1) with every slider at the middle, or taken off (0), as an order fits it (server/main.lua)

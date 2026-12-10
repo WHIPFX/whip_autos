@@ -8,13 +8,13 @@
 -- A car is { force, mass, flatVel, limiter, idle, turbo, nitrous, ratios, rollerKg, inertia, ecu }:
 --   force, mass, flatVel   the engine's drive force as fitted, the car's weight (kg), fInitialDriveMaxFlatVel
 --   limiter, idle          the engine's rev range in rpm
---   turbo                  its turbo stage (PowerTurbo.stage: psi, gain, spool), nil for none
+--   turbo                  its turbo (PowerTurbo.stage: psi, gain, spool), nil for none
 --   nitrous                the engine's torque while a nitrous bottle is open: 3 is three times (1 when left out)
 --   ratios                 its gears' ratios, first to top ({ 3.333, 1.826, 1.222, 0.9 }); one gear when left out
 --   rollerKg               the roller's weight: heavier takes longer to spin up
 --   inertia                fDriveInertia, how quickly the engine revs with no load (1 when left out)
 --   ecu                    its ECU's tune (shared/ecu.lua), nil for none: the figures above are the car's without it,
---                          and the run puts it on (Ecu.car, Ecu.torque, Ecu.shiftLoss)
+--                          and the run puts it on (Ecu.car, Ecu.torque, Ecu.jet)
 --
 -- A run is four parts:
 --   spin up   from rest: the clutch slipped in first, then up through every gear, each change made where the next
@@ -36,7 +36,6 @@ local IDLE_R = 0.2             -- GTA's revs at idle
 Dyno.IDLE_R = IDLE_R
 local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
-Dyno.FALL_FROM, Dyno.FALL_TO = FALL_FROM, FALL_TO   -- the ECU's timing moves the fall (shared/ecu.lua)
 local STEP = 1 / 120           -- seconds a step
 Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
 local MOST_S = 240             -- seconds a run takes at the most: one that has not ended by then stops (run.capped)
@@ -264,11 +263,11 @@ local function roadBegin(car, s)
     local building = s.buildBoost == true and turbo ~= nil
     local nosRpm = math.max(0.0, tonumber(s.nosRpm) or 0.0)
     local bottle = math.max(0.0, tonumber(s.bottle) or 0.0)
-    -- a change purges this share of the boost over its time, as whip's turbo does on the road (the middle of its range,
-    -- times the tune's)
+    -- a change purges this share of the boost over its time, as whip's turbo does on the road (the middle of its range)
+    local purge = turbo and ((tonumber(PowerTurbo.lossMin) or 0.2) + (tonumber(PowerTurbo.lossMax) or 0.5)) * 0.5 or 0.0
+    -- the tune's torque by the revs, and its jet: auto nitrous empties the bottle that much faster
     local tune = car.ecu
-    local purge = turbo and math.min(0.95,
-        ((tonumber(PowerTurbo.lossMin) or 0.2) + (tonumber(PowerTurbo.lossMax) or 0.5)) * 0.5 * Ecu.shiftLoss(tune)) or 0.0
+    local jetBurn = Ecu.jet(tune)
 
     local now = { t = 0.0, phase = building and BUILD or ROAD, r = IDLE_R, rpm = car.idle, throttle = 0.0, hp = 0.0,
                   tq = 0.0, psi = 0.0, roll = 0.0, gear = 1, nitrous = false, mph = 0.0, since = 0.0 }
@@ -309,7 +308,7 @@ local function roadBegin(car, s)
         -- auto nitrous: driving flat out, from its rpm up, while the bottle lasts
         if nosRpm > 0.0 and driving and autoUsed < bottle and rpm >= nosRpm then
             power = shot
-            autoUsed = autoUsed + STEP
+            autoUsed = autoUsed + STEP * jetBurn
             run.autoNitrous = autoUsed
         end
         if turbo then
@@ -496,6 +495,7 @@ function Dyno.begin(car, settings)
     car = Ecu.car(car)      -- its ECU's tune on it, if it has one
     if type(settings) == 'table' and settings.road == true then return roadBegin(car, settings) end
     local tune = car.ecu
+    local jetBurn = Ecu.jet(tune)       -- auto nitrous empties the bottle this much faster
     local ratios = (type(car.ratios) == 'table' and #car.ratios > 0) and car.ratios or { 1.0 }
     local top = #ratios
     local base = car.force * car.mass * GRAVITY              -- N at the tyres for each unit of gear ratio: flat part, no boost
@@ -599,7 +599,7 @@ function Dyno.begin(car, settings)
         -- auto nitrous: through the pull, from its rpm up, while the bottle lasts
         if nosRpm > 0.0 and phase == PULL and autoUsed < bottle and Dyno.rpmOf(car, r) >= nosRpm then
             power = shot
-            autoUsed = autoUsed + STEP
+            autoUsed = autoUsed + STEP * jetBurn
             run.autoNitrous = autoUsed
         end
 

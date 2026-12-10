@@ -2,10 +2,10 @@
 -- whip_autos power — turbo (server)
 -- ============================================
 --
--- The boost stat and its gauge, and GTA's own turbo part for the sound. A turbo is sold at Whiplash in stages
--- (Config.Turbo.Stages: the most boost each makes, in psi) and kept as the car's turbo data (TUNING_TURBO_KEY, written
--- with the order: server/main.lua, or a Director car's look: server/look.lua). The boost stat follows that data here:
--- on the car while it has a stage, off when it has none. The client simulates boost from the stage
+-- The boost stat and its gauge, and GTA's own turbo part for the sound. A turbo is sold at Whiplash on or off, fitted at
+-- PowerTurbo.psi (an ECU tunes its psi after), and kept as the car's turbo data (TUNING_TURBO_KEY { psi }, written with
+-- the order: server/main.lua, or a Director car's look: server/look.lua). The boost stat follows that data here: on the
+-- car while it has a turbo inside the range, off when it has none. The client simulates boost from it
 -- (client/power/turbo.lua); the stat's `live` block is what keeps its reports honest.
 --
 -- A car with a turbo from before the stages (a boost stat with no stage behind it, or GTA's own turbo part on its own)
@@ -98,8 +98,9 @@ end
 -- The boost stat follows the turbo data
 -- ============================================
 
---- On the car while it has a stage that is sold, off when it has none. A stage taken out of Config.Turbo.Stages stops
---- working (no boost, no gauge) but stays on the car, and works again if that stage is put back.
+--- On the car while it has a turbo inside the range (PowerTurbo.stage), off when it has none. A psi the range no longer
+--- takes (Config.Turbo.MinPsi..MaxPsi narrowed past it) stops working (no boost, no gauge) but stays on the car, and
+--- works again once it is inside the range.
 ---@param vehicleId number
 ---@param data any  the car's turbo data, nil for none
 local function followTurbo(vehicleId, data)
@@ -216,7 +217,7 @@ AddEventHandler('whip_core:vehicle:spawned', function(e)
     end)
 end)
 
--- New stages or spool times in config or /whip → Settings move the cap with them (shared/power.lua has read them).
+-- A new psi range or spool times in config or /whip → Settings move the cap with them (shared/power.lua has read them).
 Whip.onConfigChanged('Turbo', function()
     if GetResourceState('whip_core') == 'started' then registerBoostStat() end
 end)

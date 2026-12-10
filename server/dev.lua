@@ -12,8 +12,8 @@ Whip.command('whiplashdyno', { dev = true, console = false }, function(source, a
 end)
 
 -- /whiplashdyno calibrate (client/dyno_calibrate.lua): the road runs the dyno's top speed run is fitted to. Each test
--- car is a temporary one, made for the caller with its key in the ignition, its engine swap and turbo stage written
--- as the shop writes them, and taken away when its run is done.
+-- car is a temporary one, made for the caller with its key in the ignition, its engine swap and turbo written as the
+-- shop and an ECU write them, and taken away when its run is done.
 local CALIBRATION_TAG = 'whip_autos_calibration'
 --- [vehicleId] = the developer each test car was made for: only those are taken away (any resource's temporary car
 --- is `temp`)
@@ -28,7 +28,7 @@ local function RegisterCalibration()
             { 'at', 'record', { { 'x', 'number', -20000, 20000 }, { 'y', 'number', -20000, 20000 },
                                 { 'z', 'number', -1000, 3000 }, { 'h', 'number', -360, 360 } } },   -- where it is made
             { 'swap', 'string', 64, '' },   -- an engine from the engine list, or '' for its own
-            { 'psi', 'int', 0, 100 },       -- a turbo stage, or 0
+            { 'psi', 'int', 0, 100 },       -- a turbo's psi (PowerTurbo.stage takes any in its range), or 0
         },
     }, function(source, _, model, at, swap, psi)
         local vehicleId, why = exports.whip_core:SpawnTempVehicle(model, vector4(at.x, at.y, at.z, at.h), {

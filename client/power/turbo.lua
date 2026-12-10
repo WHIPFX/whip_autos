@@ -2,14 +2,14 @@
 -- whip_autos power — turbo (client)
 -- ============================================
 --
--- The boost simulation while this player drives a car with a turbo. A turbo is a stage bought at Whiplash (the car's
--- turbo data, TUNING_TURBO_KEY: { psi }), and each stage has its own full boost, spool time and torque
+-- The boost simulation while this player drives a car with a turbo. A turbo is bought at Whiplash and tuned on an ECU
+-- (the car's turbo data, TUNING_TURBO_KEY: { psi }), and each psi has its own full boost, spool time and torque
 -- (PowerTurbo.stage, from Config.Turbo): a 5 psi turbo builds in about a second, a 30 psi one in five, for more power.
 -- Boost is asked of PowerHandling as torque only (client/power/handling.lua), so top speed is the physics'. The
 -- throttle (load) sets the target; revs only set how fast it spools, so load alone builds boost, just slower. Lifting
 -- off dumps it, easing off trims it, a gear change purges part.
 
--- The numbers to tune (the stages, torque per psi, spool times, how much a gear change dumps) are Config.Turbo, read
+-- The numbers to tune (the psi range, torque per psi, spool times, how much a gear change dumps) are Config.Turbo, read
 -- through PowerTurbo (shared/power.lua): the server's cap on boost follows the same numbers. The ones below shape how
 -- it feels.
 local BOOST_MAX  = PowerTurbo.MAX
@@ -63,7 +63,7 @@ local lastSentLevel = -1
 --- The level at rest. simulate skips ticks only once this has been reported.
 local IDLE_LEVEL = math.floor(BOOST_IDLE + 0.5)
 
---- This car's stage (PowerTurbo.stage) and when it was last read; nil when it has none that is sold.
+--- This car's stage (PowerTurbo.stage) and when it was last read; nil when it has none inside the range.
 local stage, stageReadAt = nil, -STAGE_READ_MS
 
 --- The shift being watched: the gear last seen, whether a shift is under way, and its purge: rate
@@ -89,14 +89,14 @@ local function reset()
     stage, stageReadAt = nil, -STAGE_READ_MS
 end
 
---- The car's stage, read again every STAGE_READ_MS, as its ECU's tune has it (Ecu.turbo: the boost slider's full boost
---- and spool, and what a change dumps). `{ entity = veh }`: a bare number is a vehicleId on whip's exports.
+--- The car's stage (its turbo data's psi, which an ECU's boost slider sets), read again every STAGE_READ_MS.
+--- `{ entity = veh }`: a bare number is a vehicleId on whip's exports.
 local function stageOf(veh)
     local now = GetGameTimer()
     if now - stageReadAt >= STAGE_READ_MS then
         stageReadAt = now
         local data = exports.whip_core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- (in whip_core's watcher)
-        stage = Ecu.turbo(TuningTurboStage(data), EcuDriven(veh))
+        stage = TuningTurboStage(data)
     end
     return stage
 end
@@ -136,7 +136,6 @@ end
 ---@return number vent, number loss
 local function shiftPurgeRate(up)
     local loss = PowerTurbo.lossMin + math.random() * (PowerTurbo.lossMax - PowerTurbo.lossMin)
-    loss = math.min(0.95, loss * (stage and stage.lossScale or 1.0))     -- the ECU's shift speed (Ecu.turbo)
     local seconds = shiftSeen[up and 'up' or 'down'] or SHIFT_SECONDS_GUESS
     seconds = math.max(SHIFT_SECONDS_MIN, math.min(SHIFT_SECONDS_MAX, seconds))
     return (boost - BOOST_IDLE) * loss / seconds, loss
@@ -144,8 +143,7 @@ end
 
 --- The least boost this shift may leave: PowerTurbo.lossMax gone, however long it runs.
 local function shiftFloor()
-    local most = math.min(0.95, PowerTurbo.lossMax * (stage and stage.lossScale or 1.0))
-    return BOOST_IDLE + (shiftFrom - BOOST_IDLE) * (1.0 - most)
+    return BOOST_IDLE + (shiftFrom - BOOST_IDLE) * (1.0 - PowerTurbo.lossMax)
 end
 
 --- Is another player in this car? Only a passenger reads the server's copy of boost (the driver's own
@@ -163,7 +161,7 @@ end
 --- One step of boost.
 ---@param dt number  real seconds since the last tick, clamped by whip_core
 local function simulate(veh, dt)
-    -- No stage that is sold (taken out of Config.Turbo.Stages): no boost and no torque, the gauge at rest.
+    -- No turbo inside the range (Config.Turbo.MinPsi..MaxPsi): no boost and no torque, the gauge at rest.
     local s = stageOf(veh)
     if not s then
         if boost > BOOST_IDLE or lastSentLevel ~= IDLE_LEVEL then

@@ -5,14 +5,16 @@
 -- the dyno its car is on:
 --   * One tuner to a dyno (whip_autos:ecuOpen), let go when they close the program, die, log out or drop. While they
 --     tune, the dyno's runs are theirs only (server/dyno.lua asks EcuServer.tunerAt).
---   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean) and its
---     points worked out with the dyno's model (Ecu.pointsFor) against Config.Ecu.Points. The figures it is worked out
---     from are the tuner's game's reading of the car, as every run's are: whatever they say, a tune is bounded by its
---     sliders.
+--   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean), with the
+--     boost slider as the car's turbo psi in the same write; with Config.Ecu.Points set, its points are worked out with
+--     the dyno's model (Ecu.pointsFor) against it. The figures they are worked out from are the tuner's game's reading
+--     of the car, as every run's are: whatever they say, a tune is bounded by its sliders.
 --   * What the program shows goes to every game near the dyno (whip_autos:client:ecuState), so others watch it: a game
 --     that comes near is told how it opened first, then what has changed since.
---   * The fuel slider is the rate the car burns fuel at: asked of whip_core for every car with a tune (OnVehicleDataChanged
---     with `now`: those already tuned when this resource starts too), on a server whose fuel is used up.
+--   * What a tune burns is asked of whip_core for every car with an ECU, as a use rate: its fuel (on a server whose
+--     fuel is used up) and its nitrous (the jet). Again as its tune or its turbo changes; OnVehicleDataChanged with
+--     `now` covers those tuned before this resource started. The ECU coming off puts the turbo back to the boost it was
+--     fitted at.
 
 EcuServer = {}
 
@@ -75,11 +77,15 @@ local function canOf(vehicleId)
     return { turbo = TuningTurboStage(turbo) ~= nil, fuel = type(fuel) == 'number' }
 end
 
---- The car's tune, cleaned, or nil for no ECU.
+--- The car's tune, cleaned, with the boost slider where its turbo is; nil for no ECU.
 local function tuneOf(vehicleId, can)
     local tune = exports.whip_core:GetVehicleData(vehicleId, ECU_KEY)
     if type(tune) ~= 'table' then return nil end
-    return Ecu.clean(tune, can)
+    local clean = Ecu.clean(tune, can)
+    local turbo = exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY)
+    local stage = TuningTurboStage(turbo)
+    if clean and stage then clean.boost = Ecu.notchOf(stage.psi) end
+    return clean
 end
 
 --- 'whip_autos:ecuOpen': this player tunes the car on `place`'s dyno. `figures` is their game's reading of it
@@ -124,13 +130,17 @@ local function onSave(source, _, place, tune)
     if not tuneOf(t.vehicleId, t.can) then return false, 'This car has no ECU' end
     local clean, why = Ecu.clean(tune, t.can)
     if not clean then return false, why end
-    local points = Ecu.pointsFor(Dyno.carOf(t.figures), clean)
-    if points > Ecu.mostPoints() + 1e-6 then
-        return false, ('Over the limit: %+.1f of %g points'):format(points, Ecu.mostPoints())
+    local most = Ecu.mostPoints()
+    if most > 0 then
+        local points = Ecu.pointsFor(Dyno.carOf(t.figures), clean)
+        if points > most + 1e-6 then return false, ('Over the limit: %+.1f of %g points'):format(points, most) end
     end
-    local ok, err = exports.whip_core:SetVehicleData(t.vehicleId, ECU_KEY, clean)
-    if not ok then return false, err or 'The tune could not be written' end
-    return { points = points }
+    -- the tune, and the boost slider as the turbo's own psi, in one write
+    local values = { [ECU_KEY] = Ecu.kept(clean) }
+    if clean.boost ~= nil then values[TUNING_TURBO_KEY] = { psi = Ecu.psiOf(clean.boost) } end
+    local written, err = exports.whip_core:SetVehicleData(t.vehicleId, values)
+    if not written then return false, err or 'The tune could not be written' end
+    return true
 end
 
 local TONES = { good = true, bad = true, even = true }
@@ -150,6 +160,7 @@ end
 
 --- What a state from the tuner may carry, checked: the sliders' values, what is focused, hovered and pressed, the
 --- cursor, the points and the changes list, the status line and the view.
+local LAYOUT_BUTTONS = { reset = true, exit = true, run = true, write = true }
 local CONTROLS = { reset = true, exit = true, run = true, write = true }
 for _, s in ipairs(Ecu.SLIDERS) do CONTROLS[s.key] = true end
 local function checkState(st)
@@ -196,6 +207,15 @@ local function checkState(st)
         if st.view ~= 'program' and st.view ~= 'run' then return nil end
         out.view = st.view
     end
+    -- a slider's value as words in place of its number (the boost's psi)
+    if st.labels ~= nil then
+        if type(st.labels) ~= 'table' then return nil end
+        out.labels = {}
+        for k, v in pairs(st.labels) do
+            if not CONTROLS[k] or LAYOUT_BUTTONS[k] or type(v) ~= 'string' then return nil end
+            out.labels[k] = v:sub(1, 12)
+        end
+    end
     return out
 end
 
@@ -216,18 +236,25 @@ local function dropTuner(src)
     end
 end
 
---- The fuel slider's rate on a car, asked of whip_core (none: back to the rest of the asks).
-local function askFuelRate(vehicleId, tune)
-    local rate = type(tune) == 'table' and Ecu.fuelRate(tune) or 1.0
+--- A use rate on a car, asked of whip_core (1: the ask taken back, the rest of the asks stand).
+local function askRate(vehicleId, stat, rate)
     if rate == 1.0 then
-        exports.whip_core:ClearVehicleStatUseRate(vehicleId, 'fuel')
+        exports.whip_core:ClearVehicleStatUseRate(vehicleId, stat)
         return
     end
-    local ok, why = exports.whip_core:SetVehicleStatUseRate(vehicleId, 'fuel', rate)
-    -- no fuel used up on this server (whip_fuel not running): nothing to burn faster
+    local ok, why = exports.whip_core:SetVehicleStatUseRate(vehicleId, stat, rate)
+    -- a stat this server does not use up (fuel without whip_fuel): nothing to burn faster
     if not ok and not tostring(why):find('unknown vehicle stat', 1, true) then
-        print(('[whip_autos] ECU fuel rate for vehicle %s: %s'):format(tostring(vehicleId), tostring(why)))
+        print(('[whip_autos] ECU %s rate for vehicle %s: %s'):format(stat, tostring(vehicleId), tostring(why)))
     end
+end
+
+--- What a car's tune burns, asked of whip_core: its fuel (every notch right of the middle, the boost's from where its
+--- turbo is) and its nitrous (the jet). None without an ECU.
+local function askRates(vehicleId)
+    local tune = tuneOf(vehicleId, nil)
+    askRate(vehicleId, 'fuel', tune and Ecu.fuelRate(tune) or 1.0)
+    askRate(vehicleId, 'nitro', tune and Ecu.jet(tune) or 1.0)
 end
 
 Whip.register(function()
@@ -264,10 +291,22 @@ Whip.register(function()
         },
     }, onState)
 
-    -- the fuel slider on every tuned car, and on each as its tune changes or the ECU comes off
-    Whip.core:OnVehicleDataChanged(ECU_KEY, function(vehicleId, value, cleared)
-        askFuelRate(vehicleId, not cleared and value or nil)
-    end, 'fuelRate', { now = true })
+    -- what every tuned car burns, and each again as its tune or its turbo changes. The ECU coming off takes its boost
+    -- with it: the turbo goes back to the boost it was fitted at.
+    ---@param change WhipVehicleChange
+    Whip.core:OnVehicleDataChanged(ECU_KEY, function(change)
+        local vehicleId = change.vehicleId
+        if change.cleared then
+            local stage = TuningTurboStage(exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY))
+            if stage and stage.psi ~= PowerTurbo.psi then
+                exports.whip_core:SetVehicleData(vehicleId, TUNING_TURBO_KEY, { psi = PowerTurbo.psi })
+            end
+        end
+        askRates(vehicleId)
+    end, 'ecuRates', { table = true, now = true })
+    ---@param change WhipVehicleChange
+    Whip.core:OnVehicleDataChanged(TUNING_TURBO_KEY, function(change) askRates(change.vehicleId) end, 'ecuBoostRate',
+        { table = true })
 end)
 
 AddEventHandler('playerDropped', function() dropTuner(source) end)

@@ -147,9 +147,8 @@ local function priceOf(slot, index, props)
     if index == -1 then return 0 end                          -- no part fitted
     if slot == 'tint' and index == 4 then return 0 end        -- stock glass
     if slot == 'neon' and index == 0 then return 0 end        -- neon off
-    if slot == 18 then                                        -- the turbo: each stage its own price, off free
-        local s = PowerTurbo.stages[index]
-        return s and s.price or 0
+    if slot == 18 then                                        -- the turbo: on at its price, off free
+        return index == 1 and math.max(0, math.floor(tonumber(Config.Turbo and Config.Turbo.Price) or 0)) or 0
     end
     if slot == 22 then                                        -- xenons: off is free; see SHOP_XENON_COLOUR
         if index == 0 then return 0 end
@@ -192,7 +191,7 @@ local function propsFromBasket(basket)
         elseif PAINT_PROP[slot] then
             props[PAINT_PROP[slot]] = index
         elseif slot == 18 then
-            props.turbo = index >= 1   -- GTA's part, for the sound, with any stage (the stage itself is tuning data)
+            props.turbo = index >= 1   -- GTA's part, for the sound, with the turbo (the turbo itself is tuning data)
         elseif slot == 22 then
             props.xenon = index >= 1
             if index >= 1 then props.headlightColor = SHOP_XENON_COLOUR[index] end
@@ -266,8 +265,8 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
     local seen, lines, total = {}, {}, 0
     -- Tuning lines are priced by server/tuning.lua and stored as VehicleData.
     local tuningChanges = {}
-    -- The turbo the car has now (its stage's place in Config.Turbo.Stages, 0 for none): the Turbo line (slot 18) is a
-    -- stage, kept as tuning data rather than in the look.
+    -- Whether the car has a turbo now (1, whatever its psi; 0 for none): the Turbo line (slot 18) is On or Off, kept as
+    -- tuning data rather than in the look.
     local turbo = exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY)
     local turboIndex = TuningTurboIndex(turbo)
     -- Whether the car carries an ECU (its tune, ECU_KEY): the ECU line ('ecu') is On (1) or Off (0), kept as tuning data
@@ -338,7 +337,7 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
             elseif slot == 'tint' then
                 ok = VALID_TINT[index] == true
             elseif slot == 18 then
-                ok = index >= 0 and index <= #PowerTurbo.stages    -- Off, or one of the turbo stages
+                ok = index == 0 or index == 1                      -- the turbo: off or on
             elseif slot == 22 then
                 ok = index >= 0 and index <= #SHOP_XENON_COLOUR   -- Off, or one of the colours
             elseif slot == 20 then
@@ -378,11 +377,11 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
                 local price = priceOf(slot, index, def.properties)
                 total = total + price
                 lines[#lines + 1] = { slot = slot, index = index, wheelType = wheelType, price = price }
-                -- A turbo stage is written as tuning data with the rest of the order (GTA's part goes on with it, in
-                -- the look); Off clears it. The boost stat follows the data (server/power/turbo.lua).
+                -- A turbo is written as tuning data with the rest of the order, fitted at PowerTurbo.psi (GTA's part goes
+                -- on with it, in the look); Off clears it. A car that has one already never gets here (ShopFitted, above),
+                -- so its tuned psi is never reset. The boost stat follows the data (server/power/turbo.lua).
                 if slot == 18 then
-                    local stage = PowerTurbo.stages[index]
-                    tuningChanges[#tuningChanges + 1] = { key = TUNING_TURBO_KEY, value = stage and { psi = stage.psi } or nil }
+                    tuningChanges[#tuningChanges + 1] = { key = TUNING_TURBO_KEY, value = index == 1 and { psi = PowerTurbo.psi } or nil }
                 end
             end
         end

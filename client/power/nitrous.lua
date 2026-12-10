@@ -368,7 +368,8 @@ local function beginBoost(veh)
         Whip.core:SetVehicleStatWatchInterval(boostWatcherId, BOOST_TICK_MS)
     end
 
-    PowerHandling.set('nitrous', veh, PowerNitrous.torque)
+    -- the shot, through the car's ECU's nitrous jet (shared/ecu.lua; the bottle empties as much faster: server/ecu.lua)
+    PowerHandling.set('nitrous', veh, Ecu.nitrous(EcuDriven(veh), PowerNitrous.torque))
 
     SetVehicleBoostActive(veh, true)
     startFlames(veh)

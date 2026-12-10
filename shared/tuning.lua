@@ -9,28 +9,28 @@ TUNING_STANCE_KEY = 'stance'
 TUNING_SETUP_KEY  = 'setup'
 TUNING_DRIVE_KEY  = 'drive'
 
---- The turbo fitted: { psi = <a Config.Turbo.Stages psi> }, absent for none. Bought on the Performance shelf as mod
---- slot 18 (index 1.. = the stages in order, 0 = none) but kept here, with the tuning, so the stage is written with
---- the payment and every client reads it (client/power/turbo.lua). The boost stat follows it (server/power/turbo.lua).
+--- The turbo fitted: { psi = its full boost, a whole psi from PowerTurbo.minPsi to maxPsi }, absent for none. Bought on
+--- the Performance shelf as mod slot 18 (1 = On, fitted at PowerTurbo.psi; 0 = Off) but kept here, with the tuning, so
+--- it is written with the payment and every client reads it (client/power/turbo.lua); an ECU tunes its psi after. The
+--- boost stat follows it (server/power/turbo.lua).
 TUNING_TURBO_KEY  = 'turbo'
 
 --- The Tuning shelf's basket slots, one per key above. They carry a choice instead of a mod index and
 --- are priced by server/tuning.lua.
 TUNING_SLOTS = { engine = true, stance = true, setup = true, drive = true }
 
---- The turbo stage a car's turbo data is (PowerTurbo.stage), or nil for none or a stage no longer sold.
+--- The turbo a car's turbo data is (PowerTurbo.stage), or nil for none or a psi outside the range.
 ---@param data any  the car's TUNING_TURBO_KEY value
 ---@return table|nil
 function TuningTurboStage(data)
     return type(data) == 'table' and PowerTurbo.stage(data.psi) or nil
 end
 
---- The shop's index for a car's turbo: its stage's place in Config.Turbo.Stages, or 0 for none.
+--- The shop's index for a car's turbo (slot 18): 1 for On, whatever its psi, 0 for none.
 ---@param data any  the car's TUNING_TURBO_KEY value
 ---@return number
 function TuningTurboIndex(data)
-    local s = TuningTurboStage(data)
-    return s and s.index or 0
+    return TuningTurboStage(data) and 1 or 0
 end
 
 --- Drivetrain layouts: the car's own, front, rear or all-wheel drive.

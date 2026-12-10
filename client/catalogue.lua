@@ -97,16 +97,19 @@ local function listSlot(veh, def)
     }
 end
 
---- The Turbo (slot 18): Off, then every stage Whiplash sells (Config.Turbo.Stages), each at its own price. The car's
+--- The Turbo (slot 18): Off or On (Config.Turbo.Price, fitted at PowerTurbo.psi; an ECU tunes its psi after). The car's
 --- own is its turbo data (TUNING_TURBO_KEY), not GTA's part, which only goes on with it for the sound.
 local function turboSlot(veh, def)
     local data = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- (Catalogue.build: a visit opening)
-    local fitted = TuningTurboIndex(data)
-    local items = { { index = 0, name = 'Off', price = 0, fitted = fitted == 0 } }
-    for _, s in ipairs(PowerTurbo.stages or {}) do
-        items[#items + 1] = { index = s.index, name = ('%d psi'):format(s.psi), price = s.price, fitted = fitted == s.index }
-    end
-    return { key = tostring(def.id), slot = def.id, name = def.name, kind = 'list', items = items }
+    local fitted = TuningTurboIndex(data) == 1
+    local price = tonumber(Config.Turbo and Config.Turbo.Price) or 0
+    return {
+        key = tostring(def.id), slot = def.id, name = def.name, kind = 'toggle',
+        items = {
+            { index = 0, name = 'Off', price = 0,     fitted = not fitted },
+            { index = 1, name = 'On',  price = price, fitted = fitted     },
+        },
+    }
 end
 
 --- The ECU ('ecu'): Off or On. Not a GTA part: the car has one when it carries ECU data (ECU_KEY), its tune with it,
@@ -627,7 +630,7 @@ function Catalogue.apply(veh, slot, index, wheelType)
         return true
     end
 
-    -- The Turbo: any stage puts GTA's part on, for its sound in the preview (turboSlot).
+    -- The Turbo: On puts GTA's part on, for its sound in the preview (turboSlot).
     if slot == 18 then
         ToggleVehicleMod(veh, 18, index >= 1)
         return true
