@@ -1,0 +1,188 @@
+-- whip_autos test harness (plain Lua 5.4, no game): stand-ins for FiveM, whip_core and whip_rope, enough to run the
+-- resource's config, its shared files and server/dyno.lua. H.load() gives a fresh copy of every file with the clock at
+-- nought; H.advance(ms) moves the clock on, running threads and timers as they fall due.
+
+local H = { passes = 0, failures = 0 }
+
+local here = arg[0]:match('^(.*)[\\/][^\\/]*$') or '.'
+H.root = here .. '/..'
+
+--- The stand-ins, made globals by install() below: set through a table, so the language server does not take them for
+--- the game's own natives and exports when it checks the resource.
+local G = {}
+local function install()
+    for k, v in pairs(G) do rawset(_G, k, v) end
+end
+
+-- ============================================================================
+-- vector3 (CfxLua's: arithmetic, # for length, its own type)
+-- ============================================================================
+
+local V = {}
+V.__index = V
+local function vec(x, y, z) return setmetatable({ x = x + 0.0, y = y + 0.0, z = z + 0.0 }, V) end
+V.__add = function(a, b) return vec(a.x + b.x, a.y + b.y, a.z + b.z) end
+V.__sub = function(a, b) return vec(a.x - b.x, a.y - b.y, a.z - b.z) end
+V.__mul = function(a, b)
+    if type(a) == 'number' then a, b = b, a end
+    return vec(a.x * b, a.y * b, a.z * b)
+end
+V.__div = function(a, b) return vec(a.x / b, a.y / b, a.z / b) end
+V.__len = function(a) return math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z) end
+G.vector3, G.vec3 = vec, vec
+G.vector4 = function(x, y, z, w)
+    local v = vec(x, y, z)
+    v.w = w + 0.0
+    return v
+end
+G.vec4 = G.vector4
+H.vec = vec
+
+-- CfxLua's type() says 'vector3' of one (the server checks what a game sends with it)
+local luaType = type
+G.type = function(v)
+    if getmetatable(v) == V then return 'vector3' end
+    return luaType(v)
+end
+
+G.GetHashKey = function(s) return #s end
+
+-- ============================================================================
+-- The clock, threads and timers
+-- ============================================================================
+
+local now, threads, waits, timers = 0, {}, {}, {}
+
+G.GetGameTimer = function() return now end
+G.CreateThread = function(fn) threads[#threads + 1] = coroutine.create(fn) end
+G.Wait = function(ms) coroutine.yield(ms) end
+G.SetTimeout = function(ms, fn) timers[#timers + 1] = { at = now + ms, fn = fn } end
+
+--- The game's time now, ms.
+function H.time() return now end
+
+--- The clock moved on by `ms` in steps of 50, threads and timers run as they fall due.
+function H.advance(ms)
+    local to = now + ms
+    while now < to do
+        now = math.min(to, now + 50)
+        for i = #timers, 1, -1 do
+            local t = timers[i]
+            if t.at <= now then
+                table.remove(timers, i)
+                t.fn()
+            end
+        end
+        for i = #threads, 1, -1 do
+            local co = threads[i]
+            if (waits[co] or 0) <= now and coroutine.status(co) ~= 'dead' then
+                local ok, w = coroutine.resume(co)
+                if not ok then error(w) end
+                waits[co] = now + (tonumber(w) or 0)
+            end
+            if coroutine.status(co) == 'dead' then table.remove(threads, i) end
+        end
+    end
+end
+
+-- ============================================================================
+-- Events, entities and the other resources
+-- ============================================================================
+
+G.AddEventHandler = function() end
+G.RegisterNetEvent = function() end
+--- Every TriggerClientEvent, in order: { name, to, args }.
+H.sent = {}
+G.TriggerClientEvent = function(name, to, ...) H.sent[#H.sent + 1] = { name = name, to = to, args = { ... } } end
+G.GetResourceState = function(res) return (res == 'whip_core' or res == 'whip_rope') and 'started' or 'missing' end
+
+--- Where the one car in the world is: on the rwd dyno's deck unless a test moves it.
+H.carPos = vec(0, 0, 0.5)
+G.NetworkGetEntityFromNetworkId = function() return 99 end
+G.DoesEntityExist = function() return true end
+G.GetEntityCoords = function() return H.carPos end
+
+--- whip_core's and whip_rope's exports: each test fills in what it calls. Called as exports.res:Name(...), so the
+--- first argument is the table itself.
+H.core, H.rope = {}, {}
+G.exports = setmetatable({}, { __index = function(_, res)
+    if res == 'whip_core' then return H.core end
+    if res == 'whip_rope' then return H.rope end
+    return {}
+end })
+
+--- The SecureEvent and SecureCallback handlers registered, by name.
+H.handlers = {}
+local function capture(_, name, _, fn) H.handlers[name] = fn end
+local registered = nil
+G.Whip = {
+    onConfigChanged = function() end,
+    startProblem = function(fmt, ...) print('    config problem: ' .. fmt:format(...)) end,
+    register = function(fn) registered = fn end,
+    core = { SecureCallback = capture, SecureEvent = capture },
+}
+install()
+
+-- ============================================================================
+-- Dice
+-- ============================================================================
+
+local luaRandom = math.random
+--- The next math.random() answers, in order; once they run out, 0.99 (no wobble). Only with H.load(true).
+H.dice = {}
+local function diceRandom(m, n)
+    local v = table.remove(H.dice, 1) or 0.99
+    if not m then return v end
+    local lo, hi = n and m or 1, n or m
+    return lo + math.floor(v * (hi - lo + 1))
+end
+
+-- ============================================================================
+-- Loading
+-- ============================================================================
+
+--- A fresh copy of the config and the shared dyno files; with `server`, server/dyno.lua too (and its registrations
+--- run), the three dynos 10 m apart along x, facing north, on a floor at nought, and math.random thrown by H.dice.
+---@param server boolean|nil
+function H.load(server)
+    now, threads, waits, timers = 0, {}, {}, {}
+    H.sent, H.handlers, H.dice, H.carPos = {}, {}, {}, vec(0, 0, 0.5)
+    registered = nil
+    rawset(math, 'random', server and diceRandom or luaRandom)
+    rawset(_G, 'Config', {})
+    dofile(H.root .. '/config.lua')
+    dofile(H.root .. '/shared/power.lua')
+    dofile(H.root .. '/shared/tuning.lua')
+    dofile(H.root .. '/shared/dyno.lua')
+    dofile(H.root .. '/shared/dyno_bed.lua')
+    if not server then return end
+    local d = Config.Dyno
+    d.RwdCoords, d.AwdCoords, d.FwdCoords = vec(0, 0, 0), vec(10, 0, 0), vec(20, 0, 0)
+    d.RwdHeading, d.AwdHeading, d.FwdHeading = 0.0, 0.0, 0.0
+    dofile(H.root .. '/server/dyno.lua')
+    assert(registered, 'server/dyno.lua registered nothing')()
+end
+
+-- ============================================================================
+-- Checks
+-- ============================================================================
+
+function H.check(cond, what)
+    if cond then
+        H.passes = H.passes + 1
+    else
+        H.failures = H.failures + 1
+        print('    FAIL: ' .. what)
+    end
+end
+
+--- Every TriggerClientEvent of `name` so far.
+function H.sentOf(name)
+    local out = {}
+    for _, s in ipairs(H.sent) do
+        if s.name == name then out[#out + 1] = s end
+    end
+    return out
+end
+
+return H

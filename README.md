@@ -133,6 +133,18 @@ The turbo's boost and the nitrous bottle are the vehicle stats `boost` and `nitr
 whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged** in the docs). On the server,
 `exports.whip_autos:GetOpenSessions()` lists who is in the shop.
 
+### Tests
+
+`lua54 tests/run.lua [model|tie|bill]` runs the dyno's real shared and server files with no game, against stand-ins
+(`tests/harness.lua`):
+
+- `model`: every run of the cars the road model was fitted to (`tests/cars.lua`) reads as `tests/dyno_expected.lua` has
+  it; a crash brakes and replays the same; a wobble falls inside the drive.
+- `tie`: straps, wobbles and crashes on the server.
+- `bill`: auto nitrous comes off the bottle as it burns, and settles exactly at the run's end.
+
+After a change to the model's readings that is meant, `lua54 tests/run.lua --record model` records them again.
+
 ## License
 
 whip_autos is licensed under the GNU LGPL 3.0; see `COPYING.LESSER`, and `COPYING` for the GPL 3.0 it builds on.
