@@ -50,9 +50,6 @@ local still = nil
 local stands = {}
 --- The render targets in use: [name] = { id, users }. Two stands of one face model share one.
 local targets = {}
-local rtOk = type(RegisterNamedRendertarget) == 'function' and type(LinkNamedRendertarget) == 'function'
-    and type(GetNamedRendertargetRenderId) == 'function' and type(SetTextRenderId) == 'function'
-    and type(DrawSpriteUv) == 'function'
 --- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, finish, stale =
 --- its pull so far is to be told again: its screen has just come into view, or the browser has just come up; n = the
 --- run's number on the page, id = its server id (nil: this game's own, not yet known) }. No entry: it stands ready.
@@ -133,7 +130,6 @@ end
 local function makeStill()
     if still ~= nil then return end
     still = false
-    if type(CreateRuntimeTextureFromImage) ~= 'function' then return end
     local ok, tex = pcall(CreateRuntimeTextureFromImage, CreateRuntimeTxd(STILL_TXD), STILL_TEX, STILL_FILE)
     still = ok and tex ~= nil and tex ~= 0
 end
@@ -151,11 +147,10 @@ local function quadOf(entity)
 end
 
 --- The render target a face model's texture is (its name without 'face_'), registered and linked to the model. nil
---- when this game will not.
+--- when the game gives it no render id.
 ---@param faceModel string
 ---@return string|nil name
 local function target(faceModel)
-    if not rtOk then return nil end
     local name = faceModel:gsub('^whip_dyno_face_', 'whip_dyno_')
     local t = targets[name]
     if not t then

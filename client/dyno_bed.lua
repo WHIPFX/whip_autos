@@ -438,7 +438,6 @@ end
 function DynoBay.wheels(veh)
     local names = WHEEL_BONES[GetVehicleNumberOfWheels(veh)]
     if not names then return nil end
-    local wide = type(GetVehicleWheelTireColliderWidth) == 'function'
     local out = {}
     for i, name in ipairs(names) do
         local bone = GetEntityBoneIndexByName(veh, name)
@@ -446,10 +445,10 @@ function DynoBay.wheels(veh)
         local p = GetWorldPositionOfEntityBone(veh, bone)
         local o = GetOffsetFromEntityGivenWorldCoords(veh, p.x, p.y, p.z)
         local index = i - 1
-        local width = wide and GetVehicleWheelTireColliderWidth(veh, index) or nil
+        local width = GetVehicleWheelTireColliderWidth(veh, index)
         out[i] = {
             index = index, bone = bone, x = o.x, y = o.y, z = o.z, front = i <= #names / 2,
-            driven = DynoWheels.isDriven(veh, index, #names), radius = DynoWheels.radius(veh, index),
+            driven = DynoWheels.isDriven(veh, index), radius = DynoWheels.radius(veh, index),
             width = (type(width) == 'number' and width > 0.05 and width < 1.0) and width or TYRE_WIDTH,
         }
     end

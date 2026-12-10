@@ -36,14 +36,12 @@ local function yes(v) return v == true or v == 1 end
 -- A car's wheels
 -- ============================================
 
---- Is wheel `index` of `count` driven? A game that cannot say: the rear half (GTA numbers the front wheels first).
+--- Is wheel `index` driven?
 ---@param veh number
 ---@param index integer
----@param count integer
 ---@return boolean
-function DynoWheels.isDriven(veh, index, count)
-    if type(GetVehicleWheelIsPowered) == 'function' then return yes(GetVehicleWheelIsPowered(veh, index)) end
-    return index >= math.floor(count / 2)
+function DynoWheels.isDriven(veh, index)
+    return yes(GetVehicleWheelIsPowered(veh, index))
 end
 
 --- Wheel `index`'s tyre radius in metres.
@@ -51,7 +49,7 @@ end
 ---@param index integer
 ---@return number
 function DynoWheels.radius(veh, index)
-    local r = type(GetVehicleWheelTireColliderSize) == 'function' and GetVehicleWheelTireColliderSize(veh, index) or nil
+    local r = GetVehicleWheelTireColliderSize(veh, index)
     return (type(r) == 'number' and r > 0.1) and r or TYRE_RADIUS
 end
 
@@ -61,7 +59,7 @@ end
 function DynoWheels.driven(veh)
     local out, count = {}, GetVehicleNumberOfWheels(veh)
     for i = 0, count - 1 do
-        if DynoWheels.isDriven(veh, i, count) then out[#out + 1] = { index = i, radius = DynoWheels.radius(veh, i) } end
+        if DynoWheels.isDriven(veh, i) then out[#out + 1] = { index = i, radius = DynoWheels.radius(veh, i) } end
     end
     return out
 end

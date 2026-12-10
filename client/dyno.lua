@@ -63,14 +63,6 @@ local MOVED_WHY = 'The vehicle was moved off the dyno'
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
 local function yes(v) return v == true or v == 1 end
 
---- FiveM's own natives the rig cannot do without. A game missing one runs no dyno.
-local rigOk = type(SetVehicleCurrentRpm) == 'function' and type(SetVehicleWheelRotationSpeed) == 'function'
---- The gear natives. With them the run goes up through the car's own gears; without, the car is one gear to the rig.
-local gearsOk = type(GetVehicleHighGear) == 'function' and type(SetVehicleHighGear) == 'function'
-    and type(GetVehicleGearRatio) == 'function' and type(SetVehicleGearRatio) == 'function'
-    and type(SetVehicleCurrentGear) == 'function' and type(SetVehicleNextGear) == 'function'
-    and type(GetVehicleCurrentGear) == 'function'
-
 -- ============================================
 -- The car, as the model wants it
 -- ============================================
@@ -79,7 +71,7 @@ local function handling(veh, field)
     return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
 end
 
---- The car's gears: each one's ratio, first to top (GearboxRead). One gear of 1.0 for a game that cannot say. Read
+--- The car's gears: each one's ratio, first to top (GearboxRead). One gear of 1.0 for a car GTA cannot say. Read
 --- with the gearbox computer paused (GearboxPause), which gives the car back its own gears.
 ---@return number[] ratios
 local function gearRatios(veh)
@@ -123,7 +115,7 @@ local function engineOf(veh, mass)
     local set = not driven and TuningEngineSet(Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY), mass) or nil
     local bonus = TopSpeedFlatVel(veh)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
-    local fitted = type(GetVehicleAcceleration) == 'function' and GetVehicleAcceleration(veh) or live
+    local fitted = GetVehicleAcceleration(veh)
     if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil, nil end
     if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil, nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
@@ -349,7 +341,6 @@ local RIDE_MOST = 0.3          -- metres: a drop this far is not a car's wheels 
 local RIDE_BACK_MS = 400
 local rides = {}               -- [veh] = { rest = { { bone, z } }, drop, gave }, while it hangs
 local easing = {}              -- [veh] = the token of the thread easing its drop off
-local rideOk = type(SetVehicleSuspensionHeight) == 'function' and type(GetVehicleSuspensionHeight) == 'function'
 local rideSaid = false
 local stopping = false         -- this resource is stopping (its onResourceStop below)
 
@@ -359,7 +350,6 @@ local stopping = false         -- this resource is stopping (its onResourceStop 
 ---@param wheels table[]
 local function rideHold(veh, wheels)
     easing[veh] = nil
-    if not rideOk then return end
     local rest = {}
     for i, w in ipairs(wheels or {}) do rest[i] = { bone = w.bone, z = w.z } end
     rides[veh] = { rest = rest, drop = TuningRideDropOf(veh), gave = false }
@@ -403,7 +393,7 @@ end
 local function rideLetGo(veh)
     local ride = rides[veh]
     rides[veh] = nil
-    if not ride or not rideOk or not DoesEntityExist(veh) or TuningRideDropOf(veh) == 0.0 then return end
+    if not ride or not DoesEntityExist(veh) or TuningRideDropOf(veh) == 0.0 then return end
     -- this resource stopping: no thread would run, so the car has its own height back now
     if stopping then return TuningRideDrop(veh, nil) end
     local token = {}
@@ -651,7 +641,6 @@ end
 --- player started it from the dyno; its engine is started for the run once the server has seen its key.
 ---@return string|nil why
 local function refusal(veh, empty)
-    if not rigOk then return 'This game cannot run the dyno' end
     if yes(IsEntityDead(PlayerPedId())) or Whip.core:IsPlayerDead() == true then return 'Not while you are down' end
     if not veh or not DoesEntityExist(veh) then return 'There is no car on the dyno' end
     if rigs[veh] then return 'This car is on a run already' end
@@ -915,6 +904,7 @@ function DynoRig.start(veh, opts)
         pcall(function() Whip.core:Notify('No nitrous in this car: the run goes without', 'info', 5000) end)
     end
 
+    local box = GearboxRead(veh)
     local rig = {
         veh = veh, sim = sim, run = run, car = car, fig = fig, model = model, opts = type(opts) == 'table' and opts or {},
         empty = empty, claim = ready.claim, fightSince = 0, fights = 0, n2o = false,
@@ -926,10 +916,10 @@ function DynoRig.start(veh, opts)
         -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
         -- revs the game reads off the wheels are the revs set
         tyreRedline = Dyno.tyreTop(car.gearFlatVel, car.ratio),
-        -- the car's gearbox as GTA has it, put back when the run ends; nil for a game that cannot hold a gear
-        own = gearsOk and { high = GetVehicleHighGear(veh), first = GetVehicleGearRatio(veh, 1) } or nil,
+        -- the car's gearbox as GTA has it (GearboxRead), put back when the run ends; nil for a car whose gears GTA
+        -- cannot say, which the run takes as one gear and does not hold (gearRatios)
+        own = box and { high = box.high, first = box.ratio[1] } or nil,
     }
-    if rig.own and not (type(rig.own.high) == 'number' and type(rig.own.first) == 'number' and rig.own.first > 0) then rig.own = nil end
     rigs[veh] = rig
 
     if empty then

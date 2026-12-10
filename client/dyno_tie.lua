@@ -60,7 +60,7 @@ local function tyreSpeed(veh)
     if IsControlPressed(0, BRAKE) or IsControlPressed(0, HANDBRAKE) then return 0.0 end
     local r, gear = GetVehicleCurrentRpm(veh), GetVehicleCurrentGear(veh)
     if not (gear and gear >= 1) or (GetControlNormal(0, ACCELERATE) < 0.02 and r <= IDLE_R + 0.05) then return 0.0 end
-    local ratio = type(GetVehicleGearRatio) == 'function' and GetVehicleGearRatio(veh, gear) or nil
+    local ratio = GetVehicleGearRatio(veh, gear)
     if not (type(ratio) == 'number' and ratio > 0) then return 0.0 end
     local flat = GetVehicleHandlingFloat(veh, 'CHandlingData', 'fInitialDriveMaxFlatVel')
     return r * Dyno.tyreTop(flat, ratio)

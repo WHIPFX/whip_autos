@@ -112,18 +112,8 @@ end
 
 -- The car's gears
 
---- Whether the game has the gear natives (FiveM's own). Missing on a build: the computer stays off,
---- said once.
-local gearsOk = type(GetVehicleCurrentGear) == 'function' and type(GetVehicleNextGear) == 'function'
-    and type(SetVehicleNextGear) == 'function' and type(SetVehicleCurrentGear) == 'function'
-    and type(GetVehicleHighGear) == 'function' and type(SetVehicleHighGear) == 'function'
-    and type(GetVehicleGearRatio) == 'function' and type(SetVehicleGearRatio) == 'function'
-if not gearsOk then print('[whip_autos] the gearbox computer is off: this game has no gear natives') end
-
---- Is GTA's clutch out (a change of its own still biting)? False when the game cannot say.
-local clutchOk = type(GetVehicleClutch) == 'function'
+--- Is GTA's clutch out (a change of its own still biting)?
 local function clutchOut(veh)
-    if not clutchOk then return false end
     local c = GetVehicleClutch(veh)
     return type(c) == 'number' and c < CLUTCH_IN
 end
@@ -151,7 +141,6 @@ local car = nil
 ---@param high integer|nil
 ---@return table|false box, string|nil why
 function GearboxRead(veh, high)
-    if not gearsOk then return false, 'this game has no gear natives' end
     high = high or GetVehicleHighGear(veh)
     if type(high) ~= 'number' or high < 1 then return false, 'it has no gears' end
     local ratio = {}
@@ -605,7 +594,7 @@ AddEventHandler('whip_core:pad:deviceChanged', function(d) onPad = type(d) == 't
 local paused = false
 
 local function usable()
-    return gearsOk and G.enabled and onPad and not paused
+    return G.enabled and onPad and not paused
 end
 
 --- For the dyno: stand down (the car goes back to GTA's own box at once, its own gears with it), or carry on.
@@ -619,7 +608,7 @@ end
 local function drive(veh)
     turn = turn + 1
     reset()
-    driving = (veh and veh ~= 0 and gearsOk and PowerClasses[GetVehicleClass(veh)]) and veh or nil
+    driving = (veh and veh ~= 0 and PowerClasses[GetVehicleClass(veh)]) and veh or nil
     if not driving then return end
     local me, drivenCar = turn, driving
     CreateThread(function()
