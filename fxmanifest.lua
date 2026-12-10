@@ -16,6 +16,7 @@ shared_script 'config.lua'
 shared_script 'shared/shop.lua'
 shared_script 'shared/tuning.lua'
 shared_script 'shared/power.lua'      -- the turbo, nitrous and vehicle-class settings
+shared_script 'shared/ecu.lua'        -- the ECU's tune: its sliders and what each trades; after power.lua
 shared_script 'shared/dyno.lua'       -- the dyno's model: a run worked out from a car's figures; after power.lua
 shared_script 'shared/dyno_bed.lua'   -- the dyno bed's measurements, and where a car sits on it
 shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config.lua and power.lua
@@ -30,6 +31,7 @@ server_scripts {
     'server/look.lua',      -- a Director car's Whiplash look; after tuning.lua
     'server/dev.lua',       -- developer tools, not part of the shop
     'server/dyno.lua',      -- one driver to a dyno
+    'server/ecu.lua',       -- tuning a car's ECU on a dyno, and the fuel a tune burns; after dyno.lua
     -- power: the turbo and the nitrous bottle
     'server/power/turbo.lua',
     'server/power/nitrous.lua',
@@ -55,6 +57,7 @@ client_scripts {
     'client/dyno.lua',      -- the dyno's rig: a run played on the car; after tuning.lua and dyno_bed.lua
     'client/dyno_tie.lua',  -- a car tied down on the dyno, and held there; after dyno.lua
     'client/dyno_controls.lua', -- starting and stopping a run: the F1 wheel, and the red button on each screen stand
+    'client/dyno_ecu.lua',  -- tuning a car's ECU on a dyno's screen; after dyno_controls.lua
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
     'client/dyno_calibrate.lua', -- /whiplashdyno calibrate: the road runs the top speed run is fitted to, a developer tool
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
@@ -65,6 +68,7 @@ client_scripts {
     'client/power/top_speed.lua',   -- every car's top speed raised (Config.TopSpeedBonusMph)
     'client/power/shift_time.lua',  -- every gear change slower, per vehicle class (Config.ShiftTimeByClass)
     'client/power/gearbox.lua',     -- when it changes gear, from how hard the car is driven (Config.Gearbox)
+    'client/power/ecu.lua',         -- the ECU's tune on the car this player drives; after handling.lua and gearbox.lua
 }
 
 -- the Nitrous Bottle item's prop: stream/ for Legacy, stream_enhanced/ for Enhanced

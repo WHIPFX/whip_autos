@@ -89,13 +89,14 @@ local function reset()
     stage, stageReadAt = nil, -STAGE_READ_MS
 end
 
---- The car's stage, read again every STAGE_READ_MS. `{ entity = veh }`: a bare number is a vehicleId on whip's exports.
+--- The car's stage, read again every STAGE_READ_MS, as its ECU's tune has it (Ecu.turbo: the boost slider's full boost
+--- and spool, and what a change dumps). `{ entity = veh }`: a bare number is a vehicleId on whip's exports.
 local function stageOf(veh)
     local now = GetGameTimer()
     if now - stageReadAt >= STAGE_READ_MS then
         stageReadAt = now
         local data = exports.whip_core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- (in whip_core's watcher)
-        stage = TuningTurboStage(data)
+        stage = Ecu.turbo(TuningTurboStage(data), EcuDriven(veh))
     end
     return stage
 end
@@ -135,6 +136,7 @@ end
 ---@return number vent, number loss
 local function shiftPurgeRate(up)
     local loss = PowerTurbo.lossMin + math.random() * (PowerTurbo.lossMax - PowerTurbo.lossMin)
+    loss = math.min(0.95, loss * (stage and stage.lossScale or 1.0))     -- the ECU's shift speed (Ecu.turbo)
     local seconds = shiftSeen[up and 'up' or 'down'] or SHIFT_SECONDS_GUESS
     seconds = math.max(SHIFT_SECONDS_MIN, math.min(SHIFT_SECONDS_MAX, seconds))
     return (boost - BOOST_IDLE) * loss / seconds, loss
@@ -142,7 +144,8 @@ end
 
 --- The least boost this shift may leave: PowerTurbo.lossMax gone, however long it runs.
 local function shiftFloor()
-    return BOOST_IDLE + (shiftFrom - BOOST_IDLE) * (1.0 - PowerTurbo.lossMax)
+    local most = math.min(0.95, PowerTurbo.lossMax * (stage and stage.lossScale or 1.0))
+    return BOOST_IDLE + (shiftFrom - BOOST_IDLE) * (1.0 - most)
 end
 
 --- Is another player in this car? Only a passenger reads the server's copy of boost (the driver's own

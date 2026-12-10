@@ -100,7 +100,6 @@ G.GetResourceState = function(res) return (res == 'whip_core' or res == 'whip_ro
 H.carPos = vec(0, 0, 0.5)
 G.NetworkGetEntityFromNetworkId = function() return 99 end
 G.DoesEntityExist = function() return true end
-G.GetEntityCoords = function() return H.carPos end
 
 --- whip_core's and whip_rope's exports: each test fills in what it calls. Called as exports.res:Name(...), so the
 --- first argument is the table itself.
@@ -111,16 +110,36 @@ G.exports = setmetatable({}, { __index = function(_, res)
     return {}
 end })
 
---- The SecureEvent and SecureCallback handlers registered, by name.
-H.handlers = {}
+--- The SecureEvent and SecureCallback handlers registered, by name; the vehicle data listeners, by key.
+H.handlers, H.dataListeners = {}, {}
 local function capture(_, name, _, fn) H.handlers[name] = fn end
-local registered = nil
+local registered = {}
 G.Whip = {
     onConfigChanged = function() end,
     startProblem = function(fmt, ...) print('    config problem: ' .. fmt:format(...)) end,
-    register = function(fn) registered = fn end,
-    core = { SecureCallback = capture, SecureEvent = capture },
+    register = function(fn) registered[#registered + 1] = fn end,
+    core = setmetatable({
+        SecureCallback = capture, SecureEvent = capture,
+        OnVehicleDataChanged = function(_, key, fn) H.dataListeners[key] = fn return true end,
+    }, {
+        -- anything else a file calls through Whip.core: whip_core's export of that name (H.core)
+        __index = function(_, name) return H.core[name] end,
+    }),
 }
+
+--- The players on the server, and where each stands (their ped is their id).
+H.players = { 1, 2 }
+H.playerPos = {}
+G.GetPlayers = function()
+    local out = {}
+    for i, p in ipairs(H.players) do out[i] = tostring(p) end
+    return out
+end
+G.GetPlayerPed = function(src) return src end
+G.GetEntityCoords = function(ent)
+    if type(ent) == 'number' and H.playerPos[ent] then return H.playerPos[ent] end
+    return H.carPos
+end
 install()
 
 -- ============================================================================
@@ -146,13 +165,14 @@ end
 ---@param server boolean|nil
 function H.load(server)
     now, threads, waits, timers = 0, {}, {}, {}
-    H.sent, H.handlers, H.dice, H.carPos = {}, {}, {}, vec(0, 0, 0.5)
-    registered = nil
+    H.sent, H.handlers, H.dataListeners, H.dice, H.carPos, H.playerPos = {}, {}, {}, {}, vec(0, 0, 0.5), {}
+    registered = {}
     rawset(math, 'random', server and diceRandom or luaRandom)
     rawset(_G, 'Config', {})
     dofile(H.root .. '/config.lua')
     dofile(H.root .. '/shared/power.lua')
     dofile(H.root .. '/shared/tuning.lua')
+    dofile(H.root .. '/shared/ecu.lua')
     dofile(H.root .. '/shared/dyno.lua')
     dofile(H.root .. '/shared/dyno_bed.lua')
     if not server then return end
@@ -160,7 +180,9 @@ function H.load(server)
     d.RwdCoords, d.AwdCoords, d.FwdCoords = vec(0, 0, 0), vec(10, 0, 0), vec(20, 0, 0)
     d.RwdHeading, d.AwdHeading, d.FwdHeading = 0.0, 0.0, 0.0
     dofile(H.root .. '/server/dyno.lua')
-    assert(registered, 'server/dyno.lua registered nothing')()
+    dofile(H.root .. '/server/ecu.lua')
+    assert(#registered > 0, 'server/dyno.lua registered nothing')
+    for _, fn in ipairs(registered) do fn() end
 end
 
 -- ============================================================================

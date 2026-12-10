@@ -159,12 +159,12 @@ buildPerformance()
 Whip.onConfigChanged('Performance', buildPerformance)
 
 --- Is this slot performance or tuning: what only a car's owner may change under Config.WhoCanModify 'ownerTuning'?
---- The Performance shelf's parts and the turbo (18), and the Tuning shelf (engine swap, stance, handling, drivetrain).
---- Xenon lights sit on the Performance shelf but are looks.
+--- The Performance shelf's parts, the turbo (18) and the ECU ('ecu'), and the Tuning shelf (engine swap, stance,
+--- handling, drivetrain). Xenon lights sit on the Performance shelf but are looks.
 ---@param slot any
 ---@return boolean
 function ShopIsPerformance(slot)
-    return slot == 18 or PERFORMANCE_SLOT[slot] == true or TUNING_SLOTS[slot] == true
+    return slot == 18 or slot == 'ecu' or PERFORMANCE_SLOT[slot] == true or TUNING_SLOTS[slot] == true
 end
 
 --- What this player may change on this car, by Config.WhoCanModify: 'all', 'looks' (no performance or tuning), or
@@ -190,10 +190,12 @@ local STOCK_TINT = 4
 ---@param props table|nil  the car's stored appearance
 ---@param line table  { slot, index, wheelType? }
 ---@param turboIndex number|nil  the car's turbo stage (TuningTurboIndex: its data, not its look; 0 for none)
+---@param ecu boolean|nil  the car carries an ECU (its ECU_KEY data, not its look)
 ---@return boolean
-function ShopFitted(props, line, turboIndex)
+function ShopFitted(props, line, turboIndex, ecu)
     local slot, index = line.slot, line.index
     if slot == 18 then return (turboIndex or 0) == index end
+    if slot == 'ecu' then return (ecu and 1 or 0) == index end   -- On (1) or Off (0)
     if type(props) ~= 'table' then return false end
 
     -- A repair can always be bought.

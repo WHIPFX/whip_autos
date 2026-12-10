@@ -350,6 +350,9 @@ end
 --- 'whip_autos:dynoClaim': this game runs the dyno at `place` on that car, or is told why not. `empty`: nobody sits
 --- at its wheel, and this player started it from the dyno. Answers the run's settings (settingsFor).
 local function onClaim(source, _, v, place, empty)
+    -- a car being tuned is run by its tuner only (server/ecu.lua)
+    local tuner = EcuServer and EcuServer.tunerAt(place)
+    if tuner and tuner ~= source then return false, 'Someone is tuning the car on this dyno' end
     if empty then
         local driver = exports.whip_core:GetVehicleDriver(v.vehicleId)
         if driver then return false, 'Someone is at the wheel' end
@@ -584,7 +587,18 @@ local function onSettings(_, _, place, buildBoost, nosRpm, road)
     return true
 end
 
---- At the dyno: its place as /whip has it now.
+--- What server/ecu.lua asks of the dynos: where each stands, whether a car is on one's deck, and whether a run is going
+--- on one. (`near` for its events: DynoServer.atDyno.)
+DynoServer = { placeOf = placeOf, carAt = carAt, running = running }
+
+--- Is that car on `place`'s deck now?
+---@param place string
+---@param vehicleId number
+---@return boolean
+function DynoServer.onDeck(place, vehicleId)
+    return onDeckOf(place, carAt(vehicleId)) == true
+end
+
 --- At the dyno: within reach of its place as /whip has it now, the place being the `n`th of the message's values.
 local function atDyno(n)
     return {
@@ -598,6 +612,7 @@ local function atDyno(n)
     }
 end
 local AT_DYNO = atDyno(1)
+DynoServer.atDyno = atDyno
 
 Whip.register(function()
     Whip.core:SecureCallback('whip_autos:dynoClaim', {

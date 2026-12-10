@@ -40,6 +40,13 @@ local function orderOf(look)
                 parts[#parts + 1] = { slot = 18, index = index }
                 changes[#changes + 1] = { key = TUNING_TURBO_KEY, value = s and { psi = s.psi } or nil }
             end
+        elseif slot == 'ecu' then
+            -- The ECU: fitted (1) with every slider at the middle, or taken off (0), as an order fits it (server/main.lua)
+            if line.index == 1 then
+                changes[#changes + 1] = { key = ECU_KEY, value = Ecu.stock() }
+            elseif line.index == 0 then
+                changes[#changes + 1] = { key = ECU_KEY, value = nil }
+            end
         elseif slot ~= nil and not SHOP_SERVICES[slot] then
             local index, ok = line.index, false
             if SHOP_PAINT_PROP[slot] or slot == 'tint' then

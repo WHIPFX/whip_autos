@@ -357,8 +357,9 @@ local function startGoal(card)
     local turbo = exports.whip_core:GetVehicleData(v.vehicleId, TUNING_TURBO_KEY)
     local turboIndex = TuningTurboIndex(turbo)
     local engine, _, _, drive = TuningServer.current(v.vehicleId)
+    local ecu = exports.whip_core:GetVehicleData(v.vehicleId, ECU_KEY)   -- a local first: nil arrives as no value
     for _, row in ipairs(rows) do
-        row.done = ShopGoal.propsMeet(row, v.properties, turboIndex, { engine = engine, drive = drive })
+        row.done = ShopGoal.propsMeet(row, v.properties, turboIndex, { engine = engine, drive = drive, ecu = ecu ~= nil })
         if row.how == 'spend' and most and most < row.min then
             card:log('a %s takes %s of parts at most: a spend of %s cannot be reached', model, ShopGoal.money(most), ShopGoal.money(row.min))
         end

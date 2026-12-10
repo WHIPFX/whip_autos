@@ -1,0 +1,607 @@
+-- ============================================
+-- whip_autos — tuning a car's ECU on a dyno's screen (client)
+-- ============================================
+-- Tune ECU, on a dyno's stand (client/dyno_controls.lua), for anyone at it while the car on the dyno has an ECU
+-- (shared/ecu.lua): the camera frames the stand's screen and it becomes a program on a workshop PC, its sliders worked
+-- with a cursor. The screen's page only paints (html/dyno/screen.js, through DynoScreen.tune*): this file keeps what the
+-- program shows, moves the cursor and works out what is under it, as whip's world screens do.
+--   * The mouse moves the cursor (its look movement, held from the game), the left button presses and drags, the wheel
+--     steps a slider. On a pad the left stick moves it and A presses; the D-pad (or the arrow keys) steps through the
+--     sliders and buttons and moves a slider; B (or C, or Esc) leaves.
+--   * A slider's change is a draft: the preview (the car's pull without the tune and with it) and the net gain are
+--     worked out WORK_MS after the last change, with the dyno's model. Write to ECU has the server check and keep it
+--     (server/ecu.lua); Run pull runs the draft on the dyno (DynoRig.start, opts.ecu) and the screen shows the run until
+--     the next press; Reset puts every slider back to 0; Exit leaves without writing.
+--   * What the program shows goes to the server and on to every game near the dyno (whip_autos:client:ecuState, the
+--     cursor at most every CURSOR_SEND_MS), which paints it on its own screen: others watch the tuning.
+--   * One way out for every way out (exitMode): Exit, B or Esc, death, logging out, being knocked down (ragdolled) or
+--     taken by the arm, walking off, getting into a car, the car leaving the dyno, this resource stopping.
+
+DynoEcu = {}
+
+--- The program in the page's pixels (its cell is 1280 × 720): sent to the page, which draws from it, and read here to
+--- work out what the cursor is over.
+local LAYOUT = {
+    window = { 40, 24, 1200, 640 },
+    rows = { { 70, 104, 670, 88 }, { 70, 196, 670, 88 }, { 70, 288, 670, 88 }, { 70, 380, 670, 88 }, { 70, 472, 670, 88 } },
+    track = { dy = 40, h = 20 },
+    graph = { 790, 104, 420, 300 }, meter = { 790, 424, 420, 64 }, status = { 790, 500, 420, 40 },
+    buttons = { reset = { 70, 580, 170, 52 }, exit = { 256, 580, 170, 52 }, run = { 790, 580, 200, 52 }, write = { 1010, 580, 200, 52 } },
+    taskbar = { 0, 680, 1280, 40 },
+}
+local PAGE_W, PAGE_H = 1280, 720
+local BUTTONS = { 'reset', 'exit', 'run', 'write' }   -- left to right
+local TRACK_GRACE = 14        -- pixels above and below a track that still take it
+
+local FOV = 40.0
+local FILL = 0.9              -- the screen's width across this share of the view
+local CAMERA_MS = 600
+local MOUSE_PX = 1400         -- the program's pixels for a unit of the mouse's look movement
+local STICK_PX = 900          -- the program's pixels a second, the stick pushed all the way
+local STICK_DEAD = 0.15
+local CURSOR_SEND_MS = 100    -- the cursor to the games watching, at most this often
+local CHECK_MS = 200          -- how often what ends it is asked (a ragdoll has no event)
+local REACH_M = 3.0           -- further than this from the stand's screen, it ends
+local WORK_MS = 250           -- the preview and the gain, worked out this long after the last change
+local POINTS = 40             -- the preview's points a curve
+
+-- The controls it reads, held from the game while it is up
+local LOOK_X, LOOK_Y, MOVE_X, MOVE_Y, CLICK = 1, 2, 30, 31, 24
+local WHEEL_DOWN, WHEEL_UP = 16, 17
+local KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 172, 173, 174, 175
+local PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 188, 187, 189, 190
+local ESC = 200
+local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
+                controls = { 26, 45, 140, ESC, 199, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT },
+                mode = true }
+
+---@class WhipAutosEcuSession
+---@field b table                the bed (DynoBay)
+---@field key string             its screen's key
+---@field place string           the shop's dyno
+---@field veh number             the car
+---@field model table            the dyno model's car, its tune left off
+---@field can table              { turbo, fuel }: the sliders this car can use
+---@field maxGain number         the most a tune may gain (a fraction)
+---@field saved table            the tune the ECU holds
+---@field values table           the draft
+---@field order string[]         what the D-pad steps through
+---@field focus string|nil
+---@field hover string|nil
+---@field pressed string|nil     a button the mouse is down on
+---@field dragging string|nil    a slider the mouse is dragging
+---@field cursor number[]        { x, y } in the program's pixels
+---@field gain number|false      false while it is worked out
+---@field over boolean
+---@field dirty boolean
+---@field status string
+---@field view string            'program' | 'run'
+---@field changedAt number
+---@field worked string|nil      the draft the preview and the gain were last worked out for
+---@field sentCursorAt number
+---@field sentCursor boolean
+---@field runEnded boolean
+---@field cache table            curvesFor's
+
+--- The tuning this player does, or nil.
+---@type WhipAutosEcuSession|nil
+local s = nil
+local onPad = false
+AddEventHandler('whip_core:pad:deviceChanged', function(d) onPad = type(d) == 'table' and d.pad == true end)
+
+-- ============================================
+-- What a tune shows
+-- ============================================
+
+--- Can a car use a slider (a turbo for the boost, fuel used up for the fuel)?
+local function canUse(sl, can)
+    return not ((sl.turbo and not can.turbo) or (sl.fuel and not can.fuel))
+end
+
+--- The sliders as the page lists them, each said to be usable or why not.
+local function slidersFor(can)
+    local out = {}
+    for i, sl in ipairs(Ecu.SLIDERS) do
+        local why = (sl.turbo and not can.turbo and 'No turbo') or (sl.fuel and not can.fuel and 'Fuel is not used here') or nil
+        out[i] = { key = sl.key, label = sl.label, left = sl.left, right = sl.right, enabled = why == nil, why = why }
+    end
+    return out
+end
+
+--- A tune as the page and the server take it: its sliders only.
+local function valuesOf(tune)
+    local out = {}
+    for _, sl in ipairs(Ecu.SLIDERS) do out[sl.key] = math.tointeger(tune[sl.key]) or 0 end
+    return out
+end
+
+local function same(a, b)
+    for _, sl in ipairs(Ecu.SLIDERS) do
+        if (a[sl.key] or 0) ~= (b[sl.key] or 0) then return false end
+    end
+    return true
+end
+
+--- A model car's pull (Dyno.simulate), as the preview draws it: POINTS of its curve at most.
+---@return number[] rpm, number[] hp, number[] tq
+local function pullOf(car)
+    local run = Dyno.simulate(car, false, nil)
+    local curve = run.curve or {}
+    local every = math.max(1, math.ceil(#curve / POINTS))
+    local rpm, hp, tq = {}, {}, {}
+    for i = 1, #curve, every do
+        local p = curve[i]
+        rpm[#rpm + 1], hp[#hp + 1], tq[#tq + 1] = p.rpm, math.floor(p.hp * 10 + 0.5) / 10, math.floor(p.tq * 10 + 0.5) / 10
+    end
+    return rpm, hp, tq
+end
+
+--- The preview for a car (its figures, its tune left off) and a tune: its pull without the tune and with it. The car's
+--- own pull is worked out once (`cache`).
+local function curvesFor(model, tune, cache)
+    if not cache.stock then
+        local rpm, hp, tq = pullOf(model)
+        cache.stock = { rpm = rpm, hp = hp, tq = tq }
+    end
+    local car = {}
+    for k, v in pairs(model) do car[k] = v end
+    car.ecu = tune
+    local _, hp, tq = pullOf(car)
+    return { rpm = cache.stock.rpm, stockHp = cache.stock.hp, stockTq = cache.stock.tq, tuneHp = hp, tuneTq = tq }
+end
+
+--- A car's name, as the game shows it.
+local function nameOf(veh)
+    if not (veh and DoesEntityExist(veh)) then return 'Vehicle' end
+    local display = GetDisplayNameFromVehicleModel(GetEntityModel(veh))
+    local label = GetLabelText(display)
+    return (label and label ~= 'NULL') and label or display
+end
+
+-- ============================================
+-- The program, as this player works it
+-- ============================================
+
+--- A change to what the program shows: to this game's screen, and on to the games watching.
+---@param me WhipAutosEcuSession
+local function show(me, st)
+    DynoScreen.tuneState(me.key, st)
+    TriggerServerEvent('whip_autos:server:ecuState', me.place, st)
+end
+
+--- The status line.
+---@param me WhipAutosEcuSession
+local function say(me, text)
+    if me.status == text then return end
+    me.status = text
+    show(me, { status = text })
+end
+
+--- The one way out. Safe to call twice; never waits. `why`: shown red on the hint capsule (knocked down), or nil.
+---@param why string|nil
+local function exitMode(why)
+    local me = s
+    if not me then return end
+    s = nil
+    Whip.core:UnblockControls('dyno_ecu')
+    Whip.core:HideText()
+    Whip.core:StopCamera()
+    DynoScreen.tuneClose(me.key)
+    TriggerServerEvent('whip_autos:server:ecuClose', me.place)
+    if why then Whip.core:ShowInterrupted(why, 'ECU tuning') end
+end
+
+--- A slider set (kept in its range); the preview and the gain are worked out again WORK_MS from now.
+---@param me WhipAutosEcuSession
+local function setValue(me, key, v)
+    v = math.max(-Ecu.STEPS, math.min(Ecu.STEPS, math.floor(v + 0.5)))
+    if me.values[key] == v then return end
+    me.values[key] = v
+    me.changedAt, me.gain, me.over = GetGameTimer(), false, false
+    me.dirty = not same(me.values, me.saved)
+    me.status = ''
+    show(me, { values = valuesOf(me.values), gain = false, over = false, dirty = me.dirty, status = '' })
+end
+
+--- What the cursor is over: a slider's key (and the value under it, on its track) or a button's, or nil.
+---@param me WhipAutosEcuSession
+---@return string|nil control, integer|nil value
+local function under(me, x, y)
+    for i, sl in ipairs(Ecu.SLIDERS) do
+        local r = LAYOUT.rows[i]
+        if x >= r[1] and x <= r[1] + r[3] and y >= r[2] and y <= r[2] + r[4] then
+            if not canUse(sl, me.can) then return nil end
+            local ty = r[2] + LAYOUT.track.dy
+            local onTrack = y >= ty - TRACK_GRACE and y <= ty + LAYOUT.track.h + TRACK_GRACE
+            return sl.key, onTrack and math.floor((x - r[1]) / r[3] * 2 * Ecu.STEPS + 0.5) - Ecu.STEPS or nil
+        end
+    end
+    for _, key in ipairs(BUTTONS) do
+        local r = LAYOUT.buttons[key]
+        if x >= r[1] and x <= r[1] + r[3] and y >= r[2] and y <= r[2] + r[4] then return key, nil end
+    end
+    return nil
+end
+
+--- The value at `x` along a slider's track.
+local function valueAt(key, x)
+    for i, sl in ipairs(Ecu.SLIDERS) do
+        if sl.key == key then
+            local r = LAYOUT.rows[i]
+            return math.floor(math.max(0, math.min(1, (x - r[1]) / r[3])) * 2 * Ecu.STEPS + 0.5) - Ecu.STEPS
+        end
+    end
+    return 0
+end
+
+--- The draft run on the dyno: the screen shows the run until the next press.
+---@async
+---@param me WhipAutosEcuSession
+local function runPull(me)
+    if s ~= me then return end
+    if DynoRig.on(me.key) then return say(me, 'A run is going') end
+    me.view, me.runEnded = 'run', false
+    show(me, { view = 'run', status = 'Running' })
+    local run, why = DynoRig.start(me.veh, {
+        empty = true, ecu = valuesOf(me.values),
+        onEnd = function() if s == me then me.runEnded = true; say(me, 'Run done: press to go back') end end,
+    })
+    if s ~= me then return end
+    if not run then
+        me.view = 'program'
+        show(me, { view = 'program', status = tostring(why) })
+    end
+end
+
+--- The draft written to the car's ECU (the server checks it), or why not.
+---@async
+---@param me WhipAutosEcuSession
+local function write(me)
+    if s ~= me then return end
+    if me.over then return say(me, 'Over the limit: pull a slider back') end
+    if not me.dirty then return say(me, 'Nothing to write') end
+    if me.gain == false then return say(me, 'Working it out: a moment') end
+    say(me, 'Writing…')
+    local got, why = Whip.core:Callback('whip_autos:ecuSave', me.place, valuesOf(me.values))
+    if s ~= me then return end
+    if not got then return say(me, tostring(why or 'The tune could not be written')) end
+    for k, v in pairs(me.values) do me.saved[k] = v end
+    me.dirty = not same(me.values, me.saved)
+    me.status = 'Written to the ECU'
+    show(me, { dirty = me.dirty, status = me.status })
+end
+
+--- A button pressed, or a slider set where the cursor is (a pad's A).
+---@param me WhipAutosEcuSession
+local function activate(me, control, value)
+    if not control then return end
+    if control == 'exit' then return exitMode(nil) end
+    if control == 'reset' then
+        for _, sl in ipairs(Ecu.SLIDERS) do setValue(me, sl.key, 0) end
+        return say(me, 'Every slider at 0: Write to keep it')
+    end
+    if control == 'run' then return CreateThread(function() runPull(me) end) end
+    if control == 'write' then return CreateThread(function() write(me) end) end
+    if value then setValue(me, control, value) end
+end
+
+--- The D-pad's (or the arrow keys') step through the program: up and down through the sliders and to the buttons,
+--- left and right along a slider or the buttons.
+---@param me WhipAutosEcuSession
+local function step(me, dx, dy)
+    local order, at = me.order, me.focus
+    local n
+    for i, k in ipairs(order) do if k == at then n = i end end
+    if not n or not at then
+        me.focus = order[1]
+    elseif dy ~= 0 then
+        local isButton = LAYOUT.buttons[at] ~= nil
+        if dy > 0 then
+            local nextKey = order[n + 1]
+            me.focus = isButton and at or ((nextKey and not LAYOUT.buttons[nextKey]) and nextKey or 'write')
+        elseif isButton then
+            for i = #order, 1, -1 do
+                if not LAYOUT.buttons[order[i]] then me.focus = order[i] break end
+            end
+        else
+            me.focus = n > 1 and order[n - 1] or at
+        end
+    elseif dx ~= 0 then
+        if LAYOUT.buttons[at] then
+            for i, k in ipairs(BUTTONS) do
+                if k == at then me.focus = BUTTONS[math.max(1, math.min(#BUTTONS, i + dx))] break end
+            end
+        else
+            setValue(me, at, (me.values[at] or 0) + dx)
+        end
+    end
+    show(me, { focus = me.focus })
+end
+
+--- One frame of the program: the cursor moved, what it is over, presses and drags, the D-pad, leaving.
+---@param me WhipAutosEcuSession
+local function frame(me)
+    local dt = GetFrameTime()
+    local c = me.cursor
+    local x, y = c[1], c[2]
+    if onPad then
+        local sx, sy = GetDisabledControlNormal(0, MOVE_X), GetDisabledControlNormal(0, MOVE_Y)
+        if math.abs(sx) < STICK_DEAD then sx = 0.0 end
+        if math.abs(sy) < STICK_DEAD then sy = 0.0 end
+        x, y = x + sx * math.abs(sx) * STICK_PX * dt, y + sy * math.abs(sy) * STICK_PX * dt
+    else
+        x = x + GetDisabledControlUnboundNormal(0, LOOK_X) * MOUSE_PX
+        y = y + GetDisabledControlUnboundNormal(0, LOOK_Y) * MOUSE_PX
+    end
+    x, y = math.max(0, math.min(PAGE_W, x)), math.max(0, math.min(PAGE_H, y))
+    local moved = math.floor(x) ~= math.floor(c[1]) or math.floor(y) ~= math.floor(c[2])
+    c[1], c[2] = x, y
+    local now = GetGameTimer()
+    if moved then
+        DynoScreen.tuneCursor(me.key, x, y)
+        me.sentCursor = false
+    end
+    if not me.sentCursor and now - me.sentCursorAt >= CURSOR_SEND_MS then
+        me.sentCursor, me.sentCursorAt = true, now
+        TriggerServerEvent('whip_autos:server:ecuState', me.place, { cursor = { math.floor(x), math.floor(y) } })
+    end
+
+    -- the run on the screen: any press brings the program back once it is over
+    if me.view == 'run' then
+        local back = exports.whip_core:IsAcceptPressed() or IsDisabledControlJustPressed(0, CLICK)
+            or exports.whip_core:IsCancelPressed() or IsDisabledControlJustPressed(0, ESC)
+        if back and (me.runEnded or not DynoRig.on(me.key)) then
+            me.view = 'program'
+            show(me, { view = 'program', status = '' })
+        end
+        return
+    end
+
+    local control, value = under(me, x, y)
+    if control ~= me.hover then
+        me.hover = control
+        show(me, { hover = control or false })
+    end
+
+    -- the mouse: press, drag, let go over the same button
+    if not onPad then
+        if IsDisabledControlJustPressed(0, CLICK) and control then
+            if LAYOUT.buttons[control] then
+                me.pressed = control
+                show(me, { pressed = control })
+            elseif value then
+                me.dragging = control
+                setValue(me, control, value)
+            end
+        elseif me.dragging and IsDisabledControlPressed(0, CLICK) then
+            setValue(me, me.dragging, valueAt(me.dragging, x))
+        elseif IsDisabledControlJustReleased(0, CLICK) then
+            local pressed = me.pressed
+            me.dragging = nil
+            if pressed then
+                me.pressed = nil
+                show(me, { pressed = false })
+                if pressed == control then activate(me, pressed) end
+                if s ~= me then return end      -- Exit
+            end
+        end
+        if control and not LAYOUT.buttons[control] then
+            if IsDisabledControlJustPressed(0, WHEEL_UP) then setValue(me, control, (me.values[control] or 0) + 1) end
+            if IsDisabledControlJustPressed(0, WHEEL_DOWN) then setValue(me, control, (me.values[control] or 0) - 1) end
+        end
+    end
+
+    -- Accept (E, or A): what the cursor is over, or what the D-pad has selected
+    if exports.whip_core:IsAcceptPressed() then
+        if control then activate(me, control, value) else activate(me, me.focus) end
+        if s ~= me then return end
+    end
+    if exports.whip_core:IsKeyPressed(KEY_UP, PAD_UP) then step(me, 0, -1) end
+    if exports.whip_core:IsKeyPressed(KEY_DOWN, PAD_DOWN) then step(me, 0, 1) end
+    if exports.whip_core:IsKeyPressed(KEY_LEFT, PAD_LEFT) then step(me, -1, 0) end
+    if exports.whip_core:IsKeyPressed(KEY_RIGHT, PAD_RIGHT) then step(me, 1, 0) end
+    if exports.whip_core:IsCancelPressed() or IsDisabledControlJustPressed(0, ESC) then exitMode(nil) end
+end
+
+--- The preview and the gain, worked out once the sliders have been still for WORK_MS.
+---@param me WhipAutosEcuSession
+local function work(me)
+    if me.dragging or GetGameTimer() - me.changedAt < WORK_MS then return end
+    local sig = json.encode(valuesOf(me.values))
+    if me.worked == sig then return end
+    me.worked = sig
+    local tune = Ecu.clean(me.values) or Ecu.stock()
+    DynoScreen.tuneCurves(me.key, curvesFor(me.model, tune, me.cache))
+    local gain = Ecu.gain(me.model, tune)
+    me.gain, me.over = gain, gain > me.maxGain + 1e-9
+    local st = { gain = math.floor(gain * 10000 + 0.5) / 10000, over = me.over }
+    if me.over then st.status = 'Over the limit: pull a slider back' end
+    show(me, st)
+end
+
+--- What ends it that has no event, every CHECK_MS: down, knocked down, taken by the arm, in a car, walked off, the car
+--- gone from the dyno, the stand gone.
+---@param me WhipAutosEcuSession
+---@return string|false|nil why  a reason to show, false to end quietly, nil to go on
+local function ended(me)
+    local ped = PlayerPedId()
+    if IsEntityDead(ped) or Whip.core:IsPlayerDead() == true then return false end
+    if IsPedRagdoll(ped) then return 'You were knocked down' end
+    if Whip.core:IsBeingEscorted() == true then return 'You were taken away' end
+    if IsPedInAnyVehicle(ped, true) then return false end
+    if me.b.gone or DynoBay.carOn(me.b) ~= me.veh then return 'The car left the dyno' end
+    local centre = DynoScreen.where(me.key)
+    if not centre or #(GetEntityCoords(ped) - centre) > REACH_M then return false end
+    return nil
+end
+
+--- Opens the program on the car on the stand's dyno. Answers true, or false and why. Waits on the server: from a thread
+--- (the stand's option).
+---@async
+---@param b table  the bed (DynoBay)
+---@return boolean ok, string|nil why
+function DynoEcu.open(b)
+    if s then return false, 'You are tuning already' end
+    if not b.place then return false, 'Only the shop\'s dynos tune an ECU' end
+    if DynoRig.on(b.key) or DynoLive.busy(b.key) then return false, 'Not while a run is going' end
+    if IsPedInAnyVehicle(PlayerPedId(), true) then return false, 'Get out of the car first' end
+    local veh = DynoBay.carOn(b)
+    if not veh then return false, 'There\'s no car on the dyno' end
+    local tune = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)   -- a local first: nil arrives as no value
+    if type(tune) ~= 'table' then return false, 'This car has no ECU: fit one at Whiplash' end
+    local centre, facing, _, width = DynoScreen.where(b.key)
+    if not centre then return false, 'The dyno\'s screen is not up' end
+    local car, why = DynoRig.read(veh)
+    if not car then return false, why end
+    car.ecu = nil
+    local fig = Dyno.figures(car)
+    local vehicleId, whyId = Whip.core:ResolveVehicle(veh)
+    if not vehicleId then return false, whyId or 'This vehicle cannot be tuned' end
+    local got, whyOpen = Whip.core:Callback('whip_autos:ecuOpen', vehicleId, b.place, fig)
+    if not got then return false, whyOpen or 'The ECU could not be opened' end
+    -- the world may have moved on while this waited
+    if s or b.gone or DynoBay.carOn(b) ~= veh then
+        TriggerServerEvent('whip_autos:server:ecuClose', b.place)
+        return false, 'The car left the dyno'
+    end
+
+    -- the camera square to the screen, far enough back that its width fills FILL of the view
+    local aspect = GetAspectRatio(false)
+    local hfov = 2.0 * math.atan(math.tan(math.rad(FOV) / 2.0) * aspect)
+    local dist = (width / 2.0) / math.tan(hfov / 2.0) / FILL
+    local pos = centre + facing * dist
+    local look = -facing
+    local rot = vector3(math.deg(math.asin(math.max(-1.0, math.min(1.0, look.z)))), 0.0, math.deg(math.atan(-look.x, look.y)))
+    local ok, camWhy = Whip.core:PlayCamera({ pos = pos, rot = rot, fov = FOV, exitKey = false, async = true,
+                                             transitionIn = CAMERA_MS, transitionOut = CAMERA_MS })
+    if not ok then
+        TriggerServerEvent('whip_autos:server:ecuClose', b.place)
+        return false, camWhy == 'busy' and 'The camera is in use' or tostring(camWhy)
+    end
+    Whip.core:BlockControls('dyno_ecu', BLOCK)
+    Whip.core:ShowText(Whip.core:CancelHint() .. ' Leave')
+
+    local saved = valuesOf(got.tune)
+    local can = type(got.can) == 'table' and got.can or {}
+    ---@type WhipAutosEcuSession
+    local me = {
+        b = b, key = b.key, place = b.place, veh = veh, model = Dyno.carOf(fig), can = can,
+        maxGain = tonumber(got.maxGain) or 0.03, saved = saved, values = valuesOf(saved), order = {},
+        focus = nil, hover = nil, pressed = nil, dragging = nil, cursor = { PAGE_W / 2, PAGE_H / 2 },
+        gain = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,
+        worked = nil, sentCursorAt = 0, sentCursor = true, runEnded = false, cache = {},
+    }
+    for _, sl in ipairs(Ecu.SLIDERS) do
+        if canUse(sl, can) then me.order[#me.order + 1] = sl.key end
+    end
+    for _, k in ipairs(BUTTONS) do me.order[#me.order + 1] = k end
+    me.focus = me.order[1]
+    s = me
+    onPad = Whip.core:IsControllerActive() == true
+
+    DynoScreen.tuneOpen(me.key, { car = nameOf(veh), maxGain = me.maxGain, layout = LAYOUT, sliders = slidersFor(can) })
+    DynoScreen.tuneState(me.key, { values = valuesOf(me.values), focus = me.focus, hover = false, pressed = false,
+                                   gain = false, over = false, dirty = false, status = '', view = 'program' })
+    DynoScreen.tuneCursor(me.key, me.cursor[1], me.cursor[2])
+
+    -- the program's frames, under pcall: an error ends the tuning, never leaves the controls held
+    CreateThread(function()
+        local ran, err = pcall(function()
+            while s == me do
+                frame(me)
+                if s == me then work(me) end
+                Wait(0)
+            end
+        end)
+        if not ran then
+            print(('[whip_autos] ECU tuning stopped: %s'):format(tostring(err)))
+            if s == me then exitMode(nil) end
+        end
+    end)
+    CreateThread(function()
+        while s == me do
+            Wait(CHECK_MS)
+            if s ~= me then return end
+            local why2 = ended(me)
+            if why2 ~= nil then exitMode(why2 or nil) end
+        end
+    end)
+    return true
+end
+
+--- Is this player tuning?
+---@return boolean
+function DynoEcu.active() return s ~= nil end
+
+AddEventHandler('whip_core:player:died', function() exitMode(nil) end)
+AddEventHandler('whip_core:player:logout', function() exitMode(nil) end)
+AddEventHandler('onResourceStop', function(res)
+    if res == GetCurrentResourceName() then exitMode(nil) end
+end)
+
+-- ============================================
+-- Watching another player tune
+-- ============================================
+-- The server passes on what a tuner's program shows (server/ecu.lua): this game paints it on that dyno's screen, its
+-- preview worked out here from the car's figures and the tune, as the tuner's game works it out.
+
+--- [place] = { model, cache, values, workAt, worked }
+local watching = {}
+
+local function workWatched(place)
+    local w = watching[place]
+    if not w or not w.values then return end
+    local sig = json.encode(w.values)
+    if w.worked == sig then return end
+    w.worked = sig
+    DynoScreen.tuneCurves(place, curvesFor(w.model, Ecu.clean(w.values) or Ecu.stock(), w.cache))
+end
+
+RegisterNetEvent('whip_autos:client:ecuState', function(place, st)
+    if type(place) ~= 'string' or type(st) ~= 'table' or not DynoBed.PLACE[place] then return end
+    if st.open == true then
+        local fig = Dyno.checkFigures(st.figures)
+        local can = type(st.can) == 'table' and st.can or {}
+        if not fig then return end
+        fig.ecu = nil
+        local values = Ecu.checkFigure(st.values) or Ecu.stock()
+        watching[place] = { model = Dyno.carOf(fig), cache = {}, values = valuesOf(values) }
+        local veh = st.netId and NetworkDoesNetworkIdExist(st.netId) and NetToVeh(st.netId) or nil
+        DynoScreen.tuneOpen(place, { car = nameOf(veh), maxGain = tonumber(st.maxGain) or 0.03, layout = LAYOUT,
+                                     sliders = slidersFor(can) })
+        DynoScreen.tuneState(place, { values = watching[place].values, view = 'program', hover = false, pressed = false,
+                                      gain = false })
+        workWatched(place)
+        return
+    end
+    if st.open == false then
+        watching[place] = nil
+        DynoScreen.tuneClose(place)
+        return
+    end
+    local w = watching[place]
+    if not w then return end
+    if st.cursor ~= nil then
+        local c = st.cursor
+        if type(c) == 'table' then DynoScreen.tuneCursor(place, tonumber(c[1]) or 0, tonumber(c[2]) or 0)
+        else DynoScreen.tuneCursor(place, nil, nil) end
+    end
+    local rest, any = {}, false
+    for k, v in pairs(st) do
+        if k ~= 'cursor' then rest[k], any = v, true end
+    end
+    if st.values then
+        local values = Ecu.checkFigure(st.values)
+        if values then
+            w.values = valuesOf(values)
+            rest.values = w.values
+            -- worked out once it has been still a moment, as the tuner's is
+            local at = GetGameTimer()
+            w.workAt = at
+            SetTimeout(WORK_MS, function() if watching[place] == w and w.workAt == at then workWatched(place) end end)
+        else
+            rest.values = nil
+        end
+    end
+    if any then DynoScreen.tuneState(place, rest) end
+end)

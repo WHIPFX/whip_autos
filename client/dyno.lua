@@ -109,6 +109,8 @@ end
 ---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
 ---   gears       the swap's gear count, for a car nobody sits in whose swap has one; nil: the car's own gears
 ---   set         the swap's handling (TuningEngineSet), for a car nobody sits in that has one
+--- Its ECU's tune is left off (the run puts it on: shared/ecu.lua Ecu.car): on the car this player drives, its layer's
+--- gearing (Ecu.gearing) is taken back off what the game has.
 ---@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears, table|nil set
 local function engineOf(veh, mass)
     local driven = AutosDrivenCar() == veh
@@ -116,7 +118,10 @@ local function engineOf(veh, mass)
     local bonus = TopSpeedFlatVel(veh)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
     local fitted = GetVehicleAcceleration(veh)
-    if driven then return fitted, liveFlat - bonus, liveFlat, handling(veh, 'fDriveInertia'), nil, nil end
+    if driven then
+        local own = liveFlat / Ecu.gearing(EcuDriven(veh))
+        return fitted, own - bonus, own, handling(veh, 'fDriveInertia'), nil, nil
+    end
     if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil, nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
     local upgrades = live > 0 and (fitted - turboPart) / live or 1.0
@@ -127,11 +132,14 @@ end
 --- What the road run reads of the car (shared/dyno.lua), as its driver has it: drag, grip, how its grip goes at low
 --- speed, which wheels drive and how quickly it changes up. The grip setup, the shift time and an engine swap's gearbox
 --- are handling layers on the car a player drives; for a car nobody sits in they are worked out here, as engineOf does.
+--- The ECU's shift speed is left off, as engineOf leaves its gearing.
 ---@param set table|nil  engineOf's
 ---@return number drag, number grip, number lowLoss, number bias, number clutchUp
 local function roadOf(veh, set)
     local grip, clutchUp = handling(veh, 'fTractionCurveMax'), handling(veh, 'fClutchChangeRateScaleUpShift')
-    if AutosDrivenCar() ~= veh then
+    if AutosDrivenCar() == veh then
+        clutchUp = clutchUp / Ecu.shiftRate(EcuDriven(veh))
+    else
         local setup = Whip.core:GetVehicleData({ entity = veh }, TUNING_SETUP_KEY)   -- a local first: nil arrives as no value
         grip = grip * (TuningSetupScale(TuningCleanSetup(setup)).fTractionCurveMax or 1.0)
         clutchUp = (set and set.fClutchChangeRateScaleUpShift or clutchUp) / PowerShiftTime(veh)
@@ -147,6 +155,7 @@ end
 ---   ratios    its gears (an engine swap's count's, from the game's own table, on a car nobody sits in); the pull is
 ---             run in the last, `gear`, whose ratio is `ratio`
 ---   drag, grip, lowLoss, bias, clutchUp   roadOf's, for the road run
+---   ecu       its ECU's tune (shared/ecu.lua), nil for none: the figures above are the car's without it
 ---@param veh number
 ---@return table|false car, string|nil why
 function DynoRig.read(veh)
@@ -162,6 +171,7 @@ function DynoRig.read(veh)
     local drag, grip, lowLoss, bias, clutchUp = roadOf(veh, set)
 
     local turbo = Whip.core:GetVehicleData({ entity = veh }, TUNING_TURBO_KEY)   -- a local first: nil arrives as no value
+    local tune = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)
     -- the swap's gearbox, for a car nobody sits in, from the game's ratios for its gear count (Dyno.gearRatios)
     local ratios = gears and Dyno.gearRatios(gears) or gearRatios(veh)
     local idle, limiter = revRange(veh)
@@ -172,6 +182,7 @@ function DynoRig.read(veh)
         ratios = ratios, gear = #ratios, ratio = ratios[#ratios],
         rollerKg = rollerKg(class),
         drag = drag, grip = grip, lowLoss = lowLoss, bias = bias, clutchUp = clutchUp,
+        ecu = type(tune) == 'table' and Ecu.clean(tune) or nil,
     }
 end
 
@@ -873,6 +884,7 @@ end
 ---                                   once it was down, { metres, degrees, snaps = the frames it was put back
 ---                                   outright }. why: the sentence the driver was told, '' or nil for none
 ---   opts.spin = -1                  the wheels turned backwards (the test bench's, to tell which way is forward)
+---   opts.ecu = tune                 an ECU tune tried in place of the car's own (client/dyno_ecu.lua: not written yet)
 --- The driver can get out at any time: the run ends and the car comes down. DynoRig.cut stops it as a pull's end does.
 ---@async
 ---@param veh number
@@ -895,6 +907,8 @@ function DynoRig.start(veh, opts)
     end
     if not ready then return false, why or 'The dyno could not start' end
     local car, seat, settings = ready.car, ready.seat, ready.settings
+    -- a tune not written yet, tried on the dyno (client/dyno_ecu.lua): in place of the car's own
+    if type(opts) == 'table' and type(opts.ecu) == 'table' then car.ecu = Ecu.clean(opts.ecu) end
     -- the run worked out from the figures every other game gets, built the way they build it, so all agree
     local fig = Dyno.figures(car)
     local model = Dyno.carOf(fig)
@@ -913,9 +927,9 @@ function DynoRig.start(veh, opts)
         key = seat and seat.bay.key or nil,
         driven = DynoWheels.driven(veh),
         spin = (type(opts) == 'table' and opts.spin == -1) and -FORWARD or FORWARD,
-        -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus included), so the
-        -- revs the game reads off the wheels are the revs set
-        tyreRedline = Dyno.tyreTop(car.gearFlatVel, car.ratio),
+        -- m/s at the tyre on the limiter in top gear, by the car's own gearing (the top speed bonus and its ECU's final
+        -- drive included), so the revs the game reads off the wheels are the revs set
+        tyreRedline = Dyno.tyreTop(car.gearFlatVel * Ecu.gearing(car.ecu), car.ratio),
         -- the car's gearbox as GTA has it (GearboxRead), put back when the run ends; nil for a car whose gears GTA
         -- cannot say, which the run takes as one gear and does not hold (gearRatios)
         own = box and { high = box.high, first = box.ratio[1] } or nil,

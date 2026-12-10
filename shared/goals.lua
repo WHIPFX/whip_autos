@@ -245,7 +245,8 @@ end
 ---@param row table
 ---@param props table|nil  the car's stored appearance
 ---@param turboIndex number|nil  the car's turbo stage (TuningTurboIndex: its data, not its look; 0 for none)
----@param tuning table|nil  { engine, drive }: the car's engine swap and drivetrain data (TuningServer.current), nil for none
+---@param tuning table|nil  { engine, drive, ecu }: the car's engine swap and drivetrain data (TuningServer.current), nil for
+---                         none, and whether it carries an ECU
 ---@return boolean
 function ShopGoal.propsMeet(row, props, turboIndex, tuning)
     if row.how ~= 'exact' then return false end
@@ -260,7 +261,7 @@ function ShopGoal.propsMeet(row, props, turboIndex, tuning)
         local layout = type(tuning.drive) == 'table' and tuning.drive.layout or 'stock'
         return layout == row.layout
     end
-    return ShopFitted(props, row, turboIndex)
+    return ShopFitted(props, row, turboIndex, tuning.ecu == true)
 end
 
 --- How much of each basket line the job pays: for each row not yet done, the dearest line that does its work, in full

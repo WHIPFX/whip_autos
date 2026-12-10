@@ -15,8 +15,9 @@ const wheelArt = (c) => (c.wheelType !== undefined && c.wheelType >= 0 && c.whee
 const MOD_ART = { 0: 'spoiler', 1: 'bumper_f', 2: 'bumper_r', 3: 'skirts', 4: 'exhaust', 5: 'cage', 6: 'grille', 7: 'hood',
                   8: 'fender', 9: 'fender', 10: 'roof', 27: 'trim', 30: 'dials', 33: 'steering',
                   11: 'engine', 12: 'brakes', 13: 'transmission', 15: 'suspension', 16: 'armour', 18: 'turbo',
-                  22: 'headlights' };
-const MOD_SRC = { turbo: 'img/art/turbo.webp' };        // pictures kept elsewhere (the turbo is the shelf's)
+                  22: 'headlights', ecu: 'ecu' };
+// pictures kept elsewhere (the turbo is the shelf's; the ECU, tuned on the dyno, has the Tuning shelf's dyno graph)
+const MOD_SRC = { turbo: 'img/art/turbo.webp', ecu: 'img/art/dyno.svg' };
 // Where a picture needs its own place on the card (shares of the card; size x its height).
 const MOD_PLACE = {
     spoiler: { x: 0.72, y: 0.68, size: 1.55 },
@@ -28,10 +29,11 @@ const MOD_PLACE = {
     engine: { x: 0.76, y: 0.7, size: 1.45 }, transmission: { x: 0.7, y: 0.68, size: 1.5 },
     brakes: { x: 0.74, y: 0.66, size: 1.22 }, suspension: { x: 0.8, y: 0.66, size: 1.45 },
     armour: { x: 0.76, y: 0.72, size: 1.3 }, headlights: { x: 0.7, y: 0.6, size: 1.35 },
+    ecu: { x: 0.8, y: 0.68, size: 0.72 },   // as the Tuning shelf's category cards place the dyno graph
 };
 // Parts with yellow pieces print in colour; the all-metal ones stay black and white.
 const PAINTED = new Set(['spoiler', 'bumper_f', 'bumper_r', 'skirts', 'hood', 'fender', 'roof', 'headlights',
-                         'cage', 'trim', 'dials', 'steering', 'engine', 'brakes', 'suspension']);
+                         'cage', 'trim', 'dials', 'steering', 'engine', 'brakes', 'suspension', 'ecu']);
 const modArt = (c) => {
     const n = MOD_ART[c.slot];
     return n ? Object.assign({ src: MOD_SRC[n] || `img/mods/${n}.webp`, color: PAINTED.has(n) }, MOD_PLACE[n] || {}) : null;

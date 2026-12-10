@@ -429,6 +429,9 @@ function Session.preview(slot, index, wheelType, tune)
     -- A previewed repair would be a free repair.
     if SERVICES[slot] then return false end
 
+    -- The ECU is a part inside the car: nothing to preview, and no control needed.
+    if slot == 'ecu' then return true end
+
     -- Tuning previews are local (client/tuning.lua): no control needed.
     if TUNING_SLOTS[slot] then
         tune = type(tune) == 'table' and tune or {}
@@ -509,7 +512,7 @@ function Session.revertSlot(slot)
     -- Tuning: drop the preview; what the car has saved shows again.
     if slot == 'engine' then Tuning.previewEngine(vehicle, nil) return end
     if slot == 'stance' then Tuning.previewStance(vehicle, nil) return end
-    if slot == 'setup' or slot == 'drive' then return end   -- never previewed
+    if slot == 'setup' or slot == 'drive' or slot == 'ecu' then return end   -- never previewed
 
     if slot == 'tint' then
         Catalogue.apply(vehicle, 'tint', originalProps.windowTint or 0)

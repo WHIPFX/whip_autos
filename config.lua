@@ -728,6 +728,12 @@ Config.Nitrous = {
     InstallSeconds = 10,     -- how long fitting one takes
 }
 
+-- ECU: sold on the Performance shelf, then tuned on a dyno's screen for free. Each slider trades one thing for another.
+Config.Ecu = {
+    Price   = 25000,
+    MaxGain = 3,             -- %: the most a tune may make a car better on the whole (half 0-10 s pace, half top speed)
+}
+
 -- Top speed: how much faster every car and motorbike can go, in mph. The gears are made longer, so a car only gets
 -- there if it has the power. 0 turns it off.
 Config.TopSpeedBonusMph = 35

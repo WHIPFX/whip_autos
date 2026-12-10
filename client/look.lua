@@ -153,11 +153,11 @@ Whip.directorButton('autos.look', {
 -- ============================================
 -- whip_core makes a copy of each of the scenario's cars in the world builder (this game's only) and says so, with what
 -- we keep on it: the copy is dressed in its look as Whiplash fits it. Parts, paint, wheels and stance; an engine swap,
--- a handling setup and a drivetrain do not show on a parked car. A random vehicle's copy wears the look of the model it
+-- a handling setup, a drivetrain and an ECU do not show on a parked car. A random vehicle's copy wears the look of the model it
 -- shows (made again with each). A take's copies say so too (recording one, Watch it): the car the player records in is
 -- `driven`, and gets the rest of the look as a run's car has it (wearDriven), so it drives as that car would.
 
-local NOT_SEEN = { engine = true, setup = true, drive = true }
+local NOT_SEEN = { engine = true, setup = true, drive = true, ecu = true }
 local stanced = {}   -- [copy] = true: copies with a stance drawn on them, let go of once each is gone
 local watching = false
 

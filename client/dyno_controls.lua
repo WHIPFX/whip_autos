@@ -12,6 +12,7 @@
 -- ends by itself, and the screen says it is incomplete.
 -- The button also ties the car on the dyno down, or lets it go (client/dyno_tie.lua): a car run without its straps
 -- may wobble, and come off the rollers if the run is not stopped in time.
+-- And Tune ECU, while the car on the dyno has an ECU: the stand's screen becomes the ECU program (client/dyno_ecu.lua).
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
 -- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
@@ -19,6 +20,7 @@
 
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
 local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
+local TUNE = 'Tune ECU'
 
 -- The red button in the stand's own space (whip_dyno_screen faces -Y): the top of its cap, and which way it faces.
 -- The prompt is a sign just off the cap, facing whoever stands at the stand (180: the stand's back to its front).
@@ -75,6 +77,23 @@ local function pressTie(ctx)
     if not (b and b.place) then return ctx.refuse('Only the shop\'s dynos have straps') end
     local ok, why
     if tiedAt(ctx) then ok, why = DynoTie.release(b) else ok, why = DynoTie.tie(b) end
+    if not ok then ctx.refuse(tostring(why)) end
+end
+
+--- Does the car on this stand's dyno have an ECU to tune (client/dyno_ecu.lua)?
+---@return boolean
+local function ecuAt(ctx)
+    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local veh = b and b.place and DynoBay.carOn(b)
+    return veh ~= nil and type(Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)) == 'table'
+end
+
+--- The stand's ECU program, on the car on its dyno.
+---@async
+local function pressTune(ctx)
+    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    if not b then return ctx.refuse('This dyno is not ready') end
+    local ok, why = DynoEcu.open(b)
     if not ok then ctx.refuse(tostring(why)) end
 end
 
@@ -203,6 +222,13 @@ Whip.register(function()
                 icon = 'lock',
                 canInteract = function(ctx) return settingsAt(ctx) ~= nil end,
                 onSelect = pressTie,
+            },
+            {
+                id = 'tune',
+                label = TUNE,
+                icon = 'devtools',
+                canInteract = function(ctx) return not DynoEcu.active() and ecuAt(ctx) end,
+                onSelect = pressTune,
             },
             -- a page of the prompt: its rows in place of these, with Back first
             {

@@ -270,6 +270,9 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
     -- stage, kept as tuning data rather than in the look.
     local turbo = exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY)
     local turboIndex = TuningTurboIndex(turbo)
+    -- Whether the car carries an ECU (its tune, ECU_KEY): the ECU line ('ecu') is On (1) or Off (0), kept as tuning data
+    local ecuData = exports.whip_core:GetVehicleData(vehicleId, ECU_KEY)   -- a local first: nil arrives as no value
+    local hasEcu = ecuData ~= nil
     for _, line in ipairs(basket) do
         local slot  = line.slot
         local index = tonumber(line.index)
@@ -297,6 +300,24 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
                     engine = slot == 'engine' and line.engine:lower() or nil,
                     layout = slot == 'drive' and type(change.value) == 'table' and change.value.layout or nil,
                 }
+            end
+            goto nextLine
+        end
+
+        -- The ECU: On fits one with every slider at the middle (Ecu.stock), written with the rest of the order; Off takes
+        -- it off, and its tune, for nothing. What the car has already is dropped, so a fitted ECU's tune is never reset.
+        if slot == 'ecu' then
+            local on = index == 1
+            if seen.ecu or (index ~= 0 and index ~= 1) then
+                print(('[whip_autos] char %s sent an ECU line that is not On or Off — dropped'):format(tostring(player.charId)))
+            elseif ShopFitted(nil, { slot = 'ecu', index = index }, turboIndex, hasEcu) then
+                print(('[whip_autos] char %s asked for the ECU the car already has — dropped'):format(tostring(player.charId)))
+            else
+                seen.ecu = true
+                local price = on and math.max(0, math.floor(tonumber(Config.Ecu and Config.Ecu.Price) or 0)) or 0
+                total = total + price
+                tuningChanges[#tuningChanges + 1] = { key = ECU_KEY, value = on and Ecu.stock() or nil }
+                lines[#lines + 1] = { slot = 'ecu', index = index, tuning = true, price = price }
             end
             goto nextLine
         end

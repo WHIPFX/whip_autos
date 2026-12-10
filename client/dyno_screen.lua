@@ -54,6 +54,10 @@ local targets = {}
 --- its pull so far is to be told again: its screen has just come into view, or the browser has just come up; n = the
 --- run's number on the page, id = its server id (nil: this game's own, not yet known) }. No entry: it stands ready.
 local told = {}
+--- The dynos whose car is being tuned (client/dyno_ecu.lua: the ECU program on its screen): [key] = { open = how the
+--- program opened (JSON), state = everything changed since (merged), curves = the preview (JSON), cursor = { x, y } }.
+--- A dyno being tuned wants a cell as one with a run does, and a browser made later is told it all again.
+local tunes = {}
 local runs = 0          -- runs numbered as they start here
 --- Which dyno is in which cell: [key] = cell, and the cells' dynos as the page was last told.
 local cellOf, sentCells = {}, nil
@@ -113,6 +117,18 @@ local function ensure()
             for _, t in pairs(told) do
                 if t.start then SendDuiMessage(made, t.start) end
                 if t.finish then SendDuiMessage(made, t.finish) else t.stale = true end
+            end
+            for key, t in pairs(tunes) do
+                SendDuiMessage(made, t.open)
+                if next(t.state) then
+                    local st = { type = 'tuneState', bay = key }
+                    for k, v in pairs(t.state) do st[k] = v end
+                    SendDuiMessage(made, json.encode(st))
+                end
+                if t.curves then SendDuiMessage(made, t.curves) end
+                if t.cursor then
+                    SendDuiMessage(made, ('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, t.cursor[1], t.cursor[2]))
+                end
             end
             sentCells = nil
             sendCells()
@@ -221,7 +237,7 @@ local function lookAround()
 
     local wanted = {}
     for _, n in ipairs(near) do
-        if told[n.key] and not wanted[n.key] then wanted[#wanted + 1] = n.key; wanted[n.key] = true end
+        if (told[n.key] or tunes[n.key]) and not wanted[n.key] then wanted[#wanted + 1] = n.key; wanted[n.key] = true end
     end
     local was, taken = cellOf, {}
     cellOf = {}
@@ -433,6 +449,92 @@ function DynoScreen.clear(key)
     if not told[key] then return end
     told[key] = nil
     send(json.encode({ type = 'clear', bay = key }))
+end
+
+-- ============================================
+-- The ECU program (client/dyno_ecu.lua)
+-- ============================================
+-- The page draws the program in the dyno's cell in place of its run (html/dyno/screen.js: tune, tuneState, tuneCurves,
+-- tuneCursor). It only paints: what it shows is all said here.
+
+--- The ECU program opens on the dyno `key`'s screen: `info` is { car, maxGain, layout, sliders }.
+---@param key string
+---@param info table
+function DynoScreen.tuneOpen(key, info)
+    local msg = { type = 'tune', bay = key, open = true }
+    for k, v in pairs(info) do msg[k] = v end
+    tunes[key] = { open = json.encode(msg), state = {} }
+    send(tunes[key].open)
+end
+
+--- What the program shows changed: any of { values, focus, hover, pressed, gain, over, dirty, status, view }.
+---@param key string
+---@param st table
+function DynoScreen.tuneState(key, st)
+    local t = tunes[key]
+    if not t then return end
+    local msg = { type = 'tuneState', bay = key }
+    for k, v in pairs(st) do t.state[k], msg[k] = v, v end
+    send(json.encode(msg))
+end
+
+--- The preview: the car's pull without the tune and with it ({ rpm, stockHp, stockTq, tuneHp, tuneTq }).
+---@param key string
+---@param curves table
+function DynoScreen.tuneCurves(key, curves)
+    local t = tunes[key]
+    if not t then return end
+    local msg = { type = 'tuneCurves', bay = key }
+    for k, v in pairs(curves) do msg[k] = v end
+    t.curves = json.encode(msg)
+    send(t.curves)
+end
+
+--- The operator's cursor, in the program's pixels (nil: hidden). Made in place: it moves often.
+---@param key string
+---@param x number|nil
+---@param y number|nil
+function DynoScreen.tuneCursor(key, x, y)
+    local t = tunes[key]
+    if not t then return end
+    if x and y then
+        t.cursor = { math.floor(x), math.floor(y) }
+        send(('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, t.cursor[1], t.cursor[2]))
+    else
+        t.cursor = nil
+        send(('{"type":"tuneCursor","bay":"%s","x":null,"y":null}'):format(key))
+    end
+end
+
+--- The program on the dyno `key` closed: its screen shows what it showed before.
+---@param key string
+function DynoScreen.tuneClose(key)
+    if not tunes[key] then return end
+    tunes[key] = nil
+    send(json.encode({ type = 'tune', bay = key, open = false }))
+end
+
+--- The dyno `key`'s screen in the world, for a camera to frame it: its middle, the way it faces (out of the picture),
+--- which way is up on it, and its width and height in metres; nil when its stand is not up here.
+---@param key string
+---@return vector3|nil centre, vector3 facing, vector3 up, number width, number height
+function DynoScreen.where(key)
+    for entity, s in pairs(stands) do
+        if s.key == key and DoesEntityExist(entity) then
+            local q = s.quad
+            local rx, ry, rz, ux, uy, uz = q[4], q[5], q[6], q[7], q[8], q[9]
+            -- square to the picture (right × up), the way the stand faces (its -Y: away from its forward), so a tilted
+            -- face is looked at straight
+            local nx, ny, nz = ry * uz - rz * uy, rz * ux - rx * uz, rx * uy - ry * ux
+            local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+            local fwd = GetEntityForwardVector(entity)
+            local sign = (nx * fwd.x + ny * fwd.y + nz * fwd.z > 0.0) and -1.0 or 1.0
+            local ulen = math.sqrt(ux * ux + uy * uy + uz * uz)
+            return vector3(q[1], q[2], q[3]), vector3(sign * nx / len, sign * ny / len, sign * nz / len),
+                vector3(ux / ulen, uy / ulen, uz / ulen), DynoBed.SCREEN.width, DynoBed.SCREEN.height
+        end
+    end
+    return nil, vector3(0, 0, 0), vector3(0, 0, 1), 0.0, 0.0
 end
 
 -- This resource stopping: the browser goes with it. (Nothing here waits.)

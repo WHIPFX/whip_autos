@@ -566,6 +566,15 @@ local function frame(veh, now, dt)
     end
 end
 
+--- For the ECU (ecu.lua): the gear the computer drives this car in, and its top gear; nil when it is not driving it
+--- (GTA's own box then says: GetVehicleCurrentGear, GetVehicleHighGear).
+---@param veh number
+---@return integer|nil gear, integer|nil high
+function GearboxGear(veh)
+    if not car or car.veh ~= veh then return nil, nil end
+    return car.want, car.high
+end
+
 --- For turbo.lua: is a change under way on this car? nil when the computer is not driving it; else shifting, and whether up.
 ---@param veh number
 ---@return boolean|nil shifting, boolean up

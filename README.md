@@ -22,6 +22,9 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - **Dyno.** Three dynos in the shop's hall measure a car's power and torque on the rollers, or time its 0-30, 0-60
   and 0-100 mph (simulated), on a screen everyone nearby sees. Cars are tied down from the dyno's stand; one run
   without its straps may wobble off the rollers.
+- **ECU tuning.** An ECU from the Performance shelf, tuned on a dyno's screen: ignition timing, fuel mixture, boost,
+  final drive and shift speed, each a trade (more of one thing for less of another), with a cap on what a tune adds
+  up to. The tune stays with the car for whoever drives it.
 - **Ownership rules.** Let anyone work on any car, or keep performance and tuning, or everything but repairs, to the
   car's owner.
 - **Safe payments.** The server prices every order from its own config and refunds the payment if fitting fails.
@@ -37,6 +40,8 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - [chameleon_paint](https://github.com/WHIPFX/chameleon_paint) for the Chameleon paints' colour ramps. Without it those
   paints turn a car black.
 - [whip_rope](https://github.com/WHIPFX/whip_rope) for the dyno's straps. Without it a car cannot be tied down.
+- [whip_fuel](https://github.com/WHIPFX/whip_fuel) for the ECU's fuel mixture slider (it trades power for fuel burned).
+  Without it the slider is off.
 
 ## Installation
 
@@ -72,6 +77,10 @@ controller) to boost. Players can rebind Shift in GTA's **Settings > Key Binding
 **Dyno:** drive onto a dyno and pick **Start Dyno Run** on the **F1** wheel, or use the red button on the dyno's stand
 (it starts a car nobody sits in, if its key is in the ignition). The button also stops a run, ties the car down or lets
 it go, and has the dyno's settings: build boost, auto nitrous from an rpm, and the road run.
+
+**ECU:** fit one on Whiplash's Performance shelf, put the car on a dyno and pick **Tune ECU** at its stand. Move the
+cursor with the mouse (left stick), drag a slider or step it with the wheel (D-pad), **Run pull** to try the tune on
+the dyno and **Write to ECU** to keep it. **C** or **Esc** (**B**) leaves. Anyone at the dyno can tune the car on it.
 
 ## Configuration
 
@@ -135,13 +144,16 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
 
 ### Tests
 
-`lua54 tests/run.lua [model|tie|bill]` runs the dyno's real shared and server files with no game, against stand-ins
+`lua54 tests/run.lua [model|tie|bill|ecu]` runs the dyno's real shared and server files with no game, against stand-ins
 (`tests/harness.lua`):
 
 - `model`: every run of the cars the road model was fitted to (`tests/cars.lua`) reads as `tests/dyno_expected.lua` has
   it; a crash brakes and replays the same; a wobble falls inside the drive.
 - `tie`: straps, wobbles and crashes on the server.
 - `bill`: auto nitrous comes off the bottle as it burns, and settles exactly at the run's end.
+- `ecu`: a tune's checks, what each slider does, that no slider alone passes the gain limit on any test car and the
+  final drive always trades pace for top speed, and the server's tuning: one tuner to a dyno, the tune checked and
+  written, the fuel rate asked.
 
 After a change to the model's readings that is meant, `lua54 tests/run.lua --record model` records them again.
 

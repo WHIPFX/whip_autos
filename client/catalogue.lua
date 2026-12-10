@@ -109,6 +109,24 @@ local function turboSlot(veh, def)
     return { key = tostring(def.id), slot = def.id, name = def.name, kind = 'list', items = items }
 end
 
+--- The ECU ('ecu'): Off or On. Not a GTA part: the car has one when it carries ECU data (ECU_KEY), its tune with it,
+--- and the tune is made on a dyno's screen. Off takes it off, and its tune.
+local function ecuSlot(veh)
+    local data = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)   -- a local first: nil arrives as no value
+    local fitted = data ~= nil
+    local price = tonumber(Config.Ecu and Config.Ecu.Price) or 0
+    return {
+        key   = 'ecu',
+        slot  = 'ecu',
+        name  = 'ECU',
+        kind  = 'toggle',
+        items = {
+            { index = 0, name = 'Off', price = 0,     fitted = not fitted },
+            { index = 1, name = 'On',  price = price, fitted = fitted     },
+        },
+    }
+end
+
 --- A toggle slot (turbo, xenon) as a two-item list. GetNumVehicleMods reports 0 for toggles, so it is
 --- always offered.
 local function toggleSlot(veh, def)
@@ -391,16 +409,19 @@ function Catalogue.build(veh)
         end
     end
     -- Toggles go on the performance shelf, tyre smoke on the wheels one (as GTA's own shop has it), tint on the
-    -- cosmetics one.
+    -- cosmetics one. The ECU goes on the performance shelf after the turbo (last when the list has none).
     local perf = out.performance or {}
+    local ecuAt = nil
     for _, def in ipairs(Config.Toggles) do
         if def.id == 20 then
             wheels[#wheels + 1] = smokeSlot(veh, def)
         else
             perf[#perf + 1] = def.id == 22 and xenonSlot(veh, def) or toggleSlot(veh, def)
+            if def.id == 18 then ecuAt = #perf + 1 end
         end
     end
-    if #perf > 0 then out.performance = perf end
+    table.insert(perf, ecuAt or #perf + 1, ecuSlot(veh))
+    out.performance = perf
     if #wheels > 0 then out.wheels = wheels end
 
     -- Extras: their own shelf, on a car that has any.
@@ -500,7 +521,7 @@ function Catalogue.build(veh)
 end
 
 --- The shop without what only a car's owner may change (Config.WhoCanModify 'ownerTuning', ShopIsPerformance): the
---- Tuning shelf, and the Performance shelf's parts and turbo; its xenon lights are looks and stay. A shelf left empty
+--- Tuning shelf, and the Performance shelf's parts, turbo and ECU; its xenon lights are looks and stay. A shelf left empty
 --- goes (the page skips it). The server refuses those slots too.
 ---@param cat table  Catalogue.build's
 ---@return table
@@ -546,13 +567,16 @@ end
 --- sees it — which is why every exit restores the stored look. Needs network control of the car
 --- (the session holds it).
 ---@param veh number
----@param slot number|string  mod slot id, 'tint', 'neon', 'neoncolor', or a paint target id
+---@param slot number|string  mod slot id, 'tint', 'neon', 'neoncolor', 'ecu', or a paint target id
 ---@param index number
 ---@param wheelType number|nil  which wheel range `index` refers to; wheels only
 function Catalogue.apply(veh, slot, index, wheelType)
     if not veh or veh == 0 or not DoesEntityExist(veh) then return false end
 
     SetVehicleModKit(veh, 0)
+
+    -- The ECU: a part inside the car, nothing to show
+    if slot == 'ecu' then return true end
 
     if slot == 'tint' then
         SetVehicleWindowTint(veh, index)

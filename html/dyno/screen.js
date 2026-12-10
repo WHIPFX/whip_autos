@@ -19,6 +19,20 @@
 //   { type: 'end', bay, finished, incomplete, points, road }       a road run is over: its readings, and road { times:
 //                                                                  [0-30, 0-60, 0-100 seconds | false], top mph, psi }
 //   { type: 'clear', bay }                                         nothing to show
+// The ECU tuner, a program drawn over a dyno's screen while someone tunes on it (client/dyno_ecu.lua). Lua keeps all of
+// its state, its cursor and what is under the cursor; this page only paints what it is told (key, or bay, names the
+// dyno; everything is in design px of the 1280 x 720 screen):
+//   { type: 'tune', key, open: true, car, maxGain, layout, sliders: [{ key, label, left, right, enabled, why }] }
+//                                                                  the program up, laid out by `layout`
+//   { type: 'tune', key, open: false }                             and gone: the screen as it was
+//   { type: 'tuneState', key, values, focus, hover, pressed, gain, over, dirty, status, view }   any of these, merged:
+//                                                                  values { slider: -10..10 }; focus, hover and pressed a
+//                                                                  slider's key or a button ('reset', 'exit', 'run',
+//                                                                  'write'); gain a fraction (null: being worked out);
+//                                                                  view 'run' shows the screen's run under the program
+//   { type: 'tuneCurves', key, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
+//                                                                  (dashed) and with it
+//   { type: 'tuneCursor', key, x, y }                              the operator's pointer (x null: hidden); moved alone
 // Until told, every cell is empty.
 (function () {
     'use strict';
@@ -38,18 +52,29 @@
     const bays = {};
     const bayOf = (key) => bays[key] || (bays[key] = fresh());
 
-    // the cells: each a copy of the screen
+    // the cells: each a copy of the screen, and of the tuner over it
     const template = document.getElementById('screen');
+    const tuneTemplate = document.getElementById('tune');
     const views = Array.from(document.querySelectorAll('.cell')).map((cell) => {
         cell.appendChild(template.content.cloneNode(true));
+        cell.appendChild(tuneTemplate.content.cloneNode(true));
         const q = (name) => cell.querySelector('.' + name);
         const canvas = q('plot');
+        const prog = q('prog');
+        const pq = (name) => prog.querySelector('.' + name);
+        const tplot = pq('tplot');
         return {
             cell, canvas, c: canvas.getContext('2d'), W: canvas.width, H: canvas.height, mode: null,
             el: { screen: q('screen'), state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'),
                   tqAt: q('tqAt'), psiAt: q('psiAt'), rpm: q('rpmValue'), rpmUnit: q('rpmUnit'), gear: q('gear'),
                   boost: q('boost'), nitrous: q('nitrous'), foot: q('foot'),
                   labels: [q('l1'), q('l2'), q('l3')], units: [q('u1'), q('u2'), q('u3')] },
+            // the tuner: built from its layout when that changes (tuneSig), painted from its state after
+            tune: { prog, win: pq('win'), title: pq('wtitle'), rows: pq('rows'), graph: pq('tgraph'), plot: tplot,
+                    pc: tplot.getContext('2d'), meter: pq('meter'), fig: pq('mfig'), fill: pq('mfill'), zero: pq('mzero'),
+                    limit: pq('mlimit'), status: pq('tstatus'), taskbar: pq('taskbar'), clock: pq('clock'),
+                    cursor: pq('cursor'), buttons: { reset: pq('reset'), exit: pq('exit'), run: pq('run'), write: pq('write') },
+                    rowEls: [], sig: null },
         };
     });
     let cells = views.map(() => false);
@@ -371,6 +396,258 @@
         el.rpm.textContent = num(live ? live.rpm : 0);
     }
 
+    // ============================================================================
+    // The ECU tuner
+    // ============================================================================
+
+    const STEPS = 10;    // a slider's steps either side of its middle
+    const BUTTONS = ['reset', 'exit', 'run', 'write'];
+    const rect = (r) => (Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === 'number') ? r : null);
+    const place = (el, r) => {
+        if (!r) { el.style.display = 'none'; return; }
+        el.style.display = '';
+        el.style.left = `${r[0]}px`; el.style.top = `${r[1]}px`; el.style.width = `${r[2]}px`; el.style.height = `${r[3]}px`;
+    };
+    const signed = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
+    const pct = (f) => {
+        const n = Math.round(f * 1000) / 10;
+        return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1)}%`;
+    };
+    const mk = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent.appendChild(e); return e; };
+
+    /** A tuner's layout, from what Lua sent: the parts it names, each checked. */
+    function layoutOf(t) {
+        const l = t.layout || {};
+        const track = l.track && typeof l.track.dy === 'number' && typeof l.track.h === 'number' ? l.track : { dy: 40, h: 20 };
+        const b = l.buttons || {};
+        return {
+            window: rect(l.window), rows: Array.isArray(l.rows) ? l.rows.map(rect) : [], track,
+            graph: rect(l.graph), meter: rect(l.meter), status: rect(l.status), taskbar: rect(l.taskbar),
+            buttons: { reset: rect(b.reset), exit: rect(b.exit), run: rect(b.run), write: rect(b.write) },
+        };
+    }
+
+    /** A cell's tuner built for its layout and sliders: once, and again only when those change. */
+    function buildTune(v, t) {
+        const T = v.tune;
+        const sig = JSON.stringify([t.layout, t.sliders]);
+        if (T.sig === sig) return;
+        T.sig = sig;
+        const L = layoutOf(t);
+        T.L = L;
+        place(T.win, L.window);
+        place(T.graph, L.graph);
+        place(T.meter, L.meter);
+        place(T.status, L.status);
+        place(T.taskbar, L.taskbar);
+        for (const k of BUTTONS) place(T.buttons[k], L.buttons[k]);
+        if (L.graph) { T.plot.width = L.graph[2] - 4; T.plot.height = L.graph[3] - 4; }
+
+        // each slider's row: its label and value, its track with a notch a step, its knob and fill, its two ends' names
+        T.rows.textContent = '';
+        T.rowEls = (t.sliders || []).map((sl, i) => {
+            const r = L.rows[i];
+            const row = mk('abs row', T.rows);
+            place(row, r);
+            if (!r) return null;
+            const w = r[2], dy = L.track.dy, h = L.track.h;
+            const label = mk('abs rlabel', row); label.textContent = sl.label || sl.key || '';
+            const value = mk('abs rvalue', row);
+            const why = mk('abs rwhy', row); why.textContent = sl.why || '';
+            const track = mk('abs rtrack', row);
+            track.style.top = `${dy}px`; track.style.height = `${h}px`;
+            for (let n = 0; n <= 2 * STEPS; n++) {
+                const notch = mk('abs rnotch' + (n === STEPS ? ' mid' : ''), row);
+                const nh = n === STEPS ? 30 : 8;
+                notch.style.left = `${n / (2 * STEPS) * w}px`;
+                notch.style.top = `${dy + (h - nh) / 2}px`;
+            }
+            const fill = mk('abs rfill', row);
+            fill.style.top = `${dy + h / 2 - 4}px`; fill.style.height = '8px';
+            const knob = mk('abs rknob', row);
+            knob.style.top = `${dy + h / 2 - 15}px`;
+            const left = mk('abs rend', row); left.textContent = sl.left || '';
+            left.style.left = '0px'; left.style.top = `${dy + h + 8}px`;
+            const right = mk('abs rend r', row); right.textContent = sl.right || '';
+            right.style.right = '0px'; right.style.top = `${dy + h + 8}px`;
+            return { key: sl.key, row, value, fill, knob, w };
+        });
+        T.cursorAt = null;
+    }
+
+    /** The preview: the car's pull without the tune (dashed) and with it, power and torque against the rpm. */
+    function drawTuneGraph(v, t) {
+        const T = v.tune, c = T.pc, W = T.plot.width, H = T.plot.height;
+        c.clearRect(0, 0, W, H);
+        const cv = t.curves;
+        const X0 = 54, X1 = W - 14, Y0 = 40, Y1 = H - 34;
+        const ok = cv && Array.isArray(cv.rpm) && cv.rpm.length > 1;
+        const lists = ok ? [cv.stockHp, cv.stockTq, cv.tuneHp, cv.tuneTq].filter(Array.isArray) : [];
+        let m = 60;
+        for (const list of lists) for (const n of list) if (typeof n === 'number') m = Math.max(m, n);
+        const top = topOf(m), step = stepOf(top);
+        const from = ok ? cv.rpm[0] : 2000, to = ok ? Math.max(cv.rpm[cv.rpm.length - 1], from + 1000) : 8000;
+        const xOf = (rpm) => X0 + (rpm - from) / (to - from) * (X1 - X0);
+        const yOf = (val) => Y1 - val / top * (Y1 - Y0);
+
+        // the legend, over the plot
+        c.textBaseline = 'middle'; c.font = `700 18px ${FONT}`; c.textAlign = 'left';
+        c.fillStyle = MID; c.fillText('PREVIEW', 14, 20);
+        const key = (x, dash, text) => {
+            c.beginPath(); c.moveTo(x, 20); c.lineTo(x + 26, 20);
+            c.lineWidth = 3; c.strokeStyle = TEXT; c.setLineDash(dash); c.stroke(); c.setLineDash([]);
+            c.fillStyle = TEXT; c.fillText(text, x + 32, 20);
+        };
+        key(W - 210, [], 'TUNE');
+        key(W - 112, [7, 6], 'STOCK');
+
+        // grid and axes
+        c.lineWidth = 1.5; c.font = `600 16px ${FONT}`; c.fillStyle = MID; c.textAlign = 'right';
+        for (let val = 0; val <= top + 0.001; val += step) {
+            const y = Math.round(yOf(val)) + 0.5;
+            c.beginPath(); c.moveTo(X0, y); c.lineTo(X1, y);
+            c.strokeStyle = val === 0 ? AXIS : GRID; c.stroke();
+            c.fillText(num(val), X0 - 8, y);
+        }
+        c.textAlign = 'center';
+        const xStep = to - from > 9000 ? 2000 : 1000;
+        for (let rpm = Math.ceil(from / xStep) * xStep; rpm <= to; rpm += xStep) {
+            const x = Math.round(xOf(rpm)) + 0.5;
+            c.beginPath(); c.moveTo(x, Y0); c.lineTo(x, Y1); c.strokeStyle = GRID; c.stroke();
+            if (to - rpm >= xStep * 0.6 || rpm === to) c.fillText(`${Math.round(rpm / 100) / 10}k`, x, Y1 + 18);
+        }
+        if (!ok) return;
+
+        const line = (vals, colour, width, dash, alpha) => {
+            if (!Array.isArray(vals) || vals.length < 2) return;
+            c.beginPath();
+            let started = false;
+            cv.rpm.forEach((rpm, i) => {
+                const val = vals[i];
+                if (typeof val !== 'number' || typeof rpm !== 'number') return;
+                if (!started) { c.moveTo(xOf(rpm), yOf(val)); started = true; } else c.lineTo(xOf(rpm), yOf(val));
+            });
+            c.lineWidth = width; c.lineJoin = 'round'; c.lineCap = 'round';
+            c.strokeStyle = colour; c.globalAlpha = alpha; c.setLineDash(dash);
+            c.stroke();
+            c.setLineDash([]); c.globalAlpha = 1;
+        };
+        c.save();
+        c.beginPath(); c.rect(X0 - 2, Y0 - 8, X1 - X0 + 10, Y1 - Y0 + 10); c.clip();
+        line(cv.stockTq, TORQUE, 3, [10, 8], 0.6);
+        line(cv.stockHp, POWER, 3, [10, 8], 0.6);
+        line(cv.tuneTq, TORQUE, 4, [], 1);
+        line(cv.tuneHp, POWER, 4, [], 1);
+        c.restore();
+    }
+
+    /** The operator's pointer, moved alone (it comes up to twenty times a second). */
+    function placeCursor(v, t) {
+        const T = v.tune, at = t.cursor;
+        const shown = at && typeof at.x === 'number' && typeof at.y === 'number';
+        T.cursor.style.display = shown ? 'block' : 'none';
+        if (shown) T.cursor.style.transform = `translate(${at.x - 3}px, ${at.y - 2}px)`;
+    }
+
+    const clockText = () => {
+        const d = new Date();
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    /** A cell's tuner painted from its dyno's state. */
+    function showTune(v, t) {
+        buildTune(v, t);
+        const T = v.tune;
+        T.title.innerHTML = '';
+        T.title.append('WHIPLASH ', Object.assign(document.createElement('b'), { textContent: 'ECU' }), ' TUNER',
+            t.car ? ` — ${t.car}` : '');
+        const values = t.values || {};
+        const st = (k) => (t.pressed === k ? ' pressed' : '') + (t.hover === k ? ' hover' : '') + (t.focus === k ? ' focus' : '');
+        (t.sliders || []).forEach((sl, i) => {
+            const r = T.rowEls[i];
+            if (!r) return;
+            const raw = Number(values[sl.key]);
+            const val = Number.isFinite(raw) ? Math.max(-STEPS, Math.min(STEPS, Math.round(raw))) : 0;
+            r.row.className = 'abs row' + (sl.enabled === false ? ' off' : '') + st(sl.key);
+            r.value.textContent = signed(val);
+            r.value.className = 'abs rvalue' + (val === 0 ? ' zero' : '');
+            const mid = r.w / 2, at = (val + STEPS) / (2 * STEPS) * r.w;
+            r.knob.style.left = `${at}px`;
+            r.fill.style.left = `${Math.min(mid, at)}px`;
+            r.fill.style.width = `${Math.abs(at - mid)}px`;
+        });
+        for (const k of BUTTONS) {
+            const off = k === 'write' && (t.over === true || t.dirty !== true);
+            T.buttons[k].className = `abs btn ${k}` + (off ? ' off' : st(k));
+        }
+
+        // the net gain: a bar from -maxGain to 2 x maxGain, the limit marked
+        const maxGain = typeof t.maxGain === 'number' && t.maxGain > 0 ? t.maxGain : 0.03;
+        const lo = -maxGain, hi = 2 * maxGain;
+        const xAt = (g) => `${(Math.max(lo, Math.min(hi, g)) - lo) / (hi - lo) * 100}%`;
+        const gain = typeof t.gain === 'number' ? t.gain : null;
+        T.meter.className = 'abs meter' + (t.over === true ? ' over' : '');
+        T.fig.textContent = gain === null ? '…' : `${pct(gain)} of ${Math.round(maxGain * 1000) / 10}% allowed`;
+        T.zero.style.left = xAt(0);
+        T.limit.style.left = xAt(maxGain);
+        if (gain === null) {
+            T.fill.style.width = '0';
+        } else {
+            T.fill.className = 'mfill' + (gain < 0 ? ' neg' : '');
+            T.fill.style.left = gain < 0 ? xAt(gain) : xAt(0);
+            T.fill.style.width = `${Math.abs(parseFloat(xAt(gain)) - parseFloat(xAt(0)))}%`;
+        }
+        T.status.textContent = t.status || '';
+        T.status.className = 'abs tstatus' + (t.over === true ? ' over' : t.status && t.dirty === false ? ' ok' : '');
+        T.clock.textContent = clockText();
+        drawTuneGraph(v, t);
+        placeCursor(v, t);
+    }
+
+    /** Is a dyno's tuner up over its screen (open, and not showing the run under it)? */
+    const tuneShown = (s) => !!(s && s.tune && s.tune.open && s.tune.view !== 'run');
+
+    // the taskbar's clock, on the minute, in any cell showing the tuner
+    setInterval(() => {
+        const text = clockText();
+        views.forEach((v, i) => { if (cells[i] && tuneShown(bays[cells[i]])) v.tune.clock.textContent = text; });
+    }, 30000);
+
+    /** A tuner message: its state kept on its dyno, merged. Answers whether the cells need painting. */
+    function onTune(m, s) {
+        if (m.type === 'tune') {
+            if (m.open === true) {
+                const keep = s.tune && s.tune.open ? s.tune : {};
+                s.tune = Object.assign({}, keep, {
+                    open: true, car: typeof m.car === 'string' ? m.car : '', maxGain: m.maxGain, layout: m.layout,
+                    sliders: Array.isArray(m.sliders) ? m.sliders : [], view: keep.view || 'program',
+                    values: keep.values || {},
+                });
+            } else {
+                s.tune = null;
+            }
+            return true;
+        }
+        if (!s.tune || !s.tune.open) return false;
+        const t = s.tune;
+        if (m.type === 'tuneState') {
+            if (m.values && typeof m.values === 'object') t.values = Object.assign({}, t.values, m.values);
+            for (const k of ['focus', 'hover', 'pressed', 'gain', 'over', 'dirty', 'status', 'view']) {
+                if (k in m) t[k] = m[k];
+            }
+            return true;
+        }
+        if (m.type === 'tuneCurves') {
+            t.curves = { rpm: m.rpm, stockHp: m.stockHp, stockTq: m.stockTq, tuneHp: m.tuneHp, tuneTq: m.tuneTq };
+            return true;
+        }
+        if (m.type === 'tuneCursor') {
+            t.cursor = typeof m.x === 'number' && typeof m.y === 'number' ? { x: m.x, y: m.y } : null;
+            return false;
+        }
+        return false;
+    }
+
     // a cell is drawn once a frame at most, and only when its dyno changed or it was given another
     const dirty = new Set();
     let due = false;
@@ -384,7 +661,13 @@
                 const v = views[i], key = cells[i];
                 if (!v) continue;
                 v.cell.style.visibility = key ? 'visible' : 'hidden';
-                if (key) { const s = bayOf(key); show(v, s); draw(v, s); }
+                if (!key) continue;
+                const s = bayOf(key);
+                // the tuner over the screen, or the screen itself (drawn again when the tuner shows it)
+                const tuning = tuneShown(s);
+                v.tune.prog.style.display = tuning ? 'block' : 'none';
+                if (tuning) showTune(v, s.tune);
+                else { show(v, s); draw(v, s); }
             }
             dirty.clear();
         });
@@ -396,6 +679,17 @@
             if (!Array.isArray(m.cells)) return;
             cells = views.map((_, i) => (typeof m.cells[i] === 'string' ? m.cells[i] : false));
             paint();
+            return;
+        }
+        if (typeof m.type === 'string' && m.type.startsWith('tune')) {
+            const tk = typeof m.key === 'string' ? m.key : m.bay;
+            if (typeof tk !== 'string') return;
+            const ts = bayOf(tk);
+            if (onTune(m, ts)) { paint(tk); return; }
+            // the pointer alone: moved in every cell showing that dyno's tuner, nothing repainted
+            if (m.type === 'tuneCursor' && tuneShown(ts)) {
+                views.forEach((v, i) => { if (cells[i] === tk && v.tune.sig) placeCursor(v, ts.tune); });
+            }
             return;
         }
         if (typeof m.bay !== 'string') return;
@@ -456,7 +750,10 @@
                 s.state = s.curve && s.peak ? 'done' : 'ready';
             }
         } else if (m.type === 'clear') {
+            // the run's screen cleared: a tuner over it stays
+            const tune = s.tune;
             bays[key] = fresh();
+            bays[key].tune = tune;
         } else {
             return;
         }
