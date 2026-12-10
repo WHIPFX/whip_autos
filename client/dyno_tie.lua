@@ -22,8 +22,8 @@ local DRUM_LAG = 2.5                 -- per second: the drums follow the wheels 
 local IDLE_R = 0.2                   -- GTA's revs at idle
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 
---- [key] = the car tied down on that dyno, as the server says: { id, netId, vehicleId, look = { straps, along,
---- carZ }, state = 'tying' | 'held' | 'releasing' }
+--- [key] = the car tied down on that dyno, as the server says: { id, netId, look = { straps, along, carZ, floor },
+--- state = 'tying' | 'held' | 'releasing' }
 local ties = {}
 --- [veh] = a tied car this player drives: { key, drum = the drums' speed, m/s }
 local holds = {}
@@ -115,7 +115,7 @@ end
 
 local function tieOf(info)
     if type(info) ~= 'table' or type(info.look) ~= 'table' then return nil end
-    return { id = info.id, netId = tonumber(info.netId), vehicleId = info.vehicleId, look = info.look,
+    return { id = info.id, netId = tonumber(info.netId), look = info.look,
              state = info.state == 'held' and 'held' or info.state == 'releasing' and 'releasing' or 'tying' }
 end
 
@@ -228,11 +228,13 @@ function DynoTie.tie(b)
     if not slideOn(veh, seat) then return false, 'The vehicle was moved off the dyno' end
     Wait(REST_MS)
     if not DoesEntityExist(veh) or b.gone then return false, 'There\'s no car on the dyno' end
+    if GetPedInVehicleSeat(veh, -1) ~= 0 then return false, 'Someone is at the wheel' end
     seat, why = DynoBay.seatFor(veh, b)       -- where it sits now
     if not seat then return false, why or 'This vehicle cannot go on the dyno' end
     local straps = DynoBay.straps(seat)
     if #straps == 0 then return false, 'This vehicle has nowhere to put a strap' end
-    local look = { straps = straps, along = seat.along, carZ = GetEntityCoords(veh).z - b.at.z }
+    -- the floor this game stood the bed on: the server hangs the straps' bed ends from it, as the hooks hang here
+    local look = { straps = straps, along = seat.along, carZ = GetEntityCoords(veh).z - b.at.z, floor = b.at.z }
     local ok, whyTie = Whip.core:Callback('whip_autos:dynoTie', vehicleId, b.place, look)
     if not ok then return false, whyTie or 'The car could not be tied down' end
     return true

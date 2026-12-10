@@ -28,12 +28,11 @@
 -- logging out, disconnecting. A game that disconnects mid-run left the car hung with its weight taken away; the game
 -- that takes the car over is asked to let it down (whip_autos:client:dynoLetDown).
 
-local MAX_S = 300            -- seconds a claim lasts at the most: a run is never longer (the model stops at 240 s)
+local MAX_S = 300            -- seconds a claim lasts at the most: a run is never longer (the model stops at Dyno.MOST_S)
 local LET_DOWN_MS = 2000     -- a dropped game's car has changed hands by then
-local MAX_STEPS = math.floor(240 / Dyno.STEP) + 1
+local MAX_STEPS = math.floor(Dyno.MOST_S / Dyno.STEP) + 1
 local SLACK_STEPS = math.floor(2 / Dyno.STEP)       -- a game's step count may run this far ahead of this clock
 local MAX_TOGGLES = 400
-local ON_BED_M = 5.0         -- an empty car this far from its dyno's place is not on it
 
 --- [place] = { source = the game running it, vehicleId, at = os.time(), empty = nobody sits at the car's wheel,
 --- settings = the run's (its dyno's as it claimed it: settingsFor) }
@@ -50,6 +49,21 @@ local lastId = 0
 --- goes to the next run.
 local settings = {}
 local NO_SETTINGS = { buildBoost = false, nosRpm = 0, road = false }
+
+--- A dyno's place as /whip has it now: where its bed stands and which way it faces, or nil.
+---@return vector3|nil at, number heading
+local function placeOf(place)
+    local where, d = DynoBed.PLACE[place], type(Config.Dyno) == 'table' and Config.Dyno or {}
+    local at, heading = where and d[where.coords], where and tonumber(d[where.heading])
+    if type(at) ~= 'vector3' or not heading then return nil, 0.0 end
+    return at, heading
+end
+
+--- Is a car whose origin is at `p` on the deck of `place`'s dyno (not its ramps, not the next dyno)?
+local function onDeckOf(place, p)
+    local at, heading = placeOf(place)
+    return at ~= nil and p ~= nil and DynoBed.onDeck(at, heading, p)
+end
 
 -- ============================================
 -- What every game is told
@@ -83,18 +97,19 @@ end
 -- Anyone at a dyno ties the car on it down (whip_autos:dynoTie), or lets it go (whip_autos:dynoUntie), between runs.
 -- Their game has put the car on its seat on the rollers first (client/dyno_tie.lua); here its straps are made by
 -- whip_rope, slack, and taken in until they are tight (SetRopeLength), as a ratchet strap is. The bed is every game's
--- own prop, so the bed's end of each strap is a fixed point in the world, worked out here from the dyno's place, as
--- every game works out the hook it hangs from (DynoBed.strapLine); the car's end is on the car. The car stays tied
--- through its runs, held on its seat by whichever game has it (client/dyno_tie.lua), until it is let go: the straps
--- are let out and taken off. A tied car that has gone, or is no longer on its dyno, is let go of.
+-- own prop, so the bed's end of each strap is a fixed point in the world, worked out here from the dyno's place on
+-- the floor its bed stands on there (each game finds that floor and stands its bed on it; the tie says how high it
+-- is), as every game works out the hook it hangs from (DynoBed.strapLine); the car's end is on the car. The car stays
+-- tied through its runs, held by its straps alone (they are whip_rope ropes like any other), until it is let go: the
+-- straps are let out and taken off. A tied car that has gone, left its dyno's deck, or lost its straps is let go of.
 
 local STRAP_LOOSE, STRAP_SPARE = 1.12, 0.05     -- a strap as it is put on: the gap, this much longer, and this much more
 local STRAP_TIGHT = 0.99      -- taken in to a little under the gap: tight
 local TIGHTEN_S, LOOSEN_S = 1.6, 0.6
 local TIE_CHECK_MS = 2000
-local TIE_FROM_M = 4.0        -- a tied car further than this from its dyno's place is no longer on it
+local FLOOR_M = 1.5           -- the floor a tie names is this near its dyno's place's height at the most
 
---- [place] = the car tied down on it: { id, vehicleId, netId, look = { straps, along, carZ }, state = 'tying' |
+--- [place] = the car tied down on it: { id, vehicleId, netId, look = { straps, along, carZ, floor }, state = 'tying' |
 --- 'held' | 'releasing', ropes = { { id, gap } } }
 local ties = {}
 local lastTie = 0
@@ -103,7 +118,7 @@ local watchingTies = false
 --- A tie as a game gets it.
 local function tieInfo(t)
     if not t then return nil end
-    return { id = t.id, netId = t.netId, vehicleId = t.vehicleId, look = t.look, state = t.state }
+    return { id = t.id, netId = t.netId, look = t.look, state = t.state }
 end
 
 local function tellTie(place)
@@ -119,9 +134,9 @@ end
 --- A tie's straps made, slack, and taken in. Its presser's game builds them first (`source`), as whip_rope does a
 --- player's.
 local function strapsOn(place, t, source)
-    local where = DynoBed.PLACE[place]
-    local at, heading = Config.Dyno[where.coords], tonumber(Config.Dyno[where.heading])
-    if type(at) ~= 'vector3' or not heading then return end
+    local at, heading = placeOf(place)
+    if not at then return end
+    at = vector3(at.x, at.y, t.look.floor)      -- the bed stands on the floor there
     for _, s in ipairs(t.look.straps) do
         local eye, _, from, to = DynoBed.strapLine(at, heading, s, t.look)
         if eye then
@@ -348,8 +363,7 @@ local function onClaim(source, _, v, place, empty)
     if empty then
         local driver = exports.whip_core:GetVehicleDriver(v.vehicleId)
         if driver then return false, 'Someone is at the wheel' end
-        local at, there = Config.Dyno[DynoBed.PLACE[place].coords], carAt(v.vehicleId)
-        if not there or type(at) ~= 'vector3' or #(there - at) > ON_BED_M then return false, 'There is no car on the dyno' end
+        if not onDeckOf(place, carAt(v.vehicleId)) then return false, 'There is no car on the dyno' end
         local ok, inIgnition = pcall(function() return exports.whip_core:IsVehicleKeyInIgnition(v.vehicleId) end)
         if not ok then return false, 'This server cannot tell whether the key is in the ignition' end
         if inIgnition ~= true then return false, 'The key is not in the ignition' end
@@ -382,21 +396,24 @@ local function running(place)
     return holding(place) ~= nil or (r ~= nil and not r.endStep)
 end
 
---- Every TIE_CHECK_MS while a car is tied down: one that has gone, or left its dyno, or lost its straps (whip_rope
---- stopped), is let go of.
+--- Are a tie's straps still out? Asked of whip_rope; one that cannot say (stopped, or an error) has none.
+local function strapped(t)
+    if GetResourceState('whip_rope') ~= 'started' or not t.ropes[1] then return false end
+    local ok, rope = pcall(function() return exports.whip_rope:GetRope(t.ropes[1].id) end)
+    return ok and type(rope) == 'table'
+end
+
+--- Every TIE_CHECK_MS while a car is tied down: one that has gone, or left its dyno's deck, or lost its straps
+--- (whip_rope stopped, or took them away), is let go of.
 local function watchTies()
     if watchingTies then return end
     watchingTies = true
     CreateThread(function()
         while next(ties) do
             Wait(TIE_CHECK_MS)
-            local ropes = GetResourceState('whip_rope') == 'started'
             for place, t in pairs(ties) do
-                if t.state ~= 'releasing' then
-                    local at, there = Config.Dyno[DynoBed.PLACE[place].coords], carAt(t.vehicleId)
-                    local strapped = ropes and t.ropes[1] ~= nil
-                        and select(2, pcall(function() return exports.whip_rope:GetRope(t.ropes[1].id) end)) ~= false
-                    if not there or type(at) ~= 'vector3' or #(there - at) > TIE_FROM_M or not strapped then untieNow(place) end
+                if t.state ~= 'releasing' and (not onDeckOf(place, carAt(t.vehicleId)) or not strapped(t)) then
+                    untieNow(place)
                 end
             end
         end
@@ -405,7 +422,8 @@ local function watchTies()
 end
 
 --- 'whip_autos:dynoTie': the car on `place`'s dyno, put on its seat by the presser's game, tied down: `look` is where
---- it sits and where its straps go (Dyno.checkTie).
+--- it sits, where its straps go and the floor its bed stands on (Dyno.checkTie). Only a car on that dyno's deck,
+--- nobody at its wheel, on no run.
 local function onTie(source, _, v, place, look)
     look = Dyno.checkTie(look)
     if not look then return false, 'The dyno could not read this vehicle' end
@@ -413,11 +431,16 @@ local function onTie(source, _, v, place, look)
     local t = ties[place]
     if t then return false, t.vehicleId == v.vehicleId and 'This car is tied down already' or 'A car is tied down on this dyno already' end
     if running(place) then return false, 'Not while a run is going' end
-    for _, other in pairs(ties) do
-        if other.vehicleId == v.vehicleId then return false, 'This car is tied down on another dyno' end
+    for _, o in pairs(ties) do
+        if o.vehicleId == v.vehicleId then return false, 'This car is tied down on another dyno' end
     end
-    local at, there = Config.Dyno[DynoBed.PLACE[place].coords], carAt(v.vehicleId)
-    if not there or type(at) ~= 'vector3' or #(there - at) > ON_BED_M then return false, 'There is no car on the dyno' end
+    for other, c in pairs(claims) do
+        if c.vehicleId == v.vehicleId and holding(other) then return false, 'This car is on a run' end
+    end
+    if exports.whip_core:GetVehicleDriver(v.vehicleId) then return false, 'Someone is at the wheel' end
+    local at = placeOf(place)
+    if not at or math.abs(look.floor - at.z) > FLOOR_M then return false, 'The dyno could not read this vehicle' end
+    if not onDeckOf(place, carAt(v.vehicleId)) then return false, 'There is no car on the dyno' end
     local def = exports.whip_core:GetVehicle(v.vehicleId)
     if not (def and def.netId) then return false, 'There is no car on the dyno' end
     lastTie = lastTie + 1
@@ -572,24 +595,24 @@ local function onSettings(_, _, place, buildBoost, nosRpm, road)
 end
 
 --- At the dyno: its place as /whip has it now.
-local AT_DYNO = {
-    at = function(_, _, place)
-        local at = type(Config.Dyno) == 'table' and Config.Dyno[DynoBed.PLACE[place].coords]
-        if type(at) ~= 'vector3' then return nil end
-        return at.x, at.y, at.z
-    end,
-    range = 10.0,
-    message = 'Go to the dyno first',
-}
+--- At the dyno: within reach of its place as /whip has it now, the place being the `n`th of the message's values.
+local function atDyno(n)
+    return {
+        at = function(_, _, ...)
+            local at = placeOf((select(n, ...)))
+            if not at then return nil end
+            return at.x, at.y, at.z
+        end,
+        range = 10.0,
+        message = 'Go to the dyno first',
+    }
+end
+local AT_DYNO = atDyno(1)
 
 Whip.register(function()
     Whip.core:SecureCallback('whip_autos:dynoClaim', {
         rateLimit = 1000, burst = 2,
-        near = {
-            at = function(src, player, _, place) return AT_DYNO.at(src, player, place) end,
-            range = 10.0,
-            message = 'Go to the dyno first',
-        },
+        near = atDyno(2),
         params = {
             { 'vehicle', 'vehicle', { anyOwner = true, session = true } },   -- any car, street cars too
             { 'place', 'enum', DynoBed.KEYS },
@@ -634,11 +657,7 @@ Whip.register(function()
 
     Whip.core:SecureCallback('whip_autos:dynoTie', {
         rateLimit = 1000, burst = 2,
-        near = {
-            at = function(src, player, _, place) return AT_DYNO.at(src, player, place) end,
-            range = 10.0,
-            message = 'Go to the dyno first',
-        },
+        near = atDyno(2),
         params = {
             { 'vehicle', 'vehicle', { anyOwner = true, session = true } },   -- any car, street cars too
             { 'place', 'enum', DynoBed.KEYS },
@@ -699,6 +718,17 @@ Whip.register(function()
         end
         return out
     end)
+end)
+
+-- whip_rope took one of a tie's straps away itself (an admin's /clearropes): the tie is let go of at once. A server
+-- event of whip_rope's own: no game can send it.
+AddEventHandler('whip_rope:ropeRemoved', function(id, resource)
+    if resource ~= GetCurrentResourceName() then return end
+    for place, t in pairs(ties) do
+        for _, rope in ipairs(t.ropes) do
+            if rope.id == id then return untieNow(place) end
+        end
+    end
 end)
 
 AddEventHandler('playerDropped', function()

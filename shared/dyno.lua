@@ -35,6 +35,8 @@ local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
 local STEP = 1 / 120           -- seconds a step
 Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
+local MOST_S = 240             -- seconds a run takes at the most: one that has not ended by then stops (run.capped)
+Dyno.MOST_S = MOST_S
 
 --- GTA's gear ratios for each number of gears, first to top: the game works them out from the count alone
 --- (handling.meta has no ratios). Read from the game with /whiplashdyno gears; it makes seven at the most, so a count
@@ -228,7 +230,7 @@ local function roadBegin(car, s)
     local crashRoll, crashR = 0.0, IDLE_R
 
     local function step(nitrous)
-        if phase == DONE or t >= 240 then return false end
+        if phase == DONE or t >= MOST_S then return false end
         local throttle, revsDone, power = 0.0, false, nitrous and shot or 1.0
         local push, roll = 0.0, v / vmaxTop
         if phase == BUILD then
@@ -334,7 +336,8 @@ local function roadBegin(car, s)
             phase = DONE      -- the rollers stopped
         end
         run.count, run.length = n, t
-        return phase ~= DONE and t < 240
+        if phase ~= DONE and t >= MOST_S then run.capped = true end
+        return phase ~= DONE and t < MOST_S
     end
 
     local function cut()
@@ -478,7 +481,7 @@ function Dyno.begin(car, settings)
     end
 
     local function step(nitrous)
-        if phase == DONE or t >= 240 then return false end
+        if phase == DONE or t >= MOST_S then return false end
         local power = nitrous and shot or 1.0      -- the bottle multiplies whatever the engine is pushing with
         local throttle, revsDone = 0.0, false
         if phase == SPIN then
@@ -576,7 +579,8 @@ function Dyno.begin(car, settings)
             phase = DONE
         end
         run.count, run.length = n, t
-        return phase ~= DONE and t < 240
+        if phase ~= DONE and t >= MOST_S then run.capped = true end
+        return phase ~= DONE and t < MOST_S
     end
 
     --- The run cut short, as if the pull had ended here: the clutch goes in and the coast starts, the roller running
@@ -693,18 +697,25 @@ local WOBBLE = 0.5                  -- the chance of a wobble
 local WOBBLE_AFTER = 2.0            -- seconds into the run it may start from
 local WOBBLE_WINDOW = { 1.0, 3.0 }  -- seconds from the wobble to the car coming off, the least and the most
 
+--- How long the engine drives the roller in a run of `car` on a dyno with `settings`, seconds, the bottle open
+--- (`nitrous`) or shut the whole way.
+local function driveOf(car, settings, nitrous)
+    local sim = Dyno.begin(car, settings)
+    while not sim.run.driveTo and sim.step(nitrous) do end
+    return sim.run.driveTo or sim.run.length
+end
+
 --- A wobble for a run of `car` on a dyno with `settings`, or nil for none: { from, crash = the steps it starts at and
 --- the car comes off at, dir = the way it comes off in degrees from the bed's heading }. `random` is math.random's
---- kind: random() a number from 0 to 1. It starts while the engine still drives the roller, the window inside it.
+--- kind: random() a number from 0 to 1. It starts while the engine still drives the roller, the window inside it,
+--- however the driver uses the bottle: inside the shortest the drive can be (the bottle open the whole way).
 ---@param car table
 ---@param settings table|nil
 ---@param random fun(): number
 ---@return table|nil wobble
 function Dyno.wobbleFor(car, settings, random)
     if random() >= WOBBLE then return nil end
-    local sim = Dyno.begin(car, settings)
-    while not sim.run.driveTo and sim.step(false) do end
-    local driveTo = sim.run.driveTo or sim.run.length
+    local driveTo = math.min(driveOf(car, settings, false), driveOf(car, settings, true))
     local window = WOBBLE_WINDOW[1] + (WOBBLE_WINDOW[2] - WOBBLE_WINDOW[1]) * random()
     local latest = math.max(WOBBLE_AFTER, driveTo - window)
     local from = WOBBLE_AFTER + (latest - WOBBLE_AFTER) * random()
@@ -716,7 +727,7 @@ end
 function Dyno.checkWobble(t)
     if type(t) ~= 'table' then return nil end
     local from, crash, dir = math.tointeger(tonumber(t.from) or -1), math.tointeger(tonumber(t.crash) or -1), tonumber(t.dir)
-    if not (from and crash and dir) or from < 0 or crash <= from or crash > 240 / STEP then return nil end
+    if not (from and crash and dir) or from < 0 or crash <= from or crash > MOST_S / STEP then return nil end
     return { from = from, crash = crash, dir = dir % 360.0 }
 end
 
@@ -824,11 +835,13 @@ function Dyno.checkLook(t)
 end
 
 --- A car's tie-down from another game, checked: its straps (an eye's number each, and the car's end in the car's own
---- space), where it sits along its bed and its height there. nil when its place does not check out or no strap does.
----@return table|nil tie  { straps, along, carZ }
+--- space), where it sits along its bed and its height there, and the height of the floor the bed stands on there
+--- (the server keeps it near its dyno's place). nil when its place does not check out or no strap does.
+---@return table|nil tie  { straps, along, carZ, floor }
 function Dyno.checkTie(t)
     if type(t) ~= 'table' then return nil end
     local look = Dyno.checkLook({ tyre = 1, straps = t.straps, along = t.along, carZ = t.carZ })
-    if not look or not look.along or not look.carZ or #look.straps == 0 then return nil end
-    return { straps = look.straps, along = look.along, carZ = look.carZ }
+    local floor = within(t.floor, -500, 3000)
+    if not look or not look.along or not look.carZ or not floor or #look.straps == 0 then return nil end
+    return { straps = look.straps, along = look.along, carZ = look.carZ, floor = floor }
 end

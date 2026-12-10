@@ -402,6 +402,9 @@
         const key = m.bay;
         const s = bayOf(key);
         if (m.type === 'start') {
+            // told again (a page just up is told everything twice more): a run is begun once
+            if (typeof m.n === 'number' && s.n === m.n) return;
+            s.n = m.n;
             const mode = m.mode === 'road' ? 'road' : 'power';
             // the run before is drawn under this one only when it was the same kind
             if (mode !== s.mode) { s.curve = null; s.peak = null; s.last = null; s.lastPeak = null; }
@@ -432,6 +435,9 @@
                 }
             }
         } else if (m.type === 'end') {
+            // and ended once: a second end would take the run before it away
+            if (typeof m.n === 'number' && s.endN === m.n) return;
+            s.endN = m.n;
             s.live = null; s.trace = [];
             const short = m.crashed ? 'crashed' : 'incomplete';
             if (s.mode === 'road' && m.finished && Array.isArray(m.points) && m.points.length > 1 && m.road) {
@@ -457,7 +463,15 @@
         paint(key);
     }
 
-    window.addEventListener('message', (e) => onMessage(e.data));
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => paint());
+    window.addEventListener('message', (e) => {
+        let m = e.data;
+        if (typeof m === 'string') { try { m = JSON.parse(m); } catch (err) { return; } }
+        onMessage(m);
+    });
+    // the graph's labels are drawn in Rajdhani: once it has loaded, everything is drawn again in it
+    if (document.fonts && document.fonts.load) {
+        Promise.all([document.fonts.load("600 26px 'Rajdhani'"), document.fonts.load("700 22px 'Rajdhani'")])
+            .then(() => paint(), () => paint());
+    }
     paint();
 })();

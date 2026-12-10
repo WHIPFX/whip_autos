@@ -361,6 +361,7 @@ local rides = {}               -- [veh] = { rest = { { bone, z } }, drop, gave }
 local easing = {}              -- [veh] = the token of the thread easing its drop off
 local rideOk = type(SetVehicleSuspensionHeight) == 'function' and type(GetVehicleSuspensionHeight) == 'function'
 local rideSaid = false
+local stopping = false         -- this resource is stopping (its onResourceStop below)
 
 --- A car's ride kept where its wheels are now, with its weight on them (`wheels`: DynoBay.wheels', read before it
 --- hangs). A drop already on it (from another hang, or one still easing off) is where it starts.
@@ -413,6 +414,8 @@ function DynoRig.rideLetGo(veh)
     local ride = rides[veh]
     rides[veh] = nil
     if not ride or not rideOk or not DoesEntityExist(veh) or TuningRideDropOf(veh) == 0.0 then return end
+    -- this resource stopping: no thread would run, so the car has its own height back now
+    if stopping then return TuningRideDrop(veh, nil) end
     local token = {}
     easing[veh] = token
     local from, at = TuningRideDropOf(veh), GetGameTimer()
@@ -589,6 +592,7 @@ local function giveCarBack(r, here)
     end
     -- once the car has its own gears again: the gearbox computer reads them when it takes a car
     if not r.empty then GearboxPause(false) end
+    if not r.empty and r.autoNos then NitrousPause(false) end
     if not r.empty then pcall(function() Whip.core:UnblockControls('dyno') end) end
     if here and r.own then showGear(r.veh, nil) end
 end
@@ -694,8 +698,8 @@ end
 
 --- Must the run end, this frame? Asked every frame of it, before the car is touched. A sentence to show, '' for an
 --- ending the player chose or already knows of, or nil to go on.
---- Every frame only what must be known before the car is touched; the rest every CHECK_MS. (whip_core stopping, which
---- ends every run, is heard as it happens: the onResourceStop handler below.)
+--- Every frame only what must be known before the car is touched; the rest every CHECK_MS. (whip_core stopping stops
+--- this resource first, which ends every run: the onResourceStop handler below.)
 ---@param r table  the run
 ---@param at integer  the game's time now
 ---@return string|nil why
@@ -774,8 +778,9 @@ local function tick(r, at)
         if r.claim then TriggerServerEvent('whip_autos:server:dynoNitrous', r.claim, run.count + 1, nitrous) end
     end
     while run.length <= t do
-        -- played to its end: the roller has stopped, the engine is back at idle (or the car came off it)
-        if not sim.step(nitrous) then return true, not r.flung, nil end
+        -- played to its end: the roller has stopped, the engine is back at idle (not when the car came off it, or the
+        -- run reached the most a run may take)
+        if not sim.step(nitrous) then return true, not r.flung and not run.capped, nil end
     end
     if r.flung then return false, false, nil end
     why = frame(r)
@@ -790,6 +795,14 @@ local looping = false
 local function loop()
     if looping then return end
     looping = true
+    --- A run ended; one whose ending fails is dropped all the same, so the loop goes on for the others.
+    local function finish(r, finished, why)
+        local ok, err = pcall(release, r, finished, why)
+        if not ok then
+            print(('[whip_autos] the dyno\'s run did not end cleanly: %s'):format(tostring(err)))
+            if rigs[r.veh] == r then rigs[r.veh] = nil end
+        end
+    end
     CreateThread(function()
         while next(rigs) do
             local cost = WhipCost.start()   -- /whipcost
@@ -798,9 +811,9 @@ local function loop()
                 local ok, over, finished, why = pcall(tick, r, at)
                 if not ok then
                     print(('[whip_autos] the dyno stopped on an error: %s'):format(tostring(over)))
-                    release(r, false, 'The dyno stopped on an error')
+                    finish(r, false, 'The dyno stopped on an error')
                 elseif over then
-                    release(r, finished, why)
+                    finish(r, finished, why)
                 end
             end
             WhipCost.stop('dyno: the runs on cars', cost)
@@ -950,6 +963,8 @@ function DynoRig.start(veh, opts)
         SetVehicleKeepEngineOnWhenAbandoned(veh, true)      -- nobody at the wheel, and its engine runs on
     else
         Whip.core:BlockControls('dyno', { controls = { BRAKE, HANDBRAKE } })
+        -- the dyno opens the bottle: the driver's key stands down, so it is not burned twice
+        if rig.autoNos then NitrousPause(true) end
     end
     local at = GetEntityCoords(veh)
     -- a tied car's straps stop pulling on it while the rig holds it (client/dyno_tie.lua)
@@ -1040,7 +1055,9 @@ end
 
 -- This resource or whip_core stopping mid-run: the car is let down. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
-    if res == GetCurrentResourceName() or res == 'whip_core' then DynoRig.stopAll() end
+    if res ~= GetCurrentResourceName() then return end
+    stopping = true      -- nothing eases off from here: the ride heights go back at once
+    DynoRig.stopAll()
 end)
 
 -- The driver died, or this player went back to character select, mid-run: the car comes down. An empty car's run

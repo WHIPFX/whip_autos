@@ -117,7 +117,7 @@ end
 local function drawEnd(key, r, b)
     r.drawn = true
     letGo(r)
-    DynoParts.ended(b, r.finished == true and r.cutStep == nil)
+    DynoParts.ended(b, r.finished == true and r.cutStep == nil and r.crashStep == nil)
     local ok, err = pcall(r.sim.finish)
     if ok then DynoScreen.finish(key, r.run, r.finished == true)
     else print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
@@ -128,15 +128,23 @@ end
 ---@param dt number  seconds since the last frame
 local function show(key, r, b, dt)
     if not r.own then
+        if not r.shown and r.endStep and DynoScreen.ended(key, r.id) then
+            -- an ended run already on its screen (its bed stood again): the bed set as it was left, nothing worked out
+            r.shown, r.drawn = true, true
+            DynoBay.arrange(b, r.look)
+            DynoParts.ended(b, r.finished == true and r.cutStep == nil and r.crashStep == nil)
+            return
+        end
         local upTo = target(r)
         local going = catchUp(r, upTo)
         if not r.shown then
             r.shown = true
             DynoBay.arrange(b, r.look)
-            DynoScreen.start(key, r.run, r.car)
+            DynoScreen.start(key, r.run, r.car, r.id)
         end
         if not going or (r.endStep and r.run.count >= r.endStep) then
-            if not going then r.finished = true end     -- played to its end here before the server said so
+            -- played to its end here before the server said so: whole unless its car came off or it ran out of time
+            if not going then r.finished = not r.run.capped and not r.run.crash end
             return drawEnd(key, r, b)
         end
     end
@@ -342,12 +350,22 @@ CreateThread(function()
     if Whip.ready(30000) and Whip.core:IsPlayerLoaded() then fetch() end
 end)
 
---- The beds stood here again (this player came back to the dynos): every run is shown on them from the start.
-function DynoLive.wake()
-    for _, r in pairs(runs) do
-        if not r.own then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
+--- The beds stood here again (this player came back to the dynos), or the bed `key` alone (stood again after it lost
+--- a part): each run is shown on them again. One still going is worked out again from its start; one already on its
+--- screen is not begun again there (DynoScreen.start), and one that ended there is only set on its bed.
+---@param key string|nil
+function DynoLive.wake(key)
+    for k, r in pairs(runs) do
+        if not r.own and (key == nil or k == key) then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
     end
     loop()
+end
+
+--- This player left the dynos: every other game's car whose weight this game took is given it back.
+function DynoLive.letGoAll()
+    for _, r in pairs(runs) do
+        if not r.own then letGo(r) end
+    end
 end
 
 --- The wobble the server picked for this game's own run on the dyno `key` (a car not tied down), once it has said:

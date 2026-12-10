@@ -381,11 +381,22 @@ function NitrousBoosting(veh)
     return boosting and boostVeh == veh
 end
 
+--- The dyno opens the bottle itself (its auto nitrous, client/dyno.lua): the key stands down, so the bottle is not
+--- also burned by hand; a boost going now ends.
+local paused = false
+
+--- For the dyno: the key stands down, or works again.
+---@param on boolean
+function NitrousPause(on)
+    paused = on == true
+    if paused then endBoost() end
+end
+
 -- A key mapping, not IsControlPressed(21): that is an on-foot control and reads false in a vehicle.
 -- The mapping also appears in the player's keybind settings.
 RegisterCommand('+whip_nitrous', function()
-    -- Not while a screen or a placing mode owns the keys.
-    if keyVeh and DoesEntityExist(keyVeh) and Whip.core:IsGameInputFree() == true then beginBoost(keyVeh) end
+    -- Not while a screen or a placing mode owns the keys, or the dyno opens the bottle.
+    if keyVeh and not paused and DoesEntityExist(keyVeh) and Whip.core:IsGameInputFree() == true then beginBoost(keyVeh) end
 end, false)
 
 RegisterCommand('-whip_nitrous', function() endBoost() end, false)
@@ -408,7 +419,7 @@ local function RegisterPadNitrous()
     local ok, why = exports.whip_core:RegisterPadAction('nitrous', {
         label = 'Nitrous (hold)', where = 'car', slot = 'veh_a', ready = keyVeh ~= nil,
         onPress = function()
-            if keyVeh and not boosting and DoesEntityExist(keyVeh) then
+            if keyVeh and not boosting and not paused and DoesEntityExist(keyVeh) then
                 beginBoost(keyVeh)
                 padBoost = boosting
             end

@@ -114,12 +114,40 @@ do
     end
 end
 
+--- A point (x, y, z) of a bed's space in the world, the bed at `at` facing `heading`, as three numbers: no vector made,
+--- for what moves every frame.
+---@return number x, number y, number z
+function DynoBed.worldXYZ(at, heading, x, y, z)
+    local h = math.rad(heading)
+    local c, s = math.cos(h), math.sin(h)
+    return at.x + x * c - y * s, at.y + x * s + y * c, at.z + z
+end
+
 --- A point of a bed's space in the world, the bed at `at` facing `heading`.
 ---@return vector3
 function DynoBed.world(at, heading, p)
+    return vector3(DynoBed.worldXYZ(at, heading, p.x, p.y, p.z))
+end
+
+--- A point of the world in a bed's space, the bed at `at` facing `heading`: across it, along it, and up.
+---@return number x, number y, number z
+function DynoBed.toBed(at, heading, p)
     local h = math.rad(heading)
     local c, s = math.cos(h), math.sin(h)
-    return vector3(at.x + p.x * c - p.y * s, at.y + p.x * s + p.y * c, at.z + p.z)
+    local dx, dy = p.x - at.x, p.y - at.y
+    return dx * c + dy * s, dy * c - dx * s, p.z - at.z
+end
+
+--- Where a vehicle on a bed is looked for, in the bed's space: its origin within halfWidth of the middle, from rear
+--- (the ramps' foot) or deckRear (the deck's back end) to front, and within height of the floor.
+DynoBed.OUTLINE = { halfWidth = 1.6, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
+
+--- Is a vehicle whose origin is at `p` on the deck of a bed at `at` facing `heading` (not on its ramps)?
+---@return boolean
+function DynoBed.onDeck(at, heading, p)
+    local x, y, z = DynoBed.toBed(at, heading, p)
+    local o = DynoBed.OUTLINE
+    return math.abs(x) <= o.halfWidth and y >= o.deckRear and y <= o.front and math.abs(z) <= o.height
 end
 
 --- A strap on a bed at `at` facing `heading`, in the world: its eye bar's middle, the way its hook hangs (toward the

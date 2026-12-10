@@ -33,6 +33,9 @@ local FAR_MS = 500         -- how often the player's distance is taken, and the 
 local IDLE_MS = 15000      -- the browser is given back this long after the last cell went
 local RETRY_MS = 30000     -- a browser that would not come up is not asked for again for this long
 local LIVE_MS = 100        -- a run's reading goes to the page this often
+-- A page just up may not be listening yet: everything it was told is told again this long after, and after that
+-- (each run's messages carry its number, so the page takes each once)
+local RETELL_MS = { 500, 1000 }
 
 local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'build', [Dyno.PULL] = 'pull',
                 [Dyno.COAST] = 'coast', [Dyno.ROAD] = 'road', [Dyno.CRASH] = 'crash' }
@@ -51,9 +54,10 @@ local rtOk = type(RegisterNamedRendertarget) == 'function' and type(LinkNamedRen
     and type(GetNamedRendertargetRenderId) == 'function' and type(SetTextRenderId) == 'function'
     and type(DrawSpriteUv) == 'function'
 --- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, finish, stale =
---- its pull so far is to be told again: its screen has just come into view, or the browser has just come up }. No
---- entry: it stands ready.
+--- its pull so far is to be told again: its screen has just come into view, or the browser has just come up; n = the
+--- run's number on the page, id = its server id (nil: this game's own, not yet known) }. No entry: it stands ready.
 local told = {}
+local runs = 0          -- runs numbered as they start here
 --- Which dyno is in which cell: [key] = cell, and the cells' dynos as the page was last told.
 local cellOf, sentCells = {}, nil
 local liveAt = {}
@@ -106,12 +110,20 @@ local function ensure()
         -- the texture is made once the page is up, or the screen is blank
         CreateRuntimeTextureFromDuiHandle(CreateRuntimeTxd(TXD), TEX, GetDuiHandle(made))
         up = true
-        for _, t in pairs(told) do
-            if t.start then SendDuiMessage(made, t.start) end
-            if t.finish then SendDuiMessage(made, t.finish) else t.stale = true end
+        local function tellAll()
+            for _, t in pairs(told) do
+                if t.start then SendDuiMessage(made, t.start) end
+                if t.finish then SendDuiMessage(made, t.finish) else t.stale = true end
+            end
+            sentCells = nil
+            sendCells()
         end
-        sentCells = nil
-        sendCells()
+        tellAll()
+        for _, ms in ipairs(RETELL_MS) do
+            Wait(ms)
+            if dui ~= made or not up then return end
+            tellAll()
+        end
     end)
 end
 
@@ -296,16 +308,30 @@ function DynoScreen.take(entity)
     if s and s.rt then untarget(s.rt) end
 end
 
---- A run begins on the dyno `key`.
+--- A run begins on the dyno `key`. `id`: the server's, for a run that may be shown again (the beds stood again): a
+--- run already on its screen is not begun again there, and keeps the run before it.
 ---@param key string
 ---@param run table  Dyno.begin's
 ---@param car table  the model's car
-function DynoScreen.start(key, run, car)
-    local start = json.encode({ type = 'start', bay = key, mode = run.mode == 'road' and 'road' or 'power', from = run.rpmFrom,
-                                to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
-    told[key] = { start = start, stale = true }
+---@param id integer|nil
+function DynoScreen.start(key, run, car, id)
+    local t = told[key]
+    if id ~= nil and t and t.id == id then return end
+    runs = runs + 1
+    local start = json.encode({ type = 'start', bay = key, n = runs, mode = run.mode == 'road' and 'road' or 'power',
+                                from = run.rpmFrom, to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
+    told[key] = { start = start, stale = true, n = runs, id = id }
     liveAt[key] = 0
     send(start)
+end
+
+--- Has the dyno `key`'s screen been told the end of the run `id` already?
+---@param key string
+---@param id integer|nil
+---@return boolean
+function DynoScreen.ended(key, id)
+    local t = told[key]
+    return id ~= nil and t ~= nil and t.id == id and t.finish ~= nil
 end
 
 --- Is the dyno `key`'s pull so far to be told again (DynoScreen.trace)? Only while its screen is in a cell of a
@@ -377,8 +403,9 @@ end
 function DynoScreen.finish(key, run, finished)
     local t = told[key]
     if not t then return end
-    local short = run.cut ~= nil or run.crash ~= nil
-    local msg = { type = 'end', bay = key, finished = false, incomplete = short or nil, crashed = run.crash ~= nil or nil }
+    local short = run.cut ~= nil or run.crash ~= nil or run.capped == true
+    local msg = { type = 'end', bay = key, n = t.n, finished = false, incomplete = short or nil,
+                  crashed = run.crash ~= nil or nil }
     local peak = run.peak
     if run.mode == 'road' then
         -- the road run: its times to each mark (false: not reached) and its readings, as far as it got

@@ -35,14 +35,10 @@ local bays = {}
 
 --- The bed and its ramps in the bed's own space, with a little to spare: another vehicle in here is in the way.
 --- deckRear: where the ramps meet the bed; a car whose origin is ahead of it is on the bed.
-local OUTLINE = { halfWidth = 1.6, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
+local OUTLINE = DynoBed.OUTLINE
 
---- A point of a bed's space, in the world.
-local function world(at, heading, x, y, z)
-    local h = math.rad(heading)
-    local c, s = math.cos(h), math.sin(h)
-    return at.x + x * c - y * s, at.y + x * s + y * c, at.z + z
-end
+--- A point of a bed's space, in the world: three numbers.
+local world = DynoBed.worldXYZ
 
 -- Inside a building, a prop a script makes draws only once it is filed in a room. A prop made in one waits here
 -- until this player is in the building and within FILE_RANGE of it, and is filed in their room then.
@@ -615,6 +611,7 @@ local function leave()
     if #placed == 0 then return end
     DynoRig.stopAll()
     DynoTie.letAllGo()
+    DynoLive.letGoAll()       -- another game's car hung on this game has its weight back here
     for _, b in ipairs(placed) do DynoBay.remove(b) end
     placed = {}
 end
@@ -650,7 +647,7 @@ local function mend(turn)
                 local again = standAt(DynoBed.PLACE[b.place], b.at, b.heading, turn)
                 if turn ~= arriving then return end
                 if again then placed[i] = again else table.remove(placed, i) end
-                DynoLive.wake()
+                DynoLive.wake(b.key)      -- that bed's run alone: the others' beds and screens are as they were
                 DynoTie.wake()
             end
         end
