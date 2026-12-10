@@ -5,9 +5,12 @@
 -- (shared/ecu.lua): the camera frames the stand's screen and it becomes a program on a workshop PC, its sliders worked
 -- with a cursor. The screen's page only paints (html/dyno/screen.js, through DynoScreen.tune*): this file keeps what the
 -- program shows, moves the cursor and works out what is under it, as whip's world screens do.
---   * The mouse moves the cursor (its look movement, held from the game), the left button presses and drags, the wheel
---     steps a slider. On a pad the left stick moves it and A presses; the D-pad (or the arrow keys) steps through the
---     sliders and buttons and moves a slider; B (or C, or Esc) leaves.
+--   * The mouse is the game's own menu cursor (it moves as the player's Windows pointer does, whatever their GTA mouse
+--     sensitivity), its sprite hidden: where it is on the screen's picture is where the program's cursor is drawn. The
+--     left button presses and drags, the wheel steps a slider. On a pad the left stick moves the cursor and A presses;
+--     the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or C, or Esc) leaves.
+--   * Up close: the player is hidden from their own camera (others still see them at the stand), and the screen is
+--     drawn sharper for them (DynoScreen.sharp).
 --   * A slider's change is a draft: the preview (the car's pull without the tune and with it) and the net gain are
 --     worked out WORK_MS after the last change, with the dyno's model. Write to ECU has the server check and keep it
 --     (server/ecu.lua); Run pull runs the draft on the dyno (DynoRig.start, opts.ecu) and the screen shows the run until
@@ -36,7 +39,6 @@ local TRACK_GRACE = 14        -- pixels above and below a track that still take 
 local FOV = 40.0
 local FILL = 0.9              -- the screen's width across this share of the view
 local CAMERA_MS = 600
-local MOUSE_PX = 1400         -- the program's pixels for a unit of the mouse's look movement
 local STICK_PX = 900          -- the program's pixels a second, the stick pushed all the way
 local STICK_DEAD = 0.15
 local CURSOR_SEND_MS = 100    -- the cursor to the games watching, at most this often
@@ -45,8 +47,8 @@ local REACH_M = 3.0           -- further than this from the stand's screen, it e
 local WORK_MS = 250           -- the preview and the gain, worked out this long after the last change
 local POINTS = 40             -- the preview's points a curve
 
--- The controls it reads, held from the game while it is up
-local LOOK_X, LOOK_Y, MOVE_X, MOVE_Y, CLICK = 1, 2, 30, 31, 24
+-- The controls it reads, held from the game while it is up (the cursor's are read, not held)
+local CURSOR_X, CURSOR_Y, MOVE_X, MOVE_Y, CLICK = 239, 240, 30, 31, 24
 local WHEEL_DOWN, WHEEL_UP = 16, 17
 local KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 172, 173, 174, 175
 local PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 188, 187, 189, 190
@@ -71,6 +73,8 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field pressed string|nil     a button the mouse is down on
 ---@field dragging string|nil    a slider the mouse is dragging
 ---@field cursor number[]        { x, y } in the program's pixels
+---@field topLeft vector3        the screen's picture in the world: its top left corner ...
+---@field bottomRight vector3    ... and its bottom right, for where the mouse is on it
 ---@field gain number|false      false while it is worked out
 ---@field over boolean
 ---@field dirty boolean
@@ -186,6 +190,8 @@ local function exitMode(why)
     Whip.core:UnblockControls('dyno_ecu')
     Whip.core:HideText()
     Whip.core:StopCamera()
+    SetMouseCursorVisible(true)       -- the game's menus have their cursor back
+    DynoScreen.sharp(nil)
     DynoScreen.tuneClose(me.key)
     TriggerServerEvent('whip_autos:server:ecuClose', me.place)
     if why then Whip.core:ShowInterrupted(why, 'ECU tuning') end
@@ -321,6 +327,8 @@ end
 --- One frame of the program: the cursor moved, what it is over, presses and drags, the D-pad, leaving.
 ---@param me WhipAutosEcuSession
 local function frame(me)
+    -- hidden from their own camera, in front of the screen (a frame at a time: others still see them)
+    SetEntityLocallyInvisible(PlayerPedId())
     local dt = GetFrameTime()
     local c = me.cursor
     local x, y = c[1], c[2]
@@ -330,8 +338,17 @@ local function frame(me)
         if math.abs(sy) < STICK_DEAD then sy = 0.0 end
         x, y = x + sx * math.abs(sx) * STICK_PX * dt, y + sy * math.abs(sy) * STICK_PX * dt
     else
-        x = x + GetDisabledControlUnboundNormal(0, LOOK_X) * MOUSE_PX
-        y = y + GetDisabledControlUnboundNormal(0, LOOK_Y) * MOUSE_PX
+        -- the game's menu cursor, its sprite hidden, read where the screen's picture is on the player's screen (the
+        -- camera still easing in moves it: asked each frame)
+        SetMouseCursorThisFrame()
+        SetMouseCursorVisible(false)
+        local mx, my = GetDisabledControlNormal(0, CURSOR_X), GetDisabledControlNormal(0, CURSOR_Y)
+        local tl, br = me.topLeft, me.bottomRight
+        local okA, x0, y0 = GetScreenCoordFromWorldCoord(tl.x, tl.y, tl.z)
+        local okB, x1, y1 = GetScreenCoordFromWorldCoord(br.x, br.y, br.z)
+        if okA and okB and x1 > x0 and y1 > y0 then
+            x, y = (mx - x0) / (x1 - x0) * PAGE_W, (my - y0) / (y1 - y0) * PAGE_H
+        end
     end
     x, y = math.max(0, math.min(PAGE_W, x)), math.max(0, math.min(PAGE_H, y))
     local moved = math.floor(x) ~= math.floor(c[1]) or math.floor(y) ~= math.floor(c[2])
@@ -449,7 +466,7 @@ function DynoEcu.open(b)
     if not veh then return false, 'There\'s no car on the dyno' end
     local tune = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)   -- a local first: nil arrives as no value
     if type(tune) ~= 'table' then return false, 'This car has no ECU: fit one at Whiplash' end
-    local centre, facing, _, width = DynoScreen.where(b.key)
+    local centre, facing, upward, width, height, right = DynoScreen.where(b.key)
     if not centre then return false, 'The dyno\'s screen is not up' end
     local car, why = DynoRig.read(veh)
     if not car then return false, why end
@@ -488,6 +505,8 @@ function DynoEcu.open(b)
         b = b, key = b.key, place = b.place, veh = veh, model = Dyno.carOf(fig), can = can,
         maxGain = tonumber(got.maxGain) or 0.03, saved = saved, values = valuesOf(saved), order = {},
         focus = nil, hover = nil, pressed = nil, dragging = nil, cursor = { PAGE_W / 2, PAGE_H / 2 },
+        topLeft = centre - right * (width / 2.0) + upward * (height / 2.0),
+        bottomRight = centre + right * (width / 2.0) - upward * (height / 2.0),
         gain = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,
         worked = nil, sentCursorAt = 0, sentCursor = true, runEnded = false, cache = {},
     }
@@ -498,7 +517,9 @@ function DynoEcu.open(b)
     me.focus = me.order[1]
     s = me
     onPad = Whip.core:IsControllerActive() == true
+    SetCursorLocation(0.5, 0.5)       -- the mouse starts on the middle of the screen's picture
 
+    DynoScreen.sharp(me.key)
     DynoScreen.tuneOpen(me.key, { car = nameOf(veh), maxGain = me.maxGain, layout = LAYOUT, sliders = slidersFor(can) })
     DynoScreen.tuneState(me.key, { values = valuesOf(me.values), focus = me.focus, hover = false, pressed = false,
                                    gain = false, over = false, dirty = false, status = '', view = 'program' })

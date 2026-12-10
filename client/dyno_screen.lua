@@ -40,6 +40,13 @@ local RETELL_MS = { 500, 1000 }
 local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'build', [Dyno.PULL] = 'pull',
                 [Dyno.COAST] = 'coast', [Dyno.ROAD] = 'road', [Dyno.CRASH] = 'crash' }
 
+-- Up close: while this player tunes a dyno's car (client/dyno_ecu.lua: the camera on its screen), the browser is made
+-- SHARP times as big (the page draws at that scale), and that stand's picture is drawn straight from it in the world
+-- (WorldQuad) instead of onto its face, whose render target is 960 × 540.
+local SHARP = 1.5
+local sharpKey = nil       -- the dyno this player tunes, or nil
+local scale = 1.0          -- the size the browser is made at
+
 local dui, up = nil, false
 local refusedAt = -RETRY_MS
 local wantedAt = 0
@@ -95,7 +102,8 @@ end
 local function ensure()
     if dui then return end
     if GetGameTimer() - refusedAt < RETRY_MS then return end
-    local ok, made = pcall(CreateDui, ('nui://%s/html/dyno/screen.html'):format(GetCurrentResourceName()), PAGE_W, PAGE_H)
+    local ok, made = pcall(CreateDui, ('nui://%s/html/dyno/screen.html?scale=%g'):format(GetCurrentResourceName(), scale),
+        math.floor(PAGE_W * scale), math.floor(PAGE_H * scale))
     if not ok or not made then
         refusedAt = GetGameTimer()
         return
@@ -208,7 +216,8 @@ local function paint(s, w, h)
     else
         return
     end
-    local t = s.rt and targets[s.rt]
+    -- the stand this player tunes at, up close: from the browser itself, not its face's smaller render target
+    local t = s.rt and s.key ~= sharpKey and targets[s.rt]
     if t then
         -- the draw order and the screen's own target back are set once a frame (draw)
         SetTextRenderId(t.id)
@@ -506,6 +515,21 @@ function DynoScreen.tuneCursor(key, x, y)
     end
 end
 
+--- Up close on the dyno `key`'s screen (this player tunes there), or no longer (nil): the browser is made again at
+--- the size wanted, and told everything it showed.
+---@param key string|nil
+function DynoScreen.sharp(key)
+    if sharpKey == key then return end
+    sharpKey = key
+    local want = key and SHARP or 1.0
+    if want == scale then return end
+    scale = want
+    if dui then
+        release()
+        ensure()
+    end
+end
+
 --- The program on the dyno `key` closed: its screen shows what it showed before.
 ---@param key string
 function DynoScreen.tuneClose(key)
@@ -515,9 +539,10 @@ function DynoScreen.tuneClose(key)
 end
 
 --- The dyno `key`'s screen in the world, for a camera to frame it: its middle, the way it faces (out of the picture),
---- which way is up on it, and its width and height in metres; nil when its stand is not up here.
+--- which way is up on it, its width and height in metres, and which way is right on it (the picture's left to right,
+--- as it is drawn); nil when its stand is not up here.
 ---@param key string
----@return vector3|nil centre, vector3 facing, vector3 up, number width, number height
+---@return vector3|nil centre, vector3 facing, vector3 up, number width, number height, vector3 right
 function DynoScreen.where(key)
     for entity, s in pairs(stands) do
         if s.key == key and DoesEntityExist(entity) then
@@ -530,11 +555,13 @@ function DynoScreen.where(key)
             local fwd = GetEntityForwardVector(entity)
             local sign = (nx * fwd.x + ny * fwd.y + nz * fwd.z > 0.0) and -1.0 or 1.0
             local ulen = math.sqrt(ux * ux + uy * uy + uz * uz)
+            local rlen = math.sqrt(rx * rx + ry * ry + rz * rz)
             return vector3(q[1], q[2], q[3]), vector3(sign * nx / len, sign * ny / len, sign * nz / len),
-                vector3(ux / ulen, uy / ulen, uz / ulen), DynoBed.SCREEN.width, DynoBed.SCREEN.height
+                vector3(ux / ulen, uy / ulen, uz / ulen), DynoBed.SCREEN.width, DynoBed.SCREEN.height,
+                vector3(rx / rlen, ry / rlen, rz / rlen)
         end
     end
-    return nil, vector3(0, 0, 0), vector3(0, 0, 1), 0.0, 0.0
+    return nil, vector3(0, 0, 0), vector3(0, 0, 1), 0.0, 0.0, vector3(1, 0, 0)
 end
 
 -- This resource stopping: the browser goes with it. (Nothing here waits.)

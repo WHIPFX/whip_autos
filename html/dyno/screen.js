@@ -37,6 +37,30 @@
 (function () {
     'use strict';
 
+    // The page drawn at this many pixels to each of its own (?scale=, 1 to 2: Lua asks for more while a player tunes
+    // close up). Everything is laid out in the page's own pixels and scaled as one; the graphs are drawn at the scale.
+    const SCALE = (() => {
+        const s = parseFloat(new URLSearchParams(location.search).get('scale'));
+        return s >= 1 && s <= 2 ? s : 1;
+    })();
+    if (SCALE !== 1) {
+        document.documentElement.style.width = `${1280 * SCALE}px`;
+        document.documentElement.style.height = `${1080 * SCALE}px`;
+        document.body.style.transformOrigin = '0 0';
+        document.body.style.transform = `scale(${SCALE})`;
+    }
+    /** A canvas given SCALE pixels to each of its own, its size on the page kept: answers its context, drawn on in its
+     *  own pixels. */
+    function sharpen(canvas, w, h) {
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        canvas.width = Math.round(w * SCALE);
+        canvas.height = Math.round(h * SCALE);
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+        return ctx;
+    }
+
     const FONT = "'Rajdhani', sans-serif";
     const POWER = '#ffd200', TORQUE = '#22a8ee', BOOST = '#f0468c', NAVY = '#081a45';
     const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6', TEXT = '#f4f7ff';
@@ -63,8 +87,9 @@
         const prog = q('prog');
         const pq = (name) => prog.querySelector('.' + name);
         const tplot = pq('tplot');
+        const W = canvas.width, H = canvas.height;
         return {
-            cell, canvas, c: canvas.getContext('2d'), W: canvas.width, H: canvas.height, mode: null,
+            cell, canvas, c: sharpen(canvas, W, H), W, H, mode: null,
             el: { screen: q('screen'), state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'),
                   tqAt: q('tqAt'), psiAt: q('psiAt'), rpm: q('rpmValue'), rpmUnit: q('rpmUnit'), gear: q('gear'),
                   boost: q('boost'), nitrous: q('nitrous'), foot: q('foot'),
@@ -441,7 +466,10 @@
         place(T.status, L.status);
         place(T.taskbar, L.taskbar);
         for (const k of BUTTONS) place(T.buttons[k], L.buttons[k]);
-        if (L.graph) { T.plot.width = L.graph[2] - 4; T.plot.height = L.graph[3] - 4; }
+        if (L.graph) {
+            T.pw = L.graph[2] - 4; T.ph = L.graph[3] - 4;
+            T.pc = sharpen(T.plot, T.pw, T.ph);
+        }
 
         // each slider's row: its label and value, its track with a notch a step, its knob and fill, its two ends' names
         T.rows.textContent = '';
@@ -477,7 +505,7 @@
 
     /** The preview: the car's pull without the tune (dashed) and with it, power and torque against the rpm. */
     function drawTuneGraph(v, t) {
-        const T = v.tune, c = T.pc, W = T.plot.width, H = T.plot.height;
+        const T = v.tune, c = T.pc, W = T.pw || T.plot.width, H = T.ph || T.plot.height;
         c.clearRect(0, 0, W, H);
         const cv = t.curves;
         const X0 = 54, X1 = W - 14, Y0 = 40, Y1 = H - 34;
