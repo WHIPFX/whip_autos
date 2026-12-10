@@ -89,13 +89,22 @@ local function tick(dt)
     end
 end
 
---- While a car is tied down anywhere: every frame while this player drives one, every LOOK_MS while not.
+--- Is a car tied down on a dyno whose bed stands on this game (this player is at the dynos)?
+local function tiedHere()
+    for key in pairs(ties) do
+        if DynoBay.byKey(key) then return true end
+    end
+    return false
+end
+
+--- While a car is tied down on a dyno standing here: every frame while this player drives one, every LOOK_MS while
+--- not. Started again as a tie comes or the beds are stood (DynoTie.wake).
 local function loop()
     if looping then return end
     looping = true
     CreateThread(function()
         local last = GetGameTimer()
-        while next(ties) or next(holds) do
+        while next(holds) or tiedHere() do
             local now = GetGameTimer()
             local dt = math.min(0.1, (now - last) / 1000.0)
             last = now

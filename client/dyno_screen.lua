@@ -62,6 +62,8 @@ local runs = 0          -- runs numbered as they start here
 local cellOf, sentCells = {}, nil
 local liveAt = {}
 local drawing = false
+--- The game's own screen as a render target: drawing goes back to it after the stands' faces. It never changes.
+local screenId = GetDefaultScriptRendertargetRenderId()
 
 local function round(v) return math.floor(v * 10 + 0.5) / 10 end
 
@@ -197,12 +199,11 @@ local function paint(s, w, h)
     end
     local t = s.rt and targets[s.rt]
     if t then
+        -- the draw order and the screen's own target back are set once a frame (draw)
         SetTextRenderId(t.id)
-        SetScriptGfxDrawOrder(4)
-        SetScriptGfxDrawBehindPausemenu(true)
         DrawSpriteUv(txd, tex, 0.5, 0.5, 1.0, 1.0, u0, v0, u1, v1, 0.0, 255, 255, 255, 255)
-        SetTextRenderId(GetDefaultScriptRendertargetRenderId())
     else
+        SetTextRenderId(screenId)      -- a stand drawn before this one may have left its face's target set
         local q = s.quad
         WorldQuad.draw(txd, tex, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h, u0, v0, u1, v1, 255, 255, 255, 255)
     end
@@ -274,10 +275,13 @@ local function draw()
             if #near > 0 and (up or still) then
                 local cost = WhipCost.start()   -- /whipcost
                 local w, h = DynoBed.SCREEN.width, DynoBed.SCREEN.height
+                SetScriptGfxDrawOrder(4)
+                SetScriptGfxDrawBehindPausemenu(true)
                 for n = 1, #near do
                     local s = stands[near[n].entity]
                     if s then paint(s, w, h) end
                 end
+                SetTextRenderId(screenId)
                 WhipCost.stop('dyno: the screens drawn on their stands', cost)
                 Wait(0)
             else

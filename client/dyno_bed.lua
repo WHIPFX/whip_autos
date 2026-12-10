@@ -275,19 +275,22 @@ function DynoBay.at(veh)
     return best
 end
 
---- The vehicle nearest a bed's middle whose origin is within `rear` to `front` along it (and the outline's width and
---- height), other than `except`; or nil. It looks at every vehicle: asked as a run starts, a button is pressed, or a
---- few times a second for the AWD bed's carriage.
+--- Where a point is in a bed's space when it is inside the outline from `rear` to `front` along it (and the outline's
+--- width and height): x and y, or nil.
+local function inOutline(b, p, rear, front)
+    local x, y, z = DynoBed.toBed(b.at, b.heading, p)
+    if math.abs(x) <= OUTLINE.halfWidth and y >= rear and y <= front and math.abs(z) <= OUTLINE.height then return x, y end
+    return nil
+end
+
+--- The vehicle nearest a bed's middle whose origin is inside its outline from `rear` to `front`, other than `except`;
+--- or nil. It looks at every vehicle: asked as a run starts or a button is pressed.
 local function vehicleOn(b, rear, front, except)
-    local h = math.rad(b.heading)
-    local c, s = math.cos(h), math.sin(h)
     local best, nearest = nil, math.huge
     for _, other in ipairs(GetGamePool('CVehicle')) do
         if other ~= except then
-            local p = GetEntityCoords(other)
-            local dx, dy = p.x - b.at.x, p.y - b.at.y
-            local x, y = dx * c + dy * s, dy * c - dx * s       -- into the bed's space
-            if math.abs(x) <= OUTLINE.halfWidth and y >= rear and y <= front and math.abs(p.z - b.at.z) <= OUTLINE.height then
+            local x, y = inOutline(b, GetEntityCoords(other), rear, front)
+            if x then
                 local d = x * x + y * y
                 if d < nearest then best, nearest = other, d end
             end
@@ -654,23 +657,56 @@ local function mend(turn)
     end
 end
 
+local REACH2 = 6.0 * 6.0      -- squared: a vehicle further than this from a bed's middle is on neither it nor its ramps
+local carriageOf = {}         -- [veh] = { model, y = where the carriage goes for it, or false }: worked out once a car
+
+--- Where the carriage goes for a car (DynoBed.seat's), or nil: measured once for each car and model.
+local function carriageFor(veh)
+    local model = GetEntityModel(veh)
+    local c = carriageOf[veh]
+    if not c or c.model ~= model then
+        local _, car = measure(veh)
+        local seat = DynoBed.seat(car)
+        c = { model = model, y = seat and seat.carriage or false }
+        carriageOf[veh] = c
+    end
+    return c.y or nil
+end
+
 --- While this player is at the places: each bed's carriage goes to where the front axle of a car on the bed or its
 --- ramps will be, so it is in place before the front tyres reach the well it slides in, and back to rest when the
---- bed is empty, so every game shows it in the same place. Not while a run is on the bed: the run has set it.
+--- bed is empty, so every game shows it in the same place. Not while a run is on the bed: the run has set it. One look
+--- at every vehicle a tick for all the beds, and only one near a bed is looked at closer.
 ---@async
 local function watchCarriages(turn)
     while turn == arriving do
         Wait(WATCH_MS)
+        local free = {}
         for _, b in ipairs(placed) do
-            if b.carriage and not b.inUse and not DynoLive.busy(b.key) then
-                local to = DynoBed.CARRIAGE_REST
-                local veh = vehicleOn(b, OUTLINE.rear, OUTLINE.front, nil)
-                if veh then
-                    local _, car = measure(veh)
-                    local seat = DynoBed.seat(car)
-                    if seat and seat.carriage then to = seat.carriage end
+            if b.carriage and not b.inUse and not DynoLive.busy(b.key) then free[#free + 1] = b end
+        end
+        if #free > 0 then
+            local best, nearest, seen = {}, {}, {}
+            for _, veh in ipairs(GetGamePool('CVehicle')) do
+                local p = GetEntityCoords(veh)
+                for _, b in ipairs(free) do
+                    local dx, dy = p.x - b.at.x, p.y - b.at.y
+                    if dx * dx + dy * dy <= REACH2 then
+                        local x, y = inOutline(b, p, OUTLINE.rear, OUTLINE.front)
+                        if x and x * x + y * y < (nearest[b] or math.huge) then best[b], nearest[b] = veh, x * x + y * y end
+                    end
                 end
-                DynoBay.slide(b, to)
+            end
+            for _, b in ipairs(free) do
+                local veh, to = best[b], nil
+                if veh then
+                    seen[veh] = true
+                    to = carriageFor(veh)
+                end
+                DynoBay.slide(b, to or DynoBed.CARRIAGE_REST)
+            end
+            for veh in pairs(carriageOf) do
+                if not seen[veh] then carriageOf[veh] = nil end
             end
         end
     end
