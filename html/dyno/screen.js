@@ -22,14 +22,16 @@
 // The ECU tuner, a program drawn over a dyno's screen while someone tunes on it (client/dyno_ecu.lua). Lua keeps all of
 // its state, its cursor and what is under the cursor; this page only paints what it is told (key, or bay, names the
 // dyno; everything is in design px of the 1280 x 720 screen):
-//   { type: 'tune', key, open: true, car, maxGain, layout, sliders: [{ key, label, left, right, enabled, why }] }
+//   { type: 'tune', key, open: true, car, maxPoints, layout, sliders: [{ key, label, left, right, enabled, why }] }
 //                                                                  the program up, laid out by `layout`
 //   { type: 'tune', key, open: false }                             and gone: the screen as it was
-//   { type: 'tuneState', key, values, focus, hover, pressed, gain, over, dirty, status, view }   any of these, merged:
-//                                                                  values { slider: -10..10 }; focus, hover and pressed a
-//                                                                  slider's key or a button ('reset', 'exit', 'run',
-//                                                                  'write'); gain a fraction (null: being worked out);
-//                                                                  view 'run' shows the screen's run under the program
+//   { type: 'tuneState', key, values, focus, hover, pressed, points, changes, over, dirty, status, view }   any of
+//                                                                  these, merged: values { slider: -10..10 }; focus,
+//                                                                  hover and pressed a slider's key or a button ('reset',
+//                                                                  'exit', 'run', 'write'); points the tune's (not a
+//                                                                  number: being worked out); changes [{ label, text,
+//                                                                  tone: good | bad | even }], a line each under the
+//                                                                  points; view 'run' shows the screen's run under it
 //   { type: 'tuneCurves', key, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
 //                                                                  (dashed) and with it
 //   { type: 'tuneCursor', key, x, y }                              the operator's pointer (x null: hidden); moved alone
@@ -97,7 +99,8 @@
             // the tuner: built from its layout when that changes (tuneSig), painted from its state after
             tune: { prog, win: pq('win'), title: pq('wtitle'), rows: pq('rows'), graph: pq('tgraph'), plot: tplot,
                     pc: tplot.getContext('2d'), meter: pq('meter'), fig: pq('mfig'), fill: pq('mfill'), zero: pq('mzero'),
-                    limit: pq('mlimit'), status: pq('tstatus'), taskbar: pq('taskbar'), clock: pq('clock'),
+                    limit: pq('mlimit'), changes: pq('tchanges'), status: pq('tstatus'), taskbar: pq('taskbar'),
+                    clock: pq('clock'),
                     cursor: pq('cursor'), buttons: { reset: pq('reset'), exit: pq('exit'), run: pq('run'), write: pq('write') },
                     rowEls: [], sig: null },
         };
@@ -434,9 +437,9 @@
         el.style.left = `${r[0]}px`; el.style.top = `${r[1]}px`; el.style.width = `${r[2]}px`; el.style.height = `${r[3]}px`;
     };
     const signed = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
-    const pct = (f) => {
-        const n = Math.round(f * 1000) / 10;
-        return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1)}%`;
+    const signedPoints = (p) => {
+        const n = Math.round(p * 10) / 10;
+        return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1)}`;
     };
     const mk = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent.appendChild(e); return e; };
 
@@ -447,7 +450,8 @@
         const b = l.buttons || {};
         return {
             window: rect(l.window), rows: Array.isArray(l.rows) ? l.rows.map(rect) : [], track,
-            graph: rect(l.graph), meter: rect(l.meter), status: rect(l.status), taskbar: rect(l.taskbar),
+            graph: rect(l.graph), meter: rect(l.meter), changes: rect(l.changes), status: rect(l.status),
+            taskbar: rect(l.taskbar),
             buttons: { reset: rect(b.reset), exit: rect(b.exit), run: rect(b.run), write: rect(b.write) },
         };
     }
@@ -463,6 +467,7 @@
         place(T.win, L.window);
         place(T.graph, L.graph);
         place(T.meter, L.meter);
+        place(T.changes, L.changes);
         place(T.status, L.status);
         place(T.taskbar, L.taskbar);
         for (const k of BUTTONS) place(T.buttons[k], L.buttons[k]);
@@ -609,21 +614,34 @@
             T.buttons[k].className = `abs btn ${k}` + (off ? ' off' : st(k));
         }
 
-        // the net gain: a bar from -maxGain to 2 x maxGain, the limit marked
-        const maxGain = typeof t.maxGain === 'number' && t.maxGain > 0 ? t.maxGain : 0.03;
-        const lo = -maxGain, hi = 2 * maxGain;
+        // the points: a bar from -most to 2 x most, the limit marked
+        const most = typeof t.maxPoints === 'number' && t.maxPoints > 0 ? t.maxPoints : 5;
+        const lo = -most, hi = 2 * most;
         const xAt = (g) => `${(Math.max(lo, Math.min(hi, g)) - lo) / (hi - lo) * 100}%`;
-        const gain = typeof t.gain === 'number' ? t.gain : null;
+        const points = typeof t.points === 'number' ? t.points : null;
         T.meter.className = 'abs meter' + (t.over === true ? ' over' : '');
-        T.fig.textContent = gain === null ? '…' : `${pct(gain)} of ${Math.round(maxGain * 1000) / 10}% allowed`;
+        T.fig.textContent = points === null ? '…' : `${signedPoints(points)} of ${most}`;
         T.zero.style.left = xAt(0);
-        T.limit.style.left = xAt(maxGain);
-        if (gain === null) {
+        T.limit.style.left = xAt(most);
+        if (points === null) {
             T.fill.style.width = '0';
         } else {
-            T.fill.className = 'mfill' + (gain < 0 ? ' neg' : '');
-            T.fill.style.left = gain < 0 ? xAt(gain) : xAt(0);
-            T.fill.style.width = `${Math.abs(parseFloat(xAt(gain)) - parseFloat(xAt(0)))}%`;
+            T.fill.className = 'mfill' + (points < 0 ? ' neg' : '');
+            T.fill.style.left = points < 0 ? xAt(points) : xAt(0);
+            T.fill.style.width = `${Math.abs(parseFloat(xAt(points)) - parseFloat(xAt(0)))}%`;
+        }
+        // what the tune changes, a line each, as Lua worked it out (kept while the next is worked out)
+        const rows = Array.isArray(t.changes) ? t.changes : [];
+        const sigRows = JSON.stringify(rows);
+        if (T.rowsSig !== sigRows) {
+            T.rowsSig = sigRows;
+            T.changes.textContent = '';
+            for (const r of rows.slice(0, 8)) {
+                const line = mk('chg' + (r.tone === 'good' ? ' good' : r.tone === 'bad' ? ' bad' : ''), T.changes);
+                const label = document.createElement('span'); label.className = 'clabel'; label.textContent = String(r.label || '');
+                const text = document.createElement('span'); text.className = 'ctext'; text.textContent = String(r.text || '');
+                line.append(label, text);
+            }
         }
         T.status.textContent = t.status || '';
         T.status.className = 'abs tstatus' + (t.over === true ? ' over' : t.status && t.dirty === false ? ' ok' : '');
@@ -647,7 +665,7 @@
             if (m.open === true) {
                 const keep = s.tune && s.tune.open ? s.tune : {};
                 s.tune = Object.assign({}, keep, {
-                    open: true, car: typeof m.car === 'string' ? m.car : '', maxGain: m.maxGain, layout: m.layout,
+                    open: true, car: typeof m.car === 'string' ? m.car : '', maxPoints: m.maxPoints, layout: m.layout,
                     sliders: Array.isArray(m.sliders) ? m.sliders : [], view: keep.view || 'program',
                     values: keep.values || {},
                 });
@@ -660,7 +678,7 @@
         const t = s.tune;
         if (m.type === 'tuneState') {
             if (m.values && typeof m.values === 'object') t.values = Object.assign({}, t.values, m.values);
-            for (const k of ['focus', 'hover', 'pressed', 'gain', 'over', 'dirty', 'status', 'view']) {
+            for (const k of ['focus', 'hover', 'pressed', 'points', 'changes', 'over', 'dirty', 'status', 'view']) {
                 if (k in m) t[k] = m[k];
             }
             return true;

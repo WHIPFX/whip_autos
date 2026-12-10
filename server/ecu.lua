@@ -5,9 +5,10 @@
 -- the dyno its car is on:
 --   * One tuner to a dyno (whip_autos:ecuOpen), let go when they close the program, die, log out or drop. While they
 --     tune, the dyno's runs are theirs only (server/dyno.lua asks EcuServer.tunerAt).
---   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean) and its net
---     gain worked out with the dyno's model (Ecu.gain) against Config.Ecu.MaxGain. The figures it is worked out from are
---     the tuner's game's reading of the car, as every run's are: whatever they say, a tune is bounded by its sliders.
+--   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean) and its
+--     points worked out with the dyno's model (Ecu.pointsFor) against Config.Ecu.Points. The figures it is worked out
+--     from are the tuner's game's reading of the car, as every run's are: whatever they say, a tune is bounded by its
+--     sliders.
 --   * What the program shows goes to every game near the dyno (whip_autos:client:ecuState), so others watch it: a game
 --     that comes near is told how it opened first, then what has changed since.
 --   * The fuel slider is the rate the car burns fuel at: asked of whip_core for every car with a tune (OnVehicleDataChanged
@@ -81,10 +82,8 @@ local function tuneOf(vehicleId, can)
     return Ecu.clean(tune, can)
 end
 
-local function maxGain() return (tonumber(Config.Ecu and Config.Ecu.MaxGain) or 3) / 100 end
-
 --- 'whip_autos:ecuOpen': this player tunes the car on `place`'s dyno. `figures` is their game's reading of it
---- (Dyno.figures, its tune left off), for the gain and for the games watching. Answers { tune, can, maxGain }.
+--- (Dyno.figures, its tune left off), for the points and for the games watching. Answers { tune, can, maxPoints }.
 local function onOpen(source, _, v, place, figures)
     local f = Dyno.checkFigures(figures)
     if not f then return false, 'The dyno could not read this vehicle' end
@@ -103,10 +102,11 @@ local function onOpen(source, _, v, place, figures)
     if t then closeAt(place) end      -- opened again: watchers start over
     local def = exports.whip_core:GetVehicle(v.vehicleId)
     t = { source = source, vehicleId = v.vehicleId, figures = f, can = can, last = {}, seen = {} }
-    t.open = { open = true, netId = def and def.netId or false, figures = f, can = can, maxGain = maxGain(), values = tune }
+    t.open = { open = true, netId = def and def.netId or false, figures = f, can = can, maxPoints = Ecu.mostPoints(),
+               values = tune }
     tuners[place] = t
     relay(place, t, nil)
-    return { tune = tune, can = can, maxGain = maxGain() }
+    return { tune = tune, can = can, maxPoints = Ecu.mostPoints() }
 end
 
 --- 'whip_autos:server:ecuClose': the tuner closed the program.
@@ -115,7 +115,7 @@ local function onClose(source, _, place)
     if t and t.source == source then closeAt(place) end
 end
 
---- 'whip_autos:ecuSave': the tune written to the car's ECU, or why not. Answers { gain }.
+--- 'whip_autos:ecuSave': the tune written to the car's ECU, or why not. Answers { points }.
 local function onSave(source, _, place, tune)
     local t = tuners[place]
     if not t or t.source ~= source then return false, 'You are not tuning this car' end
@@ -124,17 +124,32 @@ local function onSave(source, _, place, tune)
     if not tuneOf(t.vehicleId, t.can) then return false, 'This car has no ECU' end
     local clean, why = Ecu.clean(tune, t.can)
     if not clean then return false, why end
-    local gain = Ecu.gain(Dyno.carOf(t.figures), clean)
-    if gain > maxGain() + 1e-9 then
-        return false, ('Over the limit: %+.1f%% of %g%% allowed'):format(gain * 100, maxGain() * 100)
+    local points = Ecu.pointsFor(Dyno.carOf(t.figures), clean)
+    if points > Ecu.mostPoints() + 1e-6 then
+        return false, ('Over the limit: %+.1f of %g points'):format(points, Ecu.mostPoints())
     end
     local ok, err = exports.whip_core:SetVehicleData(t.vehicleId, ECU_KEY, clean)
     if not ok then return false, err or 'The tune could not be written' end
-    return { gain = gain }
+    return { points = points }
+end
+
+local TONES = { good = true, bad = true, even = true }
+
+--- The changes list from the tuner, checked: at most 8 rows of { label, text, tone }, short words only.
+local function checkChanges(list)
+    if type(list) ~= 'table' or #list > 8 then return nil end
+    local out = {}
+    for i, row in ipairs(list) do
+        if type(row) ~= 'table' or type(row.label) ~= 'string' or type(row.text) ~= 'string' or not TONES[row.tone] then
+            return nil
+        end
+        out[i] = { label = row.label:sub(1, 24), text = row.text:sub(1, 32), tone = row.tone }
+    end
+    return out
 end
 
 --- What a state from the tuner may carry, checked: the sliders' values, what is focused, hovered and pressed, the
---- cursor, the gain, the status line and the view.
+--- cursor, the points and the changes list, the status line and the view.
 local CONTROLS = { reset = true, exit = true, run = true, write = true }
 for _, s in ipairs(Ecu.SLIDERS) do CONTROLS[s.key] = true end
 local function checkState(st)
@@ -162,10 +177,14 @@ local function checkState(st)
             return nil
         end
     end
-    if st.gain ~= nil then
-        local g = tonumber(st.gain)
-        if st.gain ~= false and (not g or g ~= g or g < -1 or g > 1) then return nil end
-        out.gain = st.gain == false and false or g
+    if st.points ~= nil then
+        local p = tonumber(st.points)
+        if st.points ~= false and (not p or p ~= p or p < -1000 or p > 1000) then return nil end
+        out.points = st.points == false and false or p
+    end
+    if st.changes ~= nil then
+        out.changes = checkChanges(st.changes)
+        if not out.changes then return nil end
     end
     if st.over ~= nil then out.over = st.over == true end
     if st.dirty ~= nil then out.dirty = st.dirty == true end

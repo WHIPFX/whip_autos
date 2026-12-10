@@ -1,16 +1,21 @@
 -- ============================================
 -- whip_autos — the ECU: a car's tune, shared by client and server
 -- ============================================
--- An ECU is fitted at Whiplash (the Performance shelf) and tuned on a dyno's screen. Its tune is five sliders, each
--- one trade: pushing it one way gains something and costs something else, so a tune is never better at everything.
--- The server checks a tune's net gain with the dyno's own model before it is written (Ecu.gain, Config.Ecu.MaxGain).
+-- An ECU is fitted at Whiplash (the Performance shelf) and tuned on a dyno's screen. Its tune is five sliders. A tune
+-- is paid for twice:
+--   * In points: each of the figures a player reads (dyno peak power and torque, 0-60, top speed) counts its change in %,
+--     better as more, worse as less, and a tune may add up to Config.Ecu.Points at the most (Ecu.points). A gain is
+--     bought with a loss somewhere else; the points left over are what the ECU is worth.
+--   * In fuel: every notch a slider is to the right of the middle burns Config.Ecu.FuelPerNotch % more (the fuel
+--     mixture's lean side burns less), on a server whose fuel is used up (whip_fuel).
+-- The server works the points out with the dyno's own model before a tune is written (server/ecu.lua).
 --
 -- The tune is the car's ECU_KEY data (whip_core VehicleData, written by server/ecu.lua): { v, timing, fuel, boost,
 -- final, shift }, each a whole number from -STEPS to STEPS (0: as the car was). Fitted with every slider at 0.
--- Whoever drives the car gets it (client/ecu.lua): a handling layer for the gearing and the gear changes, a torque ask
--- by the revs for the timing and the fuel, the turbo's boost and spool, and how fast the car burns fuel (the server's
--- SetVehicleStatUseRate). The dyno works a run out with the same functions (shared/dyno.lua: Ecu.car), so a pull reads
--- the tune as the car drives it.
+-- Whoever drives the car gets it (client/power/ecu.lua): a handling layer for the gearing and the gear changes, a torque
+-- ask by the revs for the timing, the fuel and the shift speed, the turbo's boost and spool, and how fast the car burns
+-- fuel (the server's SetVehicleStatUseRate). The dyno works a run out with the same functions (shared/dyno.lua:
+-- Ecu.car), so a pull reads the tune as the car drives it.
 
 Ecu = {}
 
@@ -31,23 +36,18 @@ Ecu.SLIDERS = {
 }
 
 -- How far each slider goes at its end (x = ±1):
-local TIMING = 0.12      -- torque: this much more at one end of the revs, this much less at the other
-local FUEL_TORQUE = 0.06 -- rich: this much more torque everywhere; lean: this much less
-local FUEL_BURN = 0.4    -- rich: this much more fuel burned; lean: this much less
-local BOOST_PSI = 0.2    -- more boost: this much more full boost (and the torque it gives) ...
-local BOOST_SPOOL = 0.6  -- ... and this much longer to spool; the other way, less of both
-local FINAL_SPLIT = 0.08 -- top speed: this much more push in top gear and this much less in the others (acceleration:
-                         -- the other way) ...
-local FINAL_GEAR = 0.04  -- ... and the gearing this much longer (acceleration: shorter), so a car that tops out on its
-                         -- limiter trades too
-local SHIFT_RATE = 0.3   -- quick: gear changes this much quicker (smooth: this much slower) ...
-local SHIFT_LOSS = 0.6   -- ... each dumping this much more boost (smooth: less) ...
-local SHIFT_SHOCK = 0.5  -- ... and quick only: the drive slipping by this much for SHOCK_S after a change
-Ecu.SHOCK_S = 0.4
-
--- The timing's tilt over the revs (GTA's: 0.2 idle .. 1.0 the limiter): all of it at TILT_LOW and below, none at
--- TILT_PIVOT, all the other way at the limiter
-local TILT_LOW, TILT_PIVOT = 0.25, 0.55
+local TIMING_LEVEL = 0.08  -- top end: the flat torque this much lower ...
+local TIMING_FALL = 0.1    -- ... and its fall past the top of the revs this much later (GTA's revs: Dyno.FALL_FROM),
+                           -- so peak torque drops and peak power rises; low end the other way
+local FUEL_TORQUE = 0.06   -- rich: this much more torque everywhere; lean: this much less
+local LEAN_SAVE = 0.4      -- lean: this much less fuel burned
+local BOOST_PSI = 0.2      -- more boost: this much more full boost (and the torque it gives) ...
+local BOOST_SPOOL = 0.6    -- ... and this much longer to spool; the other way, less of both
+local FINAL = 0.12         -- top speed: the gearing this much longer (the wheels' push as much less: the engine's power
+                           -- is the same, spread over more speed); acceleration: shorter
+local SHIFT_RATE = 0.5     -- quick: gear changes this much quicker (smooth: this much slower) ...
+local SHIFT_LOSS = 0.6     -- ... each dumping this much more boost (smooth: less) ...
+local SHIFT_TORQUE = 0.03  -- ... and quick only: the torque held this much lower, to spare the gearbox
 
 local function finite(n) return type(n) == 'number' and n == n and n ~= math.huge and n ~= -math.huge end
 
@@ -93,49 +93,50 @@ function Ecu.isStock(tune)
     return true
 end
 
---- The engine's torque at GTA's revs `r` (0.2 idle .. 1.0 the limiter), as a share of its own, from the timing and
---- the fuel: what the driver's game asks whip_core for (SetVehiclePower) and the dyno multiplies its push by.
+--- GTA's push at revs `r` as a share of its flat part, falling from `from` (the shape Dyno.FALL_FROM / FALL_TO
+--- measured; Dyno is asked when this is called: shared/dyno.lua loads after this file).
+local function shareAt(r, from)
+    if r <= from then return 1.0 end
+    return 1.0 - (1.0 - Dyno.FALL_TO) * (r - from) / (1.0 - from)
+end
+
+--- The engine's torque at GTA's revs `r` (0.2 idle .. 1.0 the limiter), as a share of its own: the timing (the flat
+--- torque lower and its fall later, or higher and sooner), the fuel and a quick shift's hold. What the driver's game
+--- asks whip_core for (SetVehiclePower) and the dyno multiplies its push by.
 ---@param tune table|nil
 ---@param r number
 ---@return number
 function Ecu.torque(tune, r)
-    local t, f = x(tune, 'timing'), x(tune, 'fuel')
-    if t == 0.0 and f == 0.0 then return 1.0 end
-    -- tilt: 1 at the low revs, 0 at the pivot, -1 at the limiter; the timing to the right (top end) turns it over
-    local tilt
-    if r <= TILT_PIVOT then
-        tilt = math.min(1.0, (TILT_PIVOT - r) / (TILT_PIVOT - TILT_LOW))
-    else
-        tilt = -math.min(1.0, (r - TILT_PIVOT) / (1.0 - TILT_PIVOT))
+    local t, f, q = x(tune, 'timing'), x(tune, 'fuel'), x(tune, 'shift')
+    if t == 0.0 and f == 0.0 and q <= 0.0 then return 1.0 end
+    local m = (1.0 + FUEL_TORQUE * f) * (q > 0.0 and 1.0 - SHIFT_TORQUE * q or 1.0)
+    if t ~= 0.0 then
+        local own = Dyno.FALL_FROM
+        m = m * (1.0 - TIMING_LEVEL * t) * shareAt(r, own + TIMING_FALL * t) / shareAt(r, own)
     end
-    return (1.0 - TIMING * t * tilt) * (1.0 + FUEL_TORQUE * f)
+    return m
 end
 
---- How much fuel the car burns, as a share of what it would: the fuel slider (server/ecu.lua asks whip_core for it).
+--- How much fuel the car burns, as a share of what it would: Config.Ecu.FuelPerNotch % more for every notch any slider
+--- is to the right of the middle, and the fuel mixture's lean side less (the server asks whip_core for it).
 ---@param tune table|nil
 ---@return number
 function Ecu.fuelRate(tune)
-    return 1.0 + FUEL_BURN * x(tune, 'fuel')
+    local per = (tonumber(Config.Ecu and Config.Ecu.FuelPerNotch) or 10) / 100
+    local notches = 0
+    for _, s in ipairs(Ecu.SLIDERS) do
+        local v = type(tune) == 'table' and tonumber(tune[s.key]) or 0
+        if v and v > 0 then notches = notches + math.min(Ecu.STEPS, v) end
+    end
+    local lean = math.max(0.0, -x(tune, 'fuel'))
+    return math.max(0.0, (1.0 + per * notches) * (1.0 - LEAN_SAVE * lean))
 end
 
---- The gearing: the speed at the limiter in every gear, as a share of the car's own.
+--- The gearing: the speed at the limiter in every gear, as a share of the car's own (the push the other way).
 ---@param tune table|nil
 ---@return number
 function Ecu.gearing(tune)
-    return 1.0 + FINAL_GEAR * x(tune, 'final')
-end
-
---- The final drive's push in a gear, as a share of the car's own: top gear against the rest, so acceleration is
---- traded for top speed whichever way it goes (a gearing change alone is not a trade in GTA: most cars never reach
---- their limiter in top gear, and shorter gears there only push harder).
----@param tune table|nil
----@param gear integer
----@param top integer  the car's top gear
----@return number
-function Ecu.gearPush(tune, gear, top)
-    local f = x(tune, 'final')
-    if f == 0.0 then return 1.0 end
-    return gear >= top and 1.0 + FINAL_SPLIT * f or 1.0 - FINAL_SPLIT * f
+    return 1.0 + FINAL * x(tune, 'final')
 end
 
 --- How quickly the gears change, as a share of the car's own clutch rate: more is quicker.
@@ -145,13 +146,11 @@ function Ecu.shiftRate(tune)
     return 1.0 + SHIFT_RATE * x(tune, 'shift')
 end
 
---- What a gear change costs: the share of the boost it dumps (times whip's own, PowerTurbo.lossMin..lossMax), and the
---- drive lost for SHOCK_S after it (a share of the push; 0 unless quick).
+--- What a gear change dumps of the boost, times whip's own (PowerTurbo.lossMin..lossMax).
 ---@param tune table|nil
----@return number lossScale, number shock
-function Ecu.shiftCost(tune)
-    local s = x(tune, 'shift')
-    return 1.0 + SHIFT_LOSS * s, s > 0.0 and SHIFT_SHOCK * s or 0.0
+---@return number
+function Ecu.shiftLoss(tune)
+    return 1.0 + SHIFT_LOSS * x(tune, 'shift')
 end
 
 --- The handling layer a tune puts on the car its driver drives (whip_core SetVehicleHandlingLayer), scaling what the
@@ -162,13 +161,13 @@ function Ecu.layer(tune)
     local k, q = Ecu.gearing(tune), Ecu.shiftRate(tune)
     if k == 1.0 and q == 1.0 then return nil end
     return { scale = {
-        fInitialDriveMaxFlatVel = k,
+        fInitialDriveMaxFlatVel = k, fInitialDriveForce = 1.0 / k,
         fClutchChangeRateScaleUpShift = q, fClutchChangeRateScaleDownShift = q,
     } }
 end
 
 --- A turbo stage (PowerTurbo.stage) as the tune has it: a copy with its full boost and its torque moved by the boost
---- slider, its spool time with them, and `lossScale` for what a gear change dumps (Ecu.shiftCost). The stage itself
+--- slider, its spool time with them, and `lossScale` for what a gear change dumps (Ecu.shiftLoss). The stage itself
 --- when the tune leaves it alone; nil for none.
 ---@param stage table|nil
 ---@param tune table|nil
@@ -176,7 +175,7 @@ end
 function Ecu.turbo(stage, tune)
     if type(stage) ~= 'table' then return nil end
     local b = x(tune, 'boost')
-    local lossScale = Ecu.shiftCost(tune)
+    local lossScale = Ecu.shiftLoss(tune)
     if b == 0.0 and lossScale == 1.0 then return stage end
     local psi = math.min(PowerTurbo.PSI_HIGH, stage.psi * (1.0 + BOOST_PSI * b))
     local spool = stage.spool * (1.0 + BOOST_SPOOL * b)
@@ -189,9 +188,8 @@ function Ecu.turbo(stage, tune)
     }
 end
 
---- The dyno model's car (shared/dyno.lua) with its tune on it: a copy whose gearing, clutch rate and turbo are the
---- tune's, carrying the tune for its torque by the revs and the gear, and its gear changes. The car itself when it has
---- none.
+--- The dyno model's car (shared/dyno.lua) with its tune on it: a copy whose gearing and push, clutch rate and turbo are
+--- the tune's, carrying the tune for its torque by the revs. The car itself when it has none.
 ---@param car table
 ---@return table
 function Ecu.car(car)
@@ -200,6 +198,7 @@ function Ecu.car(car)
     local out = {}
     for k, v in pairs(car) do out[k] = v end
     local k = Ecu.gearing(tune)
+    out.force = car.force / k
     out.flatVel = car.flatVel * k
     out.gearFlatVel = (tonumber(car.gearFlatVel) or car.flatVel) * k
     out.clutchUp = (tonumber(car.clutchUp) or 1.0) * Ecu.shiftRate(tune)
@@ -208,45 +207,55 @@ function Ecu.car(car)
 end
 
 -- ============================================
--- A tune's net gain
+-- Points
 -- ============================================
 
-local ACCEL_S = 10.0     -- how far a car gets from rest in this long is half of the score; its top speed the other
-
---- A model car's road score: the metres it covers flat out in ACCEL_S from rest (the dyno's road run), and its top
---- speed in mph (Dyno.topSpeed). Dyno is asked when this is called (shared/dyno.lua loads after this file).
-local function roadScore(car)
-    local sim = Dyno.begin(car, { road = true, untilTop = true })
+--- A model car's figures, as the screen lists them: dyno peak power (hp) and peak torque (lb-ft), 0-60 (seconds, nil
+--- when the road run never gets there) and top speed (mph, Dyno.topSpeed). `pull`: its pull, if run already.
+---@param car table  the model's car (its tune on it, if it has one)
+---@param pull table|nil  Dyno.simulate's run of it
+---@return table figures  { hp, tq, s60, top }
+function Ecu.figures(car, pull)
+    pull = pull or Dyno.simulate(car, false, nil)
+    local peak = pull.peak or {}
+    local sim = Dyno.begin(car, { road = true })
     local run = sim.run
-    while not run.driveTo and (run.now.since or 0.0) < ACCEL_S + 0.2 and sim.step(false) do end
-    local trace, metres, lastT = run.trace, 0.0, 0.0
-    for i = 1, trace.count do
-        local t = trace.t[i]
-        if t > ACCEL_S then break end
-        metres = metres + trace.mph[i] / Dyno.MPH * (t - lastT)
-        lastT = t
-    end
-    return metres, Dyno.topSpeed(car)
+    while not run.driveTo and (run.now.mph or 0.0) < 60.5 and sim.step(false) do end
+    local road = sim.finish().road or {}
+    return { hp = peak.hp and peak.hp.hp or 0.0, tq = peak.tq and peak.tq.tq or 0.0, s60 = road[60], top = Dyno.topSpeed(car) }
 end
 
---- How much better a tune makes a car on the whole, on the road: 0.03 is 3% (half from how far it gets in ACCEL_S, half
---- from its top speed), negative for worse. The fuel slider's torque is left out: a rich mixture pays for its power in
---- fuel. `car` is the dyno model's (Dyno.carOf), its own tune taken off.
+--- What a tune's figures add up to against the car's own: each figure's change in % (0-60 quicker is more), added.
+---@param own table  Ecu.figures without the tune
+---@param tuned table  with it
+---@return number points
+function Ecu.points(own, tuned)
+    local function pct(a, b) return b > 0.0 and (a / b - 1.0) * 100.0 or 0.0 end
+    local p = pct(tuned.hp, own.hp) + pct(tuned.tq, own.tq) + pct(tuned.top, own.top)
+    if own.s60 and tuned.s60 then
+        p = p + pct(own.s60, tuned.s60)
+    elseif own.s60 then
+        p = p - 100.0      -- it no longer gets to 60 at all
+    end
+    return p
+end
+
+--- A tune's points on a car (`car` the model's, its own tune taken off): its figures with and without, worked out.
 ---@param car table
 ---@param tune table
----@return number gain
-function Ecu.gain(car, tune)
-    local stock, tuned = {}, {}
-    for k, v in pairs(car) do stock[k], tuned[k] = v, v end
-    stock.ecu = nil
-    local t = {}
-    for k, v in pairs(type(tune) == 'table' and tune or {}) do t[k] = v end
-    t.fuel = 0
-    tuned.ecu = t
-    local m0, top0 = roadScore(stock)
-    local m1, top1 = roadScore(tuned)
-    if m0 <= 0.0 or top0 <= 0.0 then return 0.0 end
-    return 0.5 * (m1 / m0) + 0.5 * (top1 / top0) - 1.0
+---@return number points, table own, table tuned
+function Ecu.pointsFor(car, tune)
+    local plain, tuned = {}, {}
+    for k, v in pairs(car) do plain[k], tuned[k] = v, v end
+    plain.ecu, tuned.ecu = nil, tune
+    local own, with = Ecu.figures(plain), Ecu.figures(tuned)
+    return Ecu.points(own, with), own, with
+end
+
+--- The most points a tune may add up to (Config.Ecu.Points).
+---@return number
+function Ecu.mostPoints()
+    return tonumber(Config.Ecu and Config.Ecu.Points) or 5
 end
 
 --- A tune from another game, as figures carry it: checked whole, never clamped (a clamped tune would work out a

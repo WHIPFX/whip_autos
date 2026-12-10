@@ -14,7 +14,7 @@
 --   rollerKg               the roller's weight: heavier takes longer to spin up
 --   inertia                fDriveInertia, how quickly the engine revs with no load (1 when left out)
 --   ecu                    its ECU's tune (shared/ecu.lua), nil for none: the figures above are the car's without it,
---                          and the run puts it on (Ecu.car, Ecu.torque, Ecu.shiftCost)
+--                          and the run puts it on (Ecu.car, Ecu.torque, Ecu.shiftLoss)
 --
 -- A run is four parts:
 --   spin up   from rest: the clutch slipped in first, then up through every gear, each change made where the next
@@ -36,6 +36,7 @@ local IDLE_R = 0.2             -- GTA's revs at idle
 Dyno.IDLE_R = IDLE_R
 local CRUISE_R = 0.3           -- where the pull starts
 local FALL_FROM, FALL_TO = 0.8, 0.6
+Dyno.FALL_FROM, Dyno.FALL_TO = FALL_FROM, FALL_TO   -- the ECU's timing moves the fall (shared/ecu.lua)
 local STEP = 1 / 120           -- seconds a step
 Dyno.STEP = STEP                -- the same on every game: a run's step n is the same moment everywhere
 local MOST_S = 240             -- seconds a run takes at the most: one that has not ended by then stops (run.capped)
@@ -263,14 +264,11 @@ local function roadBegin(car, s)
     local building = s.buildBoost == true and turbo ~= nil
     local nosRpm = math.max(0.0, tonumber(s.nosRpm) or 0.0)
     local bottle = math.max(0.0, tonumber(s.bottle) or 0.0)
-    local untilTop = s.untilTop == true     -- on past 100 mph, to the car's top speed (Ecu.gain)
     -- a change purges this share of the boost over its time, as whip's turbo does on the road (the middle of its range,
-    -- times the tune's), and a quick-shifting tune slips the drive for a moment after it
+    -- times the tune's)
     local tune = car.ecu
-    local lossScale, shock = Ecu.shiftCost(tune)
     local purge = turbo and math.min(0.95,
-        ((tonumber(PowerTurbo.lossMin) or 0.2) + (tonumber(PowerTurbo.lossMax) or 0.5)) * 0.5 * lossScale) or 0.0
-    local shockLeft = 0.0
+        ((tonumber(PowerTurbo.lossMin) or 0.2) + (tonumber(PowerTurbo.lossMax) or 0.5)) * 0.5 * Ecu.shiftLoss(tune)) or 0.0
 
     local now = { t = 0.0, phase = building and BUILD or ROAD, r = IDLE_R, rpm = car.idle, throttle = 0.0, hp = 0.0,
                   tq = 0.0, psi = 0.0, roll = 0.0, gear = 1, nitrous = false, mph = 0.0, since = 0.0 }
@@ -329,13 +327,10 @@ local function roadBegin(car, s)
         -- the push: none through a change, and none on the limiter
         if driving and not (gear == top and v >= vmaxIn(gear)) then
             local k = ratios[gear] * ROAD_GEAR[math.min(gear, #ROAD_GEAR)]
-            push = car.force * GRAVITY * k * torqueShare(r) * Ecu.torque(tune, r) * Ecu.gearPush(tune, gear, top)
-                * (1.0 + gain * boost) * power
+            push = car.force * GRAVITY * k * torqueShare(r) * Ecu.torque(tune, r) * (1.0 + gain * boost) * power
             if gear == 1 and bite > 0.0 then push = push * math.min(1.0, launchT / bite) end
-            if shockLeft > 0.0 then push = push * (1.0 - shock) end
             if v < ROAD_GRIP_TO then push = math.min(push, cap) end
         end
-        if shockLeft > 0.0 and off <= 0.0 then shockLeft = shockLeft - STEP end
         local hp = push * car.mass * v / WATTS_PER_HP
         local tq, n2o = hp * HP_RPM / rpm, power > 1.0
         local psi = 0.0
@@ -364,7 +359,6 @@ local function roadBegin(car, s)
                 -- up a gear at the road's revs (not a launch's slipping clutch)
                 if gear < top and v / vmaxIn(gear) >= (gear == 1 and ROAD_UP_FIRST or ROAD_UP) then
                     gear, off, offBoost = gear + 1, shiftOff, boost
-                    if shock > 0.0 then shockLeft = Ecu.SHOCK_S end
                 end
             end
             v = math.max(0.0, v + a * STEP)
@@ -386,8 +380,8 @@ local function roadBegin(car, s)
         t, phaseT = t + STEP, phaseT + STEP
         if phase == BUILD and phaseT >= HOLD_SECONDS and (boost >= 1.0 or phaseT >= BUILD_MOST) then
             phase, phaseT = ROAD, 0.0
-        elseif phase == ROAD and ((not untilTop and marks[100] and phaseT - marks[100] >= ROAD_PAST)
-            or stallT >= ROAD_STALL_S or phaseT >= ROAD_MOST_S) then
+        elseif phase == ROAD and ((marks[100] and phaseT - marks[100] >= ROAD_PAST) or stallT >= ROAD_STALL_S
+            or phaseT >= ROAD_MOST_S) then
             phase, phaseT, coastRoll, coastR = COAST, 0.0, v / vmaxTop, r
             run.driveTo = t
         elseif phase == COAST and revsDone and coastRoll - COAST_RATE * phaseT <= 0.0 then
@@ -438,7 +432,7 @@ function Dyno.topSpeed(car)
     local top = #ratios
     local vmax = Dyno.tyreTop(tonumber(car.gearFlatVel) or car.flatVel, ratios[top])
     local turbo = type(car.turbo) == 'table' and car.turbo or nil
-    local k = ratios[top] * ROAD_GEAR[math.min(top, #ROAD_GEAR)] * Ecu.gearPush(car.ecu, top, top)
+    local k = ratios[top] * ROAD_GEAR[math.min(top, #ROAD_GEAR)]
     local boosted = 1.0 + (turbo and turbo.gain or 0.0)
     local dragK = ROAD_DRAG * (tonumber(car.drag) or 8.0) / car.mass
     local function net(v)
@@ -495,7 +489,6 @@ end
 ---   nosRpm       the bottle opens by itself through the pull from these rpm up (0: off), while `bottle` lasts
 ---   bottle       the seconds of nitrous the car's bottle holds
 ---   road         the road run in place of the pull: 0-30, 0-60 and 0-100 mph (roadBegin), timed from the launch
----   untilTop     a road run goes on past 100 mph until the car gains no more: its top speed (Ecu.gain)
 ---@param car table
 ---@param settings table|nil
 ---@return { run: table, step: (fun(nitrous: boolean|nil): boolean), cut: (fun(): boolean), crash: (fun(): boolean), finish: (fun(): table) } sim
@@ -625,16 +618,14 @@ function Dyno.begin(car, settings)
         local roll, force, shown = r, 0.0, top
         if phase == SPIN then
             roll = speed / redline
-            force = base * ratios[gear] * torqueShare(r) * Ecu.torque(tune, r) * Ecu.gearPush(tune, gear, top)
-                * (1.0 + gain * boost) * throttle * power
+            force = base * ratios[gear] * torqueShare(r) * Ecu.torque(tune, r) * (1.0 + gain * boost) * throttle * power
             shown = (shiftT and shiftT >= SHIFT_SECONDS * 0.5) and gear + 1 or gear   -- the next gear goes in half way through a change
         elseif phase == COAST then
             roll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
         elseif phase == CRASH then
             roll = braking(phaseT, crashRoll, crashR)
         else
-            force = push * torqueShare(r) * Ecu.torque(tune, r) * Ecu.gearPush(tune, top, top)
-                * (1.0 + gain * boost) * throttle * power
+            force = push * torqueShare(r) * Ecu.torque(tune, r) * (1.0 + gain * boost) * throttle * power
         end
         local ripple = 1.0 + 0.004 * math.sin(t * 37) + 0.003 * math.sin(t * 91 + 1.3)   -- a roller's reading is never dead still
         local rpm = Dyno.rpmOf(car, r)

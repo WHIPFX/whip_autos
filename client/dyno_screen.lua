@@ -466,7 +466,7 @@ end
 -- The page draws the program in the dyno's cell in place of its run (html/dyno/screen.js: tune, tuneState, tuneCurves,
 -- tuneCursor). It only paints: what it shows is all said here.
 
---- The ECU program opens on the dyno `key`'s screen: `info` is { car, maxGain, layout, sliders }.
+--- The ECU program opens on the dyno `key`'s screen: `info` is { car, maxPoints, layout, sliders }.
 ---@param key string
 ---@param info table
 function DynoScreen.tuneOpen(key, info)
@@ -476,7 +476,7 @@ function DynoScreen.tuneOpen(key, info)
     send(tunes[key].open)
 end
 
---- What the program shows changed: any of { values, focus, hover, pressed, gain, over, dirty, status, view }.
+--- What the program shows changed: any of { values, focus, hover, pressed, points, changes, over, dirty, status, view }.
 ---@param key string
 ---@param st table
 function DynoScreen.tuneState(key, st)

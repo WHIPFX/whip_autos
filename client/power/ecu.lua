@@ -3,47 +3,20 @@
 -- ============================================
 -- A car's ECU tune (shared/ecu.lua, its ECU_KEY data) is put on by the game of whoever drives it, as physics belongs to
 -- the driver: whip_core's WatchVehicleData with driverOnly tells this file as they take the wheel and leave it.
---   * The gearing and the gear changes: a handling layer (Ecu.layer) scaling what the other layers make of the car.
---   * The timing, the fuel and the final drive: a torque ask by the revs (Ecu.torque) and the gear (Ecu.gearPush),
---     TICK_MS apart, multiplied with the turbo's and the nitrous's by whip_core (PowerHandling.set). A quick-shifting
---     tune slips the drive for Ecu.SHOCK_S after each change.
+--   * The final drive and the shift speed: a handling layer (Ecu.layer) scaling what the other layers make of the car.
+--   * The timing, the fuel mixture and a quick shift's held torque: a torque ask by the revs (Ecu.torque), TICK_MS
+--     apart, multiplied with the turbo's and the nitrous's by whip_core (PowerHandling.set).
 --   * The boost slider and what a change dumps: the turbo reads the tune with its stage (client/power/turbo.lua).
---   * The fuel slider: the server asks whip_core for the rate the car burns fuel at (server/ecu.lua).
+--   * The fuel: the server asks whip_core for the rate the car burns it at (server/ecu.lua).
 
 local TICK_MS = 100
 
 local tuned = nil       -- { veh, tune } while this player drives a car with a tune
 local turn = 0          -- bumped by every start and stop, so an older loop ends
 
---- Is the car changing gear now? The gearbox computer says when it drives (GearboxShift); otherwise GTA's own box names
---- the gear it is going to while it changes.
----@return boolean
-local function changing(veh)
-    local computer = GearboxShift(veh)
-    if computer ~= nil then return computer end
-    local gear, nextGear = GetVehicleCurrentGear(veh), GetVehicleNextGear(veh)
-    return gear >= 1 and nextGear >= 1 and gear ~= nextGear
-end
-
 local function loop(me, veh, tune)
-    local _, shock = Ecu.shiftCost(tune)
-    local shockUntil, wasChanging, lastGear = 0, false, nil
     while turn == me and DoesEntityExist(veh) do
-        local now = GetGameTimer()
-        -- the gear: the gearbox computer's when it drives (GTA's box is then held in its first), else GTA's own
-        local gear, high = GearboxGear(veh)
-        if not gear then gear, high = GetVehicleCurrentGear(veh), GetVehicleHighGear(veh) end
-        local m = Ecu.torque(tune, GetVehicleCurrentRpm(veh)) * Ecu.gearPush(tune, math.max(1, gear), math.max(1, high))
-        if shock > 0.0 then
-            -- a change just done: the drive slips for a moment as it bites (a change quicker than a tick shows only as
-            -- the gear having moved)
-            local isChanging = changing(veh)
-            local movedOnly = lastGear ~= nil and gear ~= lastGear and not wasChanging
-            if (wasChanging and not isChanging) or movedOnly then shockUntil = now + math.floor(Ecu.SHOCK_S * 1000) end
-            wasChanging, lastGear = isChanging, gear
-            if now < shockUntil then m = m * (1.0 - shock) end
-        end
-        PowerHandling.set('ecu', veh, m)
+        PowerHandling.set('ecu', veh, Ecu.torque(tune, GetVehicleCurrentRpm(veh)))
         Wait(TICK_MS)
     end
 end
@@ -74,7 +47,8 @@ local function stop()
     PowerHandling.clear('ecu')
 end
 
---- The tune on the car this player drives, or nil (for the turbo: client/power/turbo.lua).
+--- The tune on the car this player drives, or nil (for the turbo, client/power/turbo.lua, and the dyno's reading of
+--- the car, client/dyno.lua).
 ---@param veh number
 ---@return table|nil
 function EcuDriven(veh)

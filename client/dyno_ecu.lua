@@ -11,7 +11,8 @@
 --     the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or C, or Esc) leaves.
 --   * Up close: the player is hidden from their own camera (others still see them at the stand), and the screen is
 --     drawn sharper for them (DynoScreen.sharp).
---   * A slider's change is a draft: the preview (the car's pull without the tune and with it) and the net gain are
+--   * A slider's change is a draft: the preview (the car's pull without the tune and with it), the points and the list
+--     of what the tune changes (peak power and torque, 0-60, top speed, fuel use, boost spool) are
 --     worked out WORK_MS after the last change, with the dyno's model. Write to ECU has the server check and keep it
 --     (server/ecu.lua); Run pull runs the draft on the dyno (DynoRig.start, opts.ecu) and the screen shows the run until
 --     the next press; Reset puts every slider back to 0; Exit leaves without writing.
@@ -28,7 +29,8 @@ local LAYOUT = {
     window = { 40, 24, 1200, 640 },
     rows = { { 70, 104, 670, 88 }, { 70, 196, 670, 88 }, { 70, 288, 670, 88 }, { 70, 380, 670, 88 }, { 70, 472, 670, 88 } },
     track = { dy = 40, h = 20 },
-    graph = { 790, 104, 420, 300 }, meter = { 790, 424, 420, 64 }, status = { 790, 500, 420, 40 },
+    graph = { 790, 104, 420, 210 }, meter = { 790, 326, 420, 64 }, changes = { 790, 398, 420, 150 },
+    status = { 790, 548, 420, 28 },
     buttons = { reset = { 70, 580, 170, 52 }, exit = { 256, 580, 170, 52 }, run = { 790, 580, 200, 52 }, write = { 1010, 580, 200, 52 } },
     taskbar = { 0, 680, 1280, 40 },
 }
@@ -44,7 +46,7 @@ local STICK_DEAD = 0.15
 local CURSOR_SEND_MS = 100    -- the cursor to the games watching, at most this often
 local CHECK_MS = 200          -- how often what ends it is asked (a ragdoll has no event)
 local REACH_M = 3.0           -- further than this from the stand's screen, it ends
-local WORK_MS = 250           -- the preview and the gain, worked out this long after the last change
+local WORK_MS = 250           -- the preview and the points, worked out this long after the last change
 local POINTS = 40             -- the preview's points a curve
 
 -- The controls it reads, held from the game while it is up (the cursor's are read, not held)
@@ -64,7 +66,7 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field veh number             the car
 ---@field model table            the dyno model's car, its tune left off
 ---@field can table              { turbo, fuel }: the sliders this car can use
----@field maxGain number         the most a tune may gain (a fraction)
+---@field maxPoints number       the most points a tune may add up to
 ---@field saved table            the tune the ECU holds
 ---@field values table           the draft
 ---@field order string[]         what the D-pad steps through
@@ -75,13 +77,13 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field cursor number[]        { x, y } in the program's pixels
 ---@field topLeft vector3        the screen's picture in the world: its top left corner ...
 ---@field bottomRight vector3    ... and its bottom right, for where the mouse is on it
----@field gain number|false      false while it is worked out
+---@field points number|false    the draft's points (Ecu.points); false while they are worked out
 ---@field over boolean
 ---@field dirty boolean
 ---@field status string
 ---@field view string            'program' | 'run'
 ---@field changedAt number
----@field worked string|nil      the draft the preview and the gain were last worked out for
+---@field worked string|nil      the draft the preview and the points were last worked out for
 ---@field sentCursorAt number
 ---@field sentCursor boolean
 ---@field runEnded boolean
@@ -126,8 +128,8 @@ local function same(a, b)
     return true
 end
 
---- A model car's pull (Dyno.simulate), as the preview draws it: POINTS of its curve at most.
----@return number[] rpm, number[] hp, number[] tq
+--- A model car's pull (Dyno.simulate), as the preview draws it: POINTS of its curve at most, and the run itself.
+---@return number[] rpm, number[] hp, number[] tq, table run
 local function pullOf(car)
     local run = Dyno.simulate(car, false, nil)
     local curve = run.curve or {}
@@ -137,21 +139,57 @@ local function pullOf(car)
         local p = curve[i]
         rpm[#rpm + 1], hp[#hp + 1], tq[#tq + 1] = p.rpm, math.floor(p.hp * 10 + 0.5) / 10, math.floor(p.tq * 10 + 0.5) / 10
     end
-    return rpm, hp, tq
+    return rpm, hp, tq, run
 end
 
---- The preview for a car (its figures, its tune left off) and a tune: its pull without the tune and with it. The car's
---- own pull is worked out once (`cache`).
-local function curvesFor(model, tune, cache)
+--- The preview for a car (its figures, its tune left off) and a tune: its pull without the tune and with it, and the
+--- figures of each (Ecu.figures) when `figures` is asked for. What the car's own are is worked out once (`cache`).
+---@return table curves, table|nil own, table|nil tuned
+local function curvesFor(model, tune, cache, figures)
     if not cache.stock then
-        local rpm, hp, tq = pullOf(model)
-        cache.stock = { rpm = rpm, hp = hp, tq = tq }
+        local rpm, hp, tq, run = pullOf(model)
+        cache.stock = { rpm = rpm, hp = hp, tq = tq, run = run }
     end
     local car = {}
     for k, v in pairs(model) do car[k] = v end
     car.ecu = tune
-    local _, hp, tq = pullOf(car)
-    return { rpm = cache.stock.rpm, stockHp = cache.stock.hp, stockTq = cache.stock.tq, tuneHp = hp, tuneTq = tq }
+    local _, hp, tq, run = pullOf(car)
+    local curves = { rpm = cache.stock.rpm, stockHp = cache.stock.hp, stockTq = cache.stock.tq, tuneHp = hp, tuneTq = tq }
+    if not figures then return curves end
+    cache.own = cache.own or Ecu.figures(model, cache.stock.run)
+    return curves, cache.own, Ecu.figures(car, run)
+end
+
+--- The changes list under the points: each figure the tune moves, worse in red and better in green.
+local function changesOf(me, own, tuned, tune)
+    local rows = {}
+    local function row(label, text, better)
+        rows[#rows + 1] = { label = label, text = text, tone = better == nil and 'even' or (better and 'good' or 'bad') }
+    end
+    local function pct(a, b) return b > 0.0 and (a / b - 1.0) * 100.0 or 0.0 end
+    local function tone(d) if math.abs(d) < 0.05 then return nil end return d > 0.0 end
+    local dhp, dtq = tuned.hp - own.hp, tuned.tq - own.tq
+    row('Peak power', ('%+d hp (%+.1f%%)'):format(math.floor(dhp + 0.5), pct(tuned.hp, own.hp)), tone(pct(tuned.hp, own.hp)))
+    row('Peak torque', ('%+d lb-ft (%+.1f%%)'):format(math.floor(dtq + 0.5), pct(tuned.tq, own.tq)), tone(pct(tuned.tq, own.tq)))
+    if own.s60 and tuned.s60 then
+        local d = tuned.s60 - own.s60
+        row('0-60', ('%+.2f s'):format(d), tone(-d * 10.0))
+    elseif own.s60 then
+        row('0-60', 'never gets there', false)
+    end
+    local dtop = tuned.top - own.top
+    row('Top speed', ('%+.1f mph'):format(dtop), tone(dtop))
+    if me.can.fuel then
+        local burn = (Ecu.fuelRate(tune) - 1.0) * 100.0
+        row('Fuel use', ('%+d%%'):format(math.floor(burn + 0.5)), tone(-burn))
+    end
+    local stage = me.model.turbo
+    if stage then
+        local tunedStage = Ecu.turbo(stage, tune) or stage
+        local d = tunedStage.spool - stage.spool
+        row('Boost spool', ('%+.1f s'):format(d), tone(-d * 10.0))
+    end
+    return rows
 end
 
 --- A car's name, as the game shows it.
@@ -197,16 +235,16 @@ local function exitMode(why)
     if why then Whip.core:ShowInterrupted(why, 'ECU tuning') end
 end
 
---- A slider set (kept in its range); the preview and the gain are worked out again WORK_MS from now.
+--- A slider set (kept in its range); the preview and the points are worked out again WORK_MS from now.
 ---@param me WhipAutosEcuSession
 local function setValue(me, key, v)
     v = math.max(-Ecu.STEPS, math.min(Ecu.STEPS, math.floor(v + 0.5)))
     if me.values[key] == v then return end
     me.values[key] = v
-    me.changedAt, me.gain, me.over = GetGameTimer(), false, false
+    me.changedAt, me.points, me.over = GetGameTimer(), false, false
     me.dirty = not same(me.values, me.saved)
     me.status = ''
-    show(me, { values = valuesOf(me.values), gain = false, over = false, dirty = me.dirty, status = '' })
+    show(me, { values = valuesOf(me.values), points = false, over = false, dirty = me.dirty, status = '' })
 end
 
 --- What the cursor is over: a slider's key (and the value under it, on its track) or a button's, or nil.
@@ -266,7 +304,7 @@ local function write(me)
     if s ~= me then return end
     if me.over then return say(me, 'Over the limit: pull a slider back') end
     if not me.dirty then return say(me, 'Nothing to write') end
-    if me.gain == false then return say(me, 'Working it out: a moment') end
+    if me.points == false then return say(me, 'Working it out: a moment') end
     say(me, 'Writing…')
     local got, why = Whip.core:Callback('whip_autos:ecuSave', me.place, valuesOf(me.values))
     if s ~= me then return end
@@ -420,7 +458,7 @@ local function frame(me)
     if exports.whip_core:IsCancelPressed() or IsDisabledControlJustPressed(0, ESC) then exitMode(nil) end
 end
 
---- The preview and the gain, worked out once the sliders have been still for WORK_MS.
+--- The preview, the points and the changes list, worked out once the sliders have been still for WORK_MS.
 ---@param me WhipAutosEcuSession
 local function work(me)
     if me.dragging or GetGameTimer() - me.changedAt < WORK_MS then return end
@@ -428,10 +466,13 @@ local function work(me)
     if me.worked == sig then return end
     me.worked = sig
     local tune = Ecu.clean(me.values) or Ecu.stock()
-    DynoScreen.tuneCurves(me.key, curvesFor(me.model, tune, me.cache))
-    local gain = Ecu.gain(me.model, tune)
-    me.gain, me.over = gain, gain > me.maxGain + 1e-9
-    local st = { gain = math.floor(gain * 10000 + 0.5) / 10000, over = me.over }
+    local curves, own, tuned = curvesFor(me.model, tune, me.cache, true)
+    ---@cast own -nil
+    ---@cast tuned -nil
+    DynoScreen.tuneCurves(me.key, curves)
+    local points = Ecu.points(own, tuned)
+    me.points, me.over = points, points > me.maxPoints + 1e-6
+    local st = { points = math.floor(points * 10 + 0.5) / 10, over = me.over, changes = changesOf(me, own, tuned, tune) }
     if me.over then st.status = 'Over the limit: pull a slider back' end
     show(me, st)
 end
@@ -503,11 +544,11 @@ function DynoEcu.open(b)
     ---@type WhipAutosEcuSession
     local me = {
         b = b, key = b.key, place = b.place, veh = veh, model = Dyno.carOf(fig), can = can,
-        maxGain = tonumber(got.maxGain) or 0.03, saved = saved, values = valuesOf(saved), order = {},
+        maxPoints = tonumber(got.maxPoints) or 5, saved = saved, values = valuesOf(saved), order = {},
         focus = nil, hover = nil, pressed = nil, dragging = nil, cursor = { PAGE_W / 2, PAGE_H / 2 },
         topLeft = centre - right * (width / 2.0) + upward * (height / 2.0),
         bottomRight = centre + right * (width / 2.0) - upward * (height / 2.0),
-        gain = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,
+        points = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,
         worked = nil, sentCursorAt = 0, sentCursor = true, runEnded = false, cache = {},
     }
     for _, sl in ipairs(Ecu.SLIDERS) do
@@ -520,9 +561,9 @@ function DynoEcu.open(b)
     SetCursorLocation(0.5, 0.5)       -- the mouse starts on the middle of the screen's picture
 
     DynoScreen.sharp(me.key)
-    DynoScreen.tuneOpen(me.key, { car = nameOf(veh), maxGain = me.maxGain, layout = LAYOUT, sliders = slidersFor(can) })
+    DynoScreen.tuneOpen(me.key, { car = nameOf(veh), maxPoints = me.maxPoints, layout = LAYOUT, sliders = slidersFor(can) })
     DynoScreen.tuneState(me.key, { values = valuesOf(me.values), focus = me.focus, hover = false, pressed = false,
-                                   gain = false, over = false, dirty = false, status = '', view = 'program' })
+                                   points = false, over = false, dirty = false, status = '', view = 'program' })
     DynoScreen.tuneCursor(me.key, me.cursor[1], me.cursor[2])
 
     -- the program's frames, under pcall: an error ends the tuning, never leaves the controls held
@@ -588,10 +629,10 @@ RegisterNetEvent('whip_autos:client:ecuState', function(place, st)
         local values = Ecu.checkFigure(st.values) or Ecu.stock()
         watching[place] = { model = Dyno.carOf(fig), cache = {}, values = valuesOf(values) }
         local veh = st.netId and NetworkDoesNetworkIdExist(st.netId) and NetToVeh(st.netId) or nil
-        DynoScreen.tuneOpen(place, { car = nameOf(veh), maxGain = tonumber(st.maxGain) or 0.03, layout = LAYOUT,
+        DynoScreen.tuneOpen(place, { car = nameOf(veh), maxPoints = tonumber(st.maxPoints) or 5, layout = LAYOUT,
                                      sliders = slidersFor(can) })
         DynoScreen.tuneState(place, { values = watching[place].values, view = 'program', hover = false, pressed = false,
-                                      gain = false })
+                                      points = false })
         workWatched(place)
         return
     end

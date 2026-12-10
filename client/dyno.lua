@@ -109,8 +109,9 @@ end
 ---   gearFlatVel the gearing's, with the bonus: the tyre's speed on the limiter
 ---   gears       the swap's gear count, for a car nobody sits in whose swap has one; nil: the car's own gears
 ---   set         the swap's handling (TuningEngineSet), for a car nobody sits in that has one
---- Its ECU's tune is left off (the run puts it on: shared/ecu.lua Ecu.car): on the car this player drives, its layer's
---- gearing (Ecu.gearing) is taken back off what the game has.
+--- Its ECU's tune is left off (the run puts it on: shared/ecu.lua Ecu.car): on the car this player drives its layer is
+--- taken back off what the game has (the gearing scaled by Ecu.gearing, the drive force the other way, GTA's own turbo
+--- part added after).
 ---@return number force, number flatVel, number gearFlatVel, number inertia, integer|nil gears, table|nil set
 local function engineOf(veh, mass)
     local driven = AutosDrivenCar() == veh
@@ -119,8 +120,9 @@ local function engineOf(veh, mass)
     local live, liveFlat = handling(veh, 'fInitialDriveForce'), handling(veh, 'fInitialDriveMaxFlatVel')
     local fitted = GetVehicleAcceleration(veh)
     if driven then
-        local own = liveFlat / Ecu.gearing(EcuDriven(veh))
-        return fitted, own - bonus, own, handling(veh, 'fDriveInertia'), nil, nil
+        local k = Ecu.gearing(EcuDriven(veh))
+        local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0
+        return (fitted - turboPart) * k + turboPart, liveFlat / k - bonus, liveFlat / k, handling(veh, 'fDriveInertia'), nil, nil
     end
     if not set then return fitted, liveFlat, liveFlat + bonus, handling(veh, 'fDriveInertia'), nil, nil end
     local turboPart = yes(IsToggleModOn(veh, TURBO_SLOT)) and TURBO_PART or 0.0

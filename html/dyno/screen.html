@@ -342,8 +342,22 @@ canvas { position: absolute; left: 0; top: 0; }
 .prog .mlimit { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: var(--power); }
 .prog .meter.over .mfill { background: #ff2d3d; }
 .prog .meter.over .mfig { color: #ff5a66; }
+/* what the tune changes, a line each: the figure, and its change (green better, red worse) */
+.prog .tchanges { display: flex; flex-direction: column; justify-content: flex-start; padding-top: 2px; }
+.prog .chg {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    height: 25px;
+    font: 600 19px/25px 'Rajdhani', sans-serif;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.prog .chg .clabel { letter-spacing: 1px; color: var(--mid); }
+.prog .chg .ctext { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.prog .chg.good .ctext { color: #2fd27a; }
+.prog .chg.bad .ctext { color: #ff5a66; }
 .prog .tstatus {
-    font: 600 20px/40px 'Rajdhani', sans-serif;
+    font: 600 20px/28px 'Rajdhani', sans-serif;
     letter-spacing: 1px;
     color: var(--mid);
     white-space: nowrap;
@@ -455,9 +469,10 @@ canvas { position: absolute; left: 0; top: 0; }
     <div class="rows"></div>
     <div class="abs panel tgraph"><canvas class="tplot"></canvas></div>
     <div class="abs meter">
-        <div class="mhead"><span class="mlabel">NET GAIN</span><span class="mfig"></span></div>
+        <div class="mhead"><span class="mlabel">POINTS</span><span class="mfig"></span></div>
         <div class="mbar"><div class="mfill"></div><div class="mzero"></div><div class="mlimit"></div></div>
     </div>
+    <div class="abs tchanges"></div>
     <div class="abs tstatus"></div>
     <div class="abs btn reset">Reset</div>
     <div class="abs btn exit">Exit</div>
