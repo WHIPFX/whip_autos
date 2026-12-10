@@ -29,7 +29,7 @@ local function yes(v) return v == true or v == 1 end
 --- at (nil for /whiplashdyno bed's), key = its place or 'test', bed, ramps, screen, face = the screen's face its
 --- picture is drawn on, carriage, drums = { prop }, drumY = { each drum's place along the bed }, turns = { which drums
 --- turn in a run }, angle = how far they have turned, degrees, inUse = a run is on it (the rig's), gone = it has been
---- taken away; and its moving parts: brakes (the brake's rotors, by their drum's number: the fixed drum's only),
+--- taken away; and its moving parts: brakes (each drum's brake rotors, by the drum's number),
 --- brakeAngle, needles, lamps, lcds (by name), fan, fanRotors, screw, strapParts }.
 local bays = {}
 
@@ -250,10 +250,8 @@ local function dress(b)
     for i, y in ipairs(DynoBed.REST_DRUMS) do
         b.drums[i] = make(DynoBed.DRUM.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
         b.drumY[i] = y
-        -- the brake's rotors, on the fixed drum's own origin (by the drum's number)
-        if i == DynoBed.BRAKE.drum then
-            b.brakes[i] = part(DynoBed.BRAKE.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
-        end
+        -- its brake rotors, on the drum's own origin (by the drum's number, so drumAt moves them with it)
+        b.brakes[i] = part(DynoBed.BRAKE.model, b.at, b.heading, 0.0, y, DynoBed.DRUM.axisZ)
     end
     b.carriage = make(DynoBed.CARRIAGE, b.at, b.heading, 0.0, DynoBed.CARRIAGE_REST, 0.0)
     b.carriageY, b.carriageTo = DynoBed.CARRIAGE_REST, nil

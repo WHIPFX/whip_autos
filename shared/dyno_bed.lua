@@ -14,10 +14,10 @@ DynoBed.TOP = 0.44
 DynoBed.MODEL = 'whip_dyno_awd'
 --- A drum: its own prop, turned by the rig. `halfFace` is half the width a tyre can run on.
 DynoBed.DRUM = { model = 'whip_dyno_drum', radius = 0.20, axisZ = 0.24, halfFace = 1.15 }
---- The brake's rotors, on the bed's fixed (rear) drum only, `drum` in REST_DRUMS' order: one prop, its origin the
---- drum's (they sit inside the frame at the drum's end), turning with it. Their 24 vanes repeat every 15 degrees, so
---- they turn at most `most` degrees a frame or are seen turning backwards. The carriage's drum has no brake.
-DynoBed.BRAKE = { model = 'whip_dyno_brake_rotor', drum = 1, most = 6.8 }
+--- A drum's brake rotors, one at each end of its shaft: one prop on every drum, its origin the drum's, moving and
+--- turning with it (the carriage's rides with the carriage). Their 24 vanes repeat every 15 degrees, so they turn at
+--- most `most` degrees a frame or are seen turning backwards.
+DynoBed.BRAKE = { model = 'whip_dyno_brake_rotor', most = 6.8 }
 DynoBed.RAMPS = 'whip_dyno_ramps'
 --- The screen on its stand, and its picture in the stand's own space: its middle, the way its right and top edges
 --- run, and its size.
