@@ -128,7 +128,7 @@ local function clearBed(b)
     b.brakes = {}
 end
 
---- A run's strap hooks (client/dyno_parts.lua works out where): made for its strap line, each at a
+--- The strap hooks of a car tied down (client/dyno_parts.lua works out where): made for its strap line, each at a
 --- point of the world and turned by a quaternion, local and still, nothing colliding with them. Waits for their
 --- models: from a thread. Any the bed had already go first.
 ---@async
@@ -155,7 +155,7 @@ function DynoBay.fit(b, list)
     end
 end
 
---- A run's strap hooks taken away.
+--- A bed's strap hooks taken away.
 ---@param b table
 function DynoBay.unfit(b)
     for _, obj in ipairs(b.strapParts or {}) do drop(obj) end
@@ -614,6 +614,7 @@ local function leave()
     here = false
     if #placed == 0 then return end
     DynoRig.stopAll()
+    DynoTie.letAllDown()
     for _, b in ipairs(placed) do DynoBay.remove(b) end
     placed = {}
 end
@@ -650,6 +651,7 @@ local function mend(turn)
                 if turn ~= arriving then return end
                 if again then placed[i] = again else table.remove(placed, i) end
                 DynoLive.wake()
+                DynoTie.wake()
             end
         end
     end
@@ -706,6 +708,7 @@ local function arrive()
             end
         end
         DynoLive.wake()     -- every dyno's run, shown on the beds now standing
+        DynoTie.wake()      -- and the straps' hooks of each car tied down
         CreateThread(function() watchCarriages(turn) end)
         mend(turn)
     end)

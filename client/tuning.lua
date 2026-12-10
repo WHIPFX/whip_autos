@@ -116,13 +116,22 @@ local function captureDefaults(entity)
     return d
 end
 
+-- The dyno's drop of a car's drawn ride height (TuningRideDrop): a car hung with its weight taken away lets its wheels
+-- down to the end of their travel, so while it hangs it is drawn lower by as much, keeping its wheels where its weight
+-- had them. On top of a stance's own height; a car with no stance has it on its own height.
+local _rideDrop = {}      -- [entity] = metres
+local _rideBase = {}      -- [entity] = its own ride height, for a car with no stance
+local _rideWant = {}      -- [entity] = the ride height it is drawn at with the drop
+
 --- A stance in slider units, converted to what the natives want for this car.
 local function nativeStance(entity, s)
     local d = captureDefaults(entity)
+    local drop = _rideDrop[entity] or 0.0
     local n = {
-        -- Drawn ride height (negative raises), unless height is physical (applyRaise) — never both.
-        height = STANCE.PhysicalHeight and d.height or (d.height - (s.height or 0) / 100.0),
-        heightDrawn = not STANCE.PhysicalHeight and (s.height or 0) ~= 0,
+        -- Drawn ride height (positive lowers), unless height is physical (applyRaise) — never both. The dyno's drop
+        -- is on top of either.
+        height = (STANCE.PhysicalHeight and d.height or (d.height - (s.height or 0) / 100.0)) + drop,
+        heightDrawn = (not STANCE.PhysicalHeight and (s.height or 0) ~= 0) or drop ~= 0.0,
         widthPct = s.width or 100, sizePct = s.size or 100, wheelCount = d.wheels,
         travel = TuningTravelFactor(s.height),
         wheels = {},
@@ -461,7 +470,8 @@ end
 --- Drops cars that no longer exist (handles get reused). onLost normally does this; this catches the rest.
 local function forgetGone()
     for _, t in ipairs({ _defaults, _stanced, _stancePreview, _soundPreview, _revPreview, _engines, _forcedSound,
-                         _follow, _quiet, _handlingCamber, _rims, _driveOrig, _stanceSaved, _driveSaved }) do
+                         _follow, _quiet, _handlingCamber, _rims, _driveOrig, _stanceSaved, _driveSaved,
+                         _rideDrop, _rideBase, _rideWant }) do
         for entity in pairs(t) do
             if not DoesEntityExist(entity) then t[entity] = nil end
         end
@@ -557,6 +567,47 @@ local function watchSeatChange(entity)
 end
 AddEventHandler('whip_core:vehicle:entered', function(d) if type(d) == 'table' then watchSeatChange(d.entity) end end)
 AddEventHandler('whip_core:vehicle:exited', function(d) if type(d) == 'table' then watchSeatChange(d.entity) end end)
+
+--- A car's drawn ride height lowered by `metres` on top of its own or its stance's, for as long as the dyno hangs it
+--- (client/dyno.lua); nil or 0 gives it back. Lowered, a hung car's wheels sit that much higher in it.
+---@param entity number
+---@param metres number|nil
+function TuningRideDrop(entity, metres)
+    local drop = (type(metres) == 'number' and metres ~= 0) and metres or nil
+    if not DoesEntityExist(entity) then
+        _rideDrop[entity], _rideBase[entity], _rideWant[entity] = nil, nil, nil
+        return
+    end
+    _rideDrop[entity] = drop
+    local s, want = stanceFor(entity), nil
+    if s then
+        _rideBase[entity] = nil
+        want = nativeStance(entity, s).height       -- the drop is in it
+        local n = _drawn[entity]
+        if n then n.height, n.heightDrawn = want, n.heightDrawn or drop ~= nil end
+    else
+        local base = _rideBase[entity] or GetVehicleSuspensionHeight(entity)
+        want = base + (drop or 0.0)
+        _rideBase[entity] = drop and base or nil
+    end
+    _rideWant[entity] = drop and want or nil
+    if math.abs(GetVehicleSuspensionHeight(entity) - want) > 0.0005 then SetVehicleSuspensionHeight(entity, want + 0.0) end
+end
+
+--- How far the dyno has a car's ride height lowered now: metres, 0 for none.
+---@param entity number
+---@return number
+function TuningRideDropOf(entity)
+    return _rideDrop[entity] or 0.0
+end
+
+--- The dyno's drop put back the frame GTA resets a car's ride height (it does when the car's gearbox is rebuilt). Two
+--- natives: asked every frame a car hangs.
+---@param entity number
+function TuningRideKeep(entity)
+    local want = _rideWant[entity]
+    if want and math.abs(GetVehicleSuspensionHeight(entity) - want) > 0.0005 then SetVehicleSuspensionHeight(entity, want + 0.0) end
+end
 
 --- Switches how camber is drawn, redrawing every stanced car.
 ---@param mode string  'handling' | 'follow'

@@ -10,12 +10,15 @@
 -- Each dyno is on its own: a player may have runs going on several at once (one car to each), and starting or stopping
 -- one never touches another. Stop is a pull's end: the roller runs down, the engine is revved on the way down, the run
 -- ends by itself, and the screen says it is incomplete.
+-- The button also ties the car on the dyno down, or lets it go (client/dyno_tie.lua): a car run without its straps
+-- may wobble, and come off the rollers if the run is not stopped in time.
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
 -- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
 -- are the stand's alone.
 
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
+local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
 
 -- The red button in the stand's own space (whip_dyno_screen faces -Y): the top of its cap, and which way it faces.
 -- The prompt is a sign just off the cap, facing whoever stands at the stand (180: the stand's back to its front).
@@ -55,6 +58,24 @@ local function pressButton(ctx)
     end
     local run, why = DynoRig.start(veh, { empty = atWheel == 0 })
     if not run then ctx.refuse(tostring(why)) end
+end
+
+--- Is the car on this stand's dyno tied down (and not being let go)?
+---@return boolean
+local function tiedAt(ctx)
+    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local t = b and b.place and DynoTie.of(b.place)
+    return t ~= nil and t.state ~= 'releasing'
+end
+
+--- The stand's tie down: the car on the dyno tied down onto the rollers, or let go.
+---@async
+local function pressTie(ctx)
+    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    if not (b and b.place) then return ctx.refuse('Only the shop\'s dynos have straps') end
+    local ok, why
+    if tiedAt(ctx) then ok, why = DynoTie.release(b) else ok, why = DynoTie.tie(b) end
+    if not ok then ctx.refuse(tostring(why)) end
 end
 
 --- The F1 wheel in a car: start a run on the dyno it is at, or stop the run on this car.
@@ -175,6 +196,13 @@ Whip.register(function()
                 icon = 'power',
                 press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
                 onSelect = pressButton,
+            },
+            {
+                id = 'tie',
+                label = function(ctx) return tiedAt(ctx) and RELEASE or TIE end,
+                icon = 'lock',
+                canInteract = function(ctx) return settingsAt(ctx) ~= nil end,
+                onSelect = pressTie,
             },
             -- a page of the prompt: its rows in place of these, with Back first
             {

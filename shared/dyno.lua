@@ -90,8 +90,20 @@ local SMOOTH = 3               -- points averaged either side
 local TRACE_RPM = 10
 
 --- A run's parts, as its `phase` list names them. BUILD is the hold with boost being built (the Build boost setting).
-Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST, Dyno.BUILD = 1, 2, 3, 4, 6
-local SPIN, HOLD, PULL, COAST, DONE, BUILD = 1, 2, 3, 4, 5, 6
+--- CRASH is the emergency stop after a car came off the rollers: the rollers braked hard to a stop.
+Dyno.SPIN, Dyno.HOLD, Dyno.PULL, Dyno.COAST, Dyno.BUILD, Dyno.CRASH = 1, 2, 3, 4, 6, 8
+local SPIN, HOLD, PULL, COAST, DONE, BUILD, CRASH = 1, 2, 3, 4, 5, 6, 8
+
+-- The emergency stop: the roller's speed lost a second (a share of its speed on the limiter), and how long the revs
+-- of an engine no longer on it take to fall to idle on the screen
+local BRAKE_RATE = 0.8
+local BRAKE_REVS_S = 0.6
+
+--- The revs and the roller in the emergency stop, `secs` into it, from the roller's speed `roll` and the revs `r`.
+---@return number roll, number r
+local function braking(secs, roll, r)
+    return math.max(0.0, roll - BRAKE_RATE * secs), r - (r - IDLE_R) * math.min(1.0, secs / BRAKE_REVS_S)
+end
 
 -- Build boost: held in top gear at the cruise's revs, flat out, the roller braked so the revs stay, until the turbo
 -- is at full boost (and HOLD_SECONDS at least, BUILD_MOST at most), then the pull.
@@ -213,6 +225,7 @@ local function roadBegin(car, s)
     local launchR = building and 1.0 or ROAD_LAUNCH_R
     local marks, topMph, stallT, lastV, peakPsi = {}, 0.0, 0.0, 0.0, 0.0
     local coastRoll, coastR, autoUsed, tracedAt = 0.0, 1.0, 0.0, -1.0
+    local crashRoll, crashR = 0.0, IDLE_R
 
     local function step(nitrous)
         if phase == DONE or t >= 240 then return false end
@@ -231,6 +244,8 @@ local function roadBegin(car, s)
             local revs, pedal = coastRevs(phaseT, quick, coastR)
             r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
             roll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
+        elseif phase == CRASH then
+            roll, r = braking(phaseT, crashRoll, crashR)
         end
         local rpm = Dyno.rpmOf(car, r)
         local driving = phase == ROAD and off <= 0.0
@@ -267,7 +282,8 @@ local function roadBegin(car, s)
         if psi > peakPsi then peakPsi = psi end
         n = n + 1
         now.t, now.phase, now.r, now.rpm, now.throttle, now.gear = t, phase, r, rpm, throttle, gear
-        now.hp, now.tq, now.psi, now.roll, now.nitrous, now.mph = hp, tq, psi, roll, n2o, (phase == COAST and roll * vmaxTop or v) * MPH
+        now.hp, now.tq, now.psi, now.roll, now.nitrous = hp, tq, psi, roll, n2o
+        now.mph = ((phase == COAST or phase == CRASH) and roll * vmaxTop or v) * MPH
         if phase == ROAD then now.since = phaseT end
         if phase == ROAD and t - tracedAt >= ROAD_TRACE_S - 1e-9 then
             tracedAt = t
@@ -311,8 +327,11 @@ local function roadBegin(car, s)
         elseif phase == ROAD and ((marks[100] and phaseT - marks[100] >= ROAD_PAST) or stallT >= ROAD_STALL_S
             or phaseT >= ROAD_MOST_S) then
             phase, phaseT, coastRoll, coastR = COAST, 0.0, v / vmaxTop, r
+            run.driveTo = t
         elseif phase == COAST and revsDone and coastRoll - COAST_RATE * phaseT <= 0.0 then
             phase = DONE      -- the engine back at idle and the roller stopped
+        elseif phase == CRASH and phaseT >= BRAKE_REVS_S and roll <= 0.0 then
+            phase = DONE      -- the rollers stopped
         end
         run.count, run.length = n, t
         return phase ~= DONE and t < 240
@@ -326,6 +345,15 @@ local function roadBegin(car, s)
         return true
     end
 
+    local function crash()
+        if phase == DONE or phase == CRASH then return false end
+        crashRoll = phase == COAST and math.max(0.0, coastRoll - COAST_RATE * phaseT) or v / vmaxTop
+        crashR = r
+        phase, phaseT = CRASH, 0.0
+        run.crash = n + 1
+        return true
+    end
+
     local function finish()
         run.road = { top = topMph }
         for _, m in ipairs(Dyno.ROAD_MARKS) do run.road[m] = marks[m] end
@@ -333,13 +361,15 @@ local function roadBegin(car, s)
         return run
     end
 
-    return { run = run, step = step, cut = cut, finish = finish }
+    return { run = run, step = step, cut = cut, crash = crash, finish = finish }
 end
 
---- A run, to be stepped. Answers { run, step, cut, finish }:
+--- A run, to be stepped. Answers { run, step, cut, crash, finish }:
 ---   step(nitrous)   one step of the run: `nitrous` is whether the bottle is open for it. False once the run is over.
 ---   cut()           the run cut short before its next step: straight into the coast, as if the pull ended there
 ---                   (`run.cut` is then that step's number). False once the coast has begun
+---   crash()         the car came off the rollers before its next step: the emergency stop, the rollers braked to a
+---                   stop and nothing more measured (`run.crash` is then that step's number). False once it has ended
 ---   finish()        works out the curve and the peaks from what has been pulled, and answers the run
 ---   run             the readings as it goes. A run is thousands of steps, so only the latest is kept whole:
 ---     step, count           seconds a step, and how many steps so far
@@ -359,7 +389,8 @@ end
 ---                           boost }; hp and tq are nil for a run stopped before its pull
 ---     pullFrom, pullTo, seconds   when the foot went down and when the limiter came, and the time between
 ---     nitrousSeconds        how long the bottle was open in the pull
----   and as it goes: autoNitrous, the seconds auto nitrous has had the bottle open (what it burns of the real one)
+---   and as it goes: autoNitrous, the seconds auto nitrous has had the bottle open (what it burns of the real one), and
+---   driveTo, the seconds at which the engine stopped driving the roller (the coast began), once it has
 --- `settings` are the dyno's (server/dyno.lua takes them as a run claims its dyno), nil for none:
 ---   buildBoost   a car with a turbo builds its full boost held in top gear before the pull (phase BUILD); on a road
 ---                run, held on the limiter before the launch
@@ -402,8 +433,10 @@ function Dyno.begin(car, settings)
     -- the spin up: the gear the car is in, the roller's speed (m/s), and a change up under way (seconds into it,
     -- and the revs it began at)
     local gear, speed, shiftT, shiftFrom = 1, 0.0, nil, 0.0
-    -- the coast: the roller's speed (a share of its speed on the limiter) and the revs it starts from
+    -- the coast: the roller's speed (a share of its speed on the limiter) and the revs it starts from; the same for
+    -- an emergency stop
     local coastRoll, coastR = 1.0, 1.0
+    local crashRoll, crashR = 0.0, IDLE_R
 
     -- The measured pull, as it goes: its steps counted (and those with the bottle open), and the curve's raw points,
     -- one every CURVE_STEP rpm read between the two steps either side of it (finish smooths them). `a` is the pull's
@@ -465,6 +498,9 @@ function Dyno.begin(car, settings)
         elseif phase == COAST then
             local revs, pedal = coastRevs(phaseT, quick, coastR)
             r, throttle, revsDone = revs or IDLE_R, pedal, revs == nil
+        elseif phase == CRASH then
+            local _
+            _, r = braking(phaseT, crashRoll, crashR)
         end
         -- auto nitrous: through the pull, from its rpm up, while the bottle lasts
         if nosRpm > 0.0 and phase == PULL and autoUsed < bottle and Dyno.rpmOf(car, r) >= nosRpm then
@@ -492,6 +528,8 @@ function Dyno.begin(car, settings)
             shown = (shiftT and shiftT >= SHIFT_SECONDS * 0.5) and gear + 1 or gear   -- the next gear goes in half way through a change
         elseif phase == COAST then
             roll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
+        elseif phase == CRASH then
+            roll = braking(phaseT, crashRoll, crashR)
         else
             force = push * torqueShare(r) * (1.0 + gain * boost) * throttle * power
         end
@@ -514,7 +552,7 @@ function Dyno.begin(car, settings)
             elseif gear < top and r >= CRUISE_R * ratios[gear] / ratios[gear + 1] then
                 shiftT, shiftFrom = 0.0, r      -- the next gear picks up at the cruise's revs from here
             end
-        elseif phase ~= COAST and phase ~= BUILD then      -- building boost, the roller is braked: the revs stay
+        elseif phase ~= COAST and phase ~= BUILD and phase ~= CRASH then      -- building boost, the roller is braked: the revs stay
             r = math.max(IDLE_R, math.min(1.0, r + (force - drag) / car.rollerKg / redline * STEP))
         end
 
@@ -530,9 +568,12 @@ function Dyno.begin(car, settings)
                 pullTo, phaseT = t, 0.0
             elseif phaseT >= LIMITER_SECONDS then
                 phase, phaseT, coastRoll, coastR = COAST, 0.0, r, r
+                run.driveTo = t
             end
         elseif phase == COAST and revsDone and roll <= 0.0 then
             phase = DONE      -- the engine back at idle and the roller stopped
+        elseif phase == CRASH and phaseT >= BRAKE_REVS_S and roll <= 0.0 then
+            phase = DONE
         end
         run.count, run.length = n, t
         return phase ~= DONE and t < 240
@@ -549,6 +590,21 @@ function Dyno.begin(car, settings)
         if phase == PULL then pullTo = pullTo or t end
         phase, phaseT = COAST, 0.0
         run.cut = n + 1
+        return true
+    end
+
+    --- The car came off the rollers before the next step: the emergency stop (CRASH), the rollers braked hard to a
+    --- stop and nothing more measured. The run then says `crash`, the step it began before. False once it has ended.
+    ---@return boolean crashed
+    local function crash()
+        if phase == DONE or phase == CRASH then return false end
+        if phase == SPIN then crashRoll = speed / redline
+        elseif phase == COAST then crashRoll = math.max(0.0, coastRoll - COAST_RATE * phaseT)
+        else crashRoll = r end
+        crashR = r
+        if phase == PULL then pullTo = pullTo or t end
+        phase, phaseT = CRASH, 0.0
+        run.crash = n + 1
         return true
     end
 
@@ -584,7 +640,7 @@ function Dyno.begin(car, settings)
         return run
     end
 
-    return { run = run, step = step, cut = cut, finish = finish }
+    return { run = run, step = step, cut = cut, crash = crash, finish = finish }
 end
 
 --- A whole run at once, the bottle open from its first step to its last (`nitrous`) or shut, on a dyno with
@@ -600,15 +656,17 @@ function Dyno.simulate(car, nitrous, settings)
 end
 
 --- A run's own steps again, as every game works it out: its bottle opened and shut at the steps it was (`toggles`,
---- { { step, on } } in order), cut before `cutStep`, ended at `endStep`. Answers the run, finished. The server works
---- a run out again this way to bill what auto nitrous burned of the real bottle.
+--- { { step, on } } in order), cut before `cutStep`, ended at `endStep`, the car off the rollers before `crashStep`.
+--- Answers the run, finished. The server works a run out again this way to bill what auto nitrous burned of the real
+--- bottle.
 ---@param car table
 ---@param settings table|nil
 ---@param toggles table
 ---@param cutStep integer|nil
 ---@param endStep integer
+---@param crashStep integer|nil
 ---@return table run
-function Dyno.replay(car, settings, toggles, cutStep, endStep)
+function Dyno.replay(car, settings, toggles, cutStep, endStep, crashStep)
     local sim = Dyno.begin(car, settings)
     local run, on, p = sim.run, false, 1
     while run.count < endStep do
@@ -618,9 +676,48 @@ function Dyno.replay(car, settings, toggles, cutStep, endStep)
             p = p + 1
         end
         if cutStep and k >= cutStep and not run.cut then sim.cut() end
+        if crashStep and k >= crashStep and not run.crash then sim.crash() end
         if not sim.step(on) then break end
     end
     return sim.finish()
+end
+
+-- ============================================
+-- A run on a car not strapped down
+-- ============================================
+-- A car run on the dyno without its straps (DynoTie, client/dyno_tie.lua) may start to wobble on the rollers, WOBBLE
+-- of the time. From then the dyno's emergency stop has a few seconds to stop the run (a cut), or the car comes off the
+-- rollers (a crash). The server picks it as the run starts (server/dyno.lua), and every game is told.
+
+local WOBBLE = 0.5                  -- the chance of a wobble
+local WOBBLE_AFTER = 2.0            -- seconds into the run it may start from
+local WOBBLE_WINDOW = { 1.0, 3.0 }  -- seconds from the wobble to the car coming off, the least and the most
+
+--- A wobble for a run of `car` on a dyno with `settings`, or nil for none: { from, crash = the steps it starts at and
+--- the car comes off at, dir = the way it comes off in degrees from the bed's heading }. `random` is math.random's
+--- kind: random() a number from 0 to 1. It starts while the engine still drives the roller, the window inside it.
+---@param car table
+---@param settings table|nil
+---@param random fun(): number
+---@return table|nil wobble
+function Dyno.wobbleFor(car, settings, random)
+    if random() >= WOBBLE then return nil end
+    local sim = Dyno.begin(car, settings)
+    while not sim.run.driveTo and sim.step(false) do end
+    local driveTo = sim.run.driveTo or sim.run.length
+    local window = WOBBLE_WINDOW[1] + (WOBBLE_WINDOW[2] - WOBBLE_WINDOW[1]) * random()
+    local latest = math.max(WOBBLE_AFTER, driveTo - window)
+    local from = WOBBLE_AFTER + (latest - WOBBLE_AFTER) * random()
+    return { from = math.floor(from / STEP), crash = math.floor((from + window) / STEP), dir = math.floor(random() * 360.0) }
+end
+
+--- A wobble from another game, checked: nil for none or one that does not check out.
+---@return table|nil wobble
+function Dyno.checkWobble(t)
+    if type(t) ~= 'table' then return nil end
+    local from, crash, dir = math.tointeger(tonumber(t.from) or -1), math.tointeger(tonumber(t.crash) or -1), tonumber(t.dir)
+    if not (from and crash and dir) or from < 0 or crash <= from or crash > 240 / STEP then return nil end
+    return { from = from, crash = crash, dir = dir % 360.0 }
 end
 
 -- ============================================
@@ -724,4 +821,14 @@ function Dyno.checkLook(t)
         end
     end
     return look
+end
+
+--- A car's tie-down from another game, checked: its straps (an eye's number each, and the car's end in the car's own
+--- space), where it sits along its bed and its height there. nil when its place does not check out or no strap does.
+---@return table|nil tie  { straps, along, carZ }
+function Dyno.checkTie(t)
+    if type(t) ~= 'table' then return nil end
+    local look = Dyno.checkLook({ tyre = 1, straps = t.straps, along = t.along, carZ = t.carZ })
+    if not look or not look.along or not look.carZ or #look.straps == 0 then return nil end
+    return { straps = look.straps, along = look.along, carZ = look.carZ }
 end

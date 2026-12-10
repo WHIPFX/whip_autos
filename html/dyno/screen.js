@@ -7,12 +7,15 @@
 //                                                                  spans, the turbo's psi (0: none)
 //   { type: 'trace', bay, points }                                 the run so far: a pull's [[rpm, hp, tq, psi, n2o], ...],
 //                                                                  a road run's [[seconds, mph, n2o], ...]
-//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o, mph, s }   the reading now; phase is spin, hold, build, pull,
-//                                                                  road or coast; mph and s (seconds from the launch) a
-//                                                                  road run's
-//   { type: 'end', bay, finished, incomplete, curve, peak }        a pull is over: curve is [[rpm, hp, tq, psi, n2o], ...],
-//                                                                  peak { hp, hpRpm, tq, tqRpm, psi }; incomplete: it was
-//                                                                  stopped short, its curve as far as its pull got
+//   { type: 'live', bay, phase, gear, rpm, hp, tq, psi, n2o, mph, s, shake }   the reading now; phase is spin, hold,
+//                                                                  build, pull, road, coast or crash (the emergency
+//                                                                  stop: the car came off the rollers); mph and s
+//                                                                  (seconds from the launch) a road run's; shake: the car
+//                                                                  is wobbling on the rollers
+//   { type: 'end', bay, finished, incomplete, crashed, curve, peak }   a pull is over: curve is [[rpm, hp, tq, psi, n2o],
+//                                                                  ...], peak { hp, hpRpm, tq, tqRpm, psi }; incomplete:
+//                                                                  it was stopped short, its curve as far as its pull
+//                                                                  got; crashed: its car came off the rollers
 //   { type: 'end', bay, finished, incomplete, points, road }       a road run is over: its readings, and road { times:
 //                                                                  [0-30, 0-60, 0-100 seconds | false], top mph, psi }
 //   { type: 'clear', bay }                                         nothing to show
@@ -24,7 +27,8 @@
     const POWER = '#ffd200', TORQUE = '#22a8ee', BOOST = '#f0468c', NAVY = '#081a45';
     const GRID = 'rgba(255, 255, 255, 0.1)', AXIS = 'rgba(255, 255, 255, 0.36)', MID = '#9fb0d6', TEXT = '#f4f7ff';
     const NITROUS = 'rgba(180, 140, 255, 0.2)', NITROUS_TEXT = '#c9b0ff';
-    const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', road: 'ROAD RUN', coast: 'COAST' };
+    const STATE = { spin: 'SPIN UP', hold: 'HOLD', build: 'SPOOLING', pull: 'PULL', road: 'ROAD RUN', coast: 'COAST', crash: 'E-STOP' };
+    const ENDED = { done: true, incomplete: true, crashed: true };
     const TRACE_MAX = 900;       // points of the run kept while it runs
     const MARKS = [30, 60, 100]; // a road run's, mph
 
@@ -319,7 +323,7 @@
     /** A road run's readings down the side: its time to each mark, as it reaches them. */
     function showRoad(v, s) {
         const el = v.el, live = s.live;
-        const ended = s.state === 'done' || s.state === 'incomplete';
+        const ended = ENDED[s.state] === true;
         const summary = s.curve && s.peak ? s.peak : null;
         const times = summary ? summary.times : markTimes(s.trace);
         const values = [el.hp, el.tq, el.psi], ats = [el.hpAt, el.tqAt, el.psiAt];
@@ -336,10 +340,16 @@
     /** A dyno's readings down the side of a cell. */
     function show(v, s) {
         const el = v.el, live = s.live, peak = s.peak;
-        const ended = s.state === 'done' || s.state === 'incomplete';
+        const ended = ENDED[s.state] === true;
         const done = ended && peak;
-        el.state.textContent = s.state === 'done' ? 'DONE' : s.state === 'incomplete' ? 'INCOMPLETE' : (STATE[s.state] || 'READY');
-        el.state.className = 'state' + (s.state === 'done' ? ' done' : s.state === 'incomplete' ? ' cut' : STATE[s.state] ? ' go' : '');
+        // the emergency stop, and the sheet after it, in red; a wobble in amber
+        const alarm = s.state === 'crash' || s.state === 'crashed';
+        const shake = !ended && !alarm && live && live.shake;
+        el.state.textContent = s.state === 'done' ? 'DONE' : s.state === 'incomplete' ? 'INCOMPLETE'
+            : s.state === 'crashed' ? 'CRASHED' : shake ? 'UNSTABLE' : (STATE[s.state] || 'READY');
+        el.state.className = 'state' + (s.state === 'done' ? ' done' : s.state === 'incomplete' ? ' cut'
+            : alarm ? ' alarm' : shake ? ' warn' : STATE[s.state] ? ' go' : '');
+        el.screen.classList.toggle('alarm', alarm);
         if (v.mode !== s.mode) {
             v.mode = s.mode;
             const side = SIDE[s.mode] || SIDE.power;
@@ -423,16 +433,17 @@
             }
         } else if (m.type === 'end') {
             s.live = null; s.trace = [];
+            const short = m.crashed ? 'crashed' : 'incomplete';
             if (s.mode === 'road' && m.finished && Array.isArray(m.points) && m.points.length > 1 && m.road) {
                 // a road run, played to its end or stopped short: its readings and its times
-                s.curve = m.points; s.peak = m.road; s.state = m.incomplete ? 'incomplete' : 'done';
+                s.curve = m.points; s.peak = m.road; s.state = m.incomplete ? short : 'done';
             } else if (s.mode !== 'road' && m.finished && m.curve && m.curve.length > 1 && m.peak) {
                 // played to its end, or stopped short: as far as its pull got, said to be incomplete
-                s.curve = m.curve; s.peak = m.peak; s.state = m.incomplete ? 'incomplete' : 'done';
+                s.curve = m.curve; s.peak = m.peak; s.state = m.incomplete ? short : 'done';
             } else if (m.incomplete) {
                 // stopped before its pull: nothing measured, and the run before stays dashed under it
                 if (s.curve) { s.last = s.curve; s.lastPeak = s.peak; }
-                s.curve = null; s.peak = null; s.state = 'incomplete';
+                s.curve = null; s.peak = null; s.state = short;
             } else {
                 // stopped: the run before it comes back as the one shown
                 s.curve = s.last; s.peak = s.lastPeak; s.last = null; s.lastPeak = null;

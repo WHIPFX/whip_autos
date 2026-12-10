@@ -9,7 +9,7 @@
 --   * the pop-up fan at the bed's front edge: it swings up as a run starts (flat where the car's nose is in its way),
 --     its rotors spin up, and once they have wound down after the run it folds away
 --   * the lead screw, turned as the carriage moves
---   * a strap hook on each strap's eye, while whip_rope has the run's straps out (it carries each strap's ratchet)
+--   * a strap hook on each strap's eye, while a car is tied down on the bed (whip_rope carries each strap's ratchet)
 -- Every game moves them for every run it shows (client/dyno_live.lua calls DynoParts.run each frame of one), so all
 -- see the same. Between runs nothing here runs: once the needles and the fan have settled, the loop stops.
 
@@ -253,8 +253,9 @@ end
 -- The straps' hooks
 -- ============================================
 
---- Where each strap's hook goes, on its eye bar, for the run's straps on this bed: DynoBay.fit's list. (The ratchet
---- rides on the strap itself, where it hangs: whip_rope carries it, CreateRope's attach in server/dyno.lua.)
+--- Where each strap's hook goes, on its eye bar, for the straps of the car tied down on this bed: DynoBay.fit's list.
+--- (The ratchet rides on the strap itself, where it hangs: whip_rope carries it, CreateRope's attach in
+--- server/dyno.lua.)
 local function strapParts(b, look)
     local list = {}
     local h = math.rad(b.heading)
@@ -270,12 +271,18 @@ local function strapParts(b, look)
     return list
 end
 
---- The run's straps' hooks on this bed, once a run, while whip_rope has its straps out.
-local function fitStraps(b, look)
+--- The hooks of the straps of the car tied down on this bed (client/dyno_tie.lua), while whip_rope has them out:
+--- `look` is its tie's ({ straps, along, carZ }), nil for none (the hooks go).
+---@param b table
+---@param look table|nil
+function DynoParts.straps(b, look)
     if b.strapsFor == look then return end
     b.strapsFor = look
-    if GetResourceState('whip_rope') ~= 'started' or type(look.straps) ~= 'table' or #look.straps == 0
-        or not look.along or not look.carZ then return end
+    if not look or GetResourceState('whip_rope') ~= 'started' or type(look.straps) ~= 'table' or #look.straps == 0
+        or not look.along or not look.carZ then
+        DynoBay.unfit(b)
+        return
+    end
     local list = strapParts(b, look)
     CreateThread(function() DynoBay.fit(b, list) end)
 end
@@ -284,8 +291,8 @@ end
 -- A run on a bed
 -- ============================================
 
---- A frame of a run on this bed: the needles follow its readings, the fan is up and running, the light is amber (red
---- once it is stopped short), and its straps have their hooks.
+--- A frame of a run on this bed: the needles follow its readings, the fan is up and running, and the light is amber
+--- (red once it is stopped short or the car came off the rollers).
 ---@param b table
 ---@param run table  Dyno.begin's, with its latest step in run.now
 ---@param look table  the run's (Dyno.checkLook's)
@@ -293,19 +300,16 @@ end
 function DynoParts.run(b, run, look, dt)
     b.running = true
     settling[b] = nil
-    DynoParts.light(b, run.cut and 'stop' or 'run')
-    fitStraps(b, look)
+    DynoParts.light(b, (run.cut or run.crash) and 'stop' or 'run')
     advance(b, readings(b, run, look), true, look.fan or FAN.standing, dt)
 end
 
 --- The run on this bed is over: green when it played to its end, red when it was stopped or ended short. The needles
---- fall back, the fan winds down and folds, and the hooks go with the straps.
+--- fall back and the fan winds down and folds.
 ---@param b table
 ---@param whole boolean
 function DynoParts.ended(b, whole)
     b.running = false
-    b.strapsFor = nil
-    DynoBay.unfit(b)
     DynoParts.light(b, whole and 'ready' or 'stop')
     settling[b] = true
     settle()

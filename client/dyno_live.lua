@@ -20,9 +20,10 @@ DynoLive = {}
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
 
 --- [key] = { id, by = the server id of the game running it, car = the model's, look, at = this game's time its clock
---- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, endStep, finished, netId;
---- while it is worked out here: sim, run, p = the next toggle, on = the bottle now, cutDone = the cut made, shown =
---- its start told to the screen, drawn = its end told; veh, wheels, light = another
+--- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, crashStep = the step its car
+--- came off the rollers before, wobble (Dyno.checkWobble's: a car not tied down), endStep, finished, netId;
+--- while it is worked out here: sim, run, p = the next toggle, on = the bottle now, cutDone, crashDone = the cut and
+--- the crash made, shown = its start told to the screen, drawn = its end told; veh, wheels, light = another
 --- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
 --- server's record of it once ended }
 local runs = {}
@@ -81,7 +82,7 @@ end
 local function catchUp(r, upTo)
     if not r.sim then
         r.sim = Dyno.begin(r.car, r.settings)
-        r.run, r.p, r.on, r.cutDone = r.sim.run, 1, false, false
+        r.run, r.p, r.on, r.cutDone, r.crashDone = r.sim.run, 1, false, false, false
     end
     local run, toggles = r.run, r.toggles
     while run.count < upTo do
@@ -95,9 +96,20 @@ local function catchUp(r, upTo)
             r.cutDone = true
             r.sim.cut()
         end
+        -- its car off the rollers: the emergency stop from that step on
+        if r.crashStep and not r.crashDone and k >= r.crashStep then
+            r.crashDone = true
+            r.sim.crash()
+        end
         if not r.sim.step(r.on) then return false end
     end
     return true
+end
+
+--- Is a run's car wobbling at its latest step: past its wobble's start, not stopped or off the rollers?
+local function wobbling(r, run)
+    local w = r.wobble
+    return w ~= nil and run.count >= w.from and not run.cut and not run.crash
 end
 
 --- Another game's run has ended here: its end told to the screen and the bed's parts, its car let go of, and the run
@@ -134,9 +146,14 @@ local function show(key, r, b, dt)
     if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
     local speed = now.roll * r.look.tyre
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
-    DynoParts.run(b, run, r.look, dt)       -- its gauges, its fan, its light and its straps' hooks
-    DynoScreen.live(key, run)
-    local veh = carOn(r)
+    DynoParts.run(b, run, r.look, dt)       -- its gauges, its fan and its light
+    DynoScreen.live(key, run, wobbling(r, run))
+    -- off the rollers: another game's car has its weight back here, and nothing more is set on it
+    if run.crash then
+        if r.veh then letGo(r) end
+        r.noCar = true
+    end
+    local veh = not r.noCar and carOn(r) or nil
     if veh then
         for _, w in ipairs(r.wheels) do DynoWheels.spin(veh, w.index, r.look.spin * speed / w.radius) end
         SetVehicleCurrentRpm(veh, now.r + 0.0)
@@ -199,6 +216,7 @@ local function recordOf(info)
         id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
         settings = type(info.settings) == 'table' and info.settings or nil,     -- the server's, as the run claimed its dyno
         at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), cutStep = tonumber(info.cutStep),
+        crashStep = tonumber(info.crashStep), wobble = Dyno.checkWobble(info.wobble),
         endStep = tonumber(info.endStep), finished = info.finished == true, netId = tonumber(info.netId),
     }
 end
@@ -218,8 +236,10 @@ local function set(key, info)
 
     if old and old.own then
         if valid and info.by == me() and (old.id == nil or old.id == info.id) then
-            -- the server's word on this game's own run: kept for when it has ended
+            -- the server's word on this game's own run: whether its car wobbles (the rig asks: DynoLive.wobbleOf),
+            -- and kept for when it has ended
             old.id = info.id
+            old.wobble = old.wobble or Dyno.checkWobble(info.wobble)
             if info.endStep then
                 old.final = info
                 if old.ended then adopt(key, old) end
@@ -239,6 +259,10 @@ local function set(key, info)
         if not old.cutStep and tonumber(info.cutStep) then
             old.cutStep = tonumber(info.cutStep)
             if old.run and old.run.count >= old.cutStep then old.sim, old.run, old.drawn = nil, nil, false end
+        end
+        if not old.crashStep and tonumber(info.crashStep) then
+            old.crashStep = tonumber(info.crashStep)
+            if old.run and old.run.count >= old.crashStep then old.sim, old.run, old.drawn = nil, nil, false end
         end
         local toggles = togglesOf(info)
         if #toggles > #old.toggles then
@@ -309,6 +333,7 @@ local function fetch()
             set(key, type(info) == 'table' and info or nil)
             if type(list.settings) == 'table' then keepSettings(key, list.settings[key]) end
         end
+        DynoTie.set(list.ties)      -- the cars tied down (client/dyno_tie.lua)
     end)
 end
 
@@ -323,6 +348,15 @@ function DynoLive.wake()
         if not r.own then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
     end
     loop()
+end
+
+--- The wobble the server picked for this game's own run on the dyno `key` (a car not tied down), once it has said:
+--- Dyno.checkWobble's, or nil.
+---@param key string
+---@return table|nil
+function DynoLive.wobbleOf(key)
+    local r = runs[key]
+    return r and r.own and r.wobble or nil
 end
 
 --- Is a run going on the dyno `key`, on this game's word?

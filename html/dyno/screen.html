@@ -93,6 +93,20 @@ html, body {
 .state.go { background: var(--power); color: #131313; }
 .state.done { background: #2fd27a; color: #06200f; }
 .state.cut { background: #f5a524; color: #241500; }
+/* a car wobbling on the rollers, and the emergency stop once it came off them */
+.state.warn { background: #f5a524; color: #241500; animation: pulse 0.5s ease-in-out infinite; }
+.state.alarm { background: #ff2d3d; color: #fff; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.screen::after {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(255, 30, 45, 0.25) 0%, rgba(255, 30, 45, 0.6) 100%);
+}
+.screen.alarm::after { animation: alarm 0.5s ease-in-out 8; }
+@keyframes alarm { 50% { opacity: 1; } }
 
 .tile {
     position: relative;
