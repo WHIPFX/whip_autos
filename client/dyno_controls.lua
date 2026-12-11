@@ -85,7 +85,9 @@ end
 local function ecuAt(ctx)
     local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
     local veh = b and b.place and DynoBay.carOn(b)
-    return veh ~= nil and type(Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)) == 'table'
+    if not veh then return false end
+    local tune = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)   -- a local first: nil arrives as no value
+    return type(tune) == 'table'
 end
 
 --- The stand's ECU program, on the car on its dyno.

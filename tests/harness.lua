@@ -104,9 +104,31 @@ G.DoesEntityExist = function() return true end
 --- whip_core's and whip_rope's exports: each test fills in what it calls. Called as exports.res:Name(...), so the
 --- first argument is the table itself.
 H.core, H.rope = {}, {}
+
+--- An export's answer as FiveM hands it back: cut at the first nil, so a nil alone arrives as no value (and
+--- `type(exports.res:Name())` throws, as it does in game).
+local function asExported(...)
+    local out = table.pack(...)
+    for i = 1, out.n do
+        if out[i] == nil then return table.unpack(out, 1, i - 1) end
+    end
+    return ...
+end
+
+--- A resource's exports as a file sees them: each stub the test filled in (looked up at the call, as tests replace
+--- H.core whole), its answer passed through asExported.
+local function exportsOf(stubs)
+    return setmetatable({}, { __index = function(_, name)
+        local fn = stubs()[name]
+        if fn == nil then return nil end
+        return function(...) return asExported(fn(...)) end
+    end })
+end
+local coreExports = exportsOf(function() return H.core end)
+local ropeExports = exportsOf(function() return H.rope end)
 G.exports = setmetatable({}, { __index = function(_, res)
-    if res == 'whip_core' then return H.core end
-    if res == 'whip_rope' then return H.rope end
+    if res == 'whip_core' then return coreExports end
+    if res == 'whip_rope' then return ropeExports end
     return {}
 end })
 
@@ -123,7 +145,7 @@ G.Whip = {
         OnVehicleDataChanged = function(_, key, fn) H.dataListeners[key] = fn return true end,
     }, {
         -- anything else a file calls through Whip.core: whip_core's export of that name (H.core)
-        __index = function(_, name) return H.core[name] end,
+        __index = function(_, name) return coreExports[name] end,
     }),
 }
 

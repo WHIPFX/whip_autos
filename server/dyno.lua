@@ -193,7 +193,8 @@ local billing = false
 local function bottleTake(vehicleId, seconds)
     if seconds == 0 or exports.whip_core:HasVehicleStat(vehicleId, 'nitro') ~= true then return end
     local amount = seconds * PowerNitrous.burnPerSec
-    local left = (tonumber(exports.whip_core:GetVehicleStat(vehicleId, 'nitro')) or 0) - amount
+    local had = exports.whip_core:GetVehicleStat(vehicleId, 'nitro')   -- a local first: nil arrives as no value
+    local left = (tonumber(had) or 0) - amount
     if left <= 0.01 then
         exports.whip_core:ClearVehicleStat(vehicleId, 'nitro')
     else
@@ -342,7 +343,8 @@ local function settingsFor(place, vehicleId)
     local s = settings[place] or NO_SETTINGS
     local bottle = 0.0
     if s.nosRpm > 0 and exports.whip_core:HasVehicleStat(vehicleId, 'nitro') == true then
-        bottle = (tonumber(exports.whip_core:GetVehicleStat(vehicleId, 'nitro')) or 0) / PowerNitrous.burnPerSec
+        local had = exports.whip_core:GetVehicleStat(vehicleId, 'nitro')   -- a local first: nil arrives as no value
+        bottle = (tonumber(had) or 0) / PowerNitrous.burnPerSec
     end
     return { buildBoost = s.buildBoost, nosRpm = s.nosRpm, bottle = bottle, road = s.road == true }
 end
