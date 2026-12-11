@@ -169,7 +169,7 @@ Whip.configPage({ label = 'Autos', groups = {
         { key = 'Dyno.Stands', type = 'bool', label = 'The dynos stand',
           help = 'Three dynos, each with its ramps and a screen on a stand ahead of it, at the places below. Each player\'s game makes them when they come near. Every dyno takes any car: it drives whichever axles the car does.' },
         { key = 'Dyno.RwdCoords', type = 'vec3', here = true, limits = WORLD, label = 'Dyno 1',
-          help = 'The middle of the bed. The floor under it is found, so standing there is near enough. A bed is 3.1 m wide and 4.7 m long, with 2.4 m of ramps behind it and its stand 3.5 m ahead of its middle. /whiplashdyno bed tries a place out and prints it to F8.' },
+          help = 'The middle of the bed. The floor under it is found, so standing there is near enough. A bed is 3.2 m wide and 4.7 m long, with 2.4 m of ramps behind it and its stand 3.5 m ahead of its middle. /whiplashdyno bed tries a place out and prints it to F8.' },
         { key = 'Dyno.RwdHeading', type = 'number', min = 0, max = 360, unit = '°', label = 'Dyno 1: facing', help = 'The way a car on it faces.' },
         { key = 'Dyno.AwdCoords', type = 'vec3', here = true, limits = WORLD, label = 'Dyno 2' },
         { key = 'Dyno.AwdHeading', type = 'number', min = 0, max = 360, unit = '°', label = 'Dyno 2: facing' },

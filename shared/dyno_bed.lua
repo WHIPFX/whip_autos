@@ -13,7 +13,7 @@ DynoBed.TOP = 0.44
 --- The bed's prop.
 DynoBed.MODEL = 'whip_dyno_awd'
 --- A drum: its own prop, turned by the rig. `halfFace` is half the width a tyre can run on.
-DynoBed.DRUM = { model = 'whip_dyno_drum', radius = 0.20, axisZ = 0.24, halfFace = 1.15 }
+DynoBed.DRUM = { model = 'whip_dyno_drum', radius = 0.20, axisZ = 0.24, halfFace = 1.30 }
 --- A drum's brake rotors, one at each end of its shaft: one prop on every drum, its origin the drum's, moving and
 --- turning with it (the carriage's rides with the carriage). Their 24 vanes repeat every 15 degrees, so they turn at
 --- most `most` degrees a frame or are seen turning backwards.
@@ -111,8 +111,8 @@ DynoBed.STRAP = {
 do
     local Z = 0.499
     for _, y in ipairs({ -2.08, -1.05, -0.45, 0.08 }) do     -- the rear half only: the front axle rides the carriage
-        DynoBed.STRAP.eyes[#DynoBed.STRAP.eyes + 1] = vector3(-1.36, y, Z)
-        DynoBed.STRAP.eyes[#DynoBed.STRAP.eyes + 1] = vector3(1.36, y, Z)
+        DynoBed.STRAP.eyes[#DynoBed.STRAP.eyes + 1] = vector3(-1.51, y, Z)
+        DynoBed.STRAP.eyes[#DynoBed.STRAP.eyes + 1] = vector3(1.51, y, Z)
     end
 end
 
