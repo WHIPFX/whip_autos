@@ -65,14 +65,13 @@ function Session.revving() return frozen end
 
 -- Network control
 
---- Network control of the car through TakeVehicleControl; mod natives silently do nothing without it.
+--- Network control of the visit's car; mod natives silently do nothing without it.
 ---@param veh number
----@param attempts number|nil
+---@param attempts integer|nil
 ---@return boolean
 local function takeControl(veh, attempts)
     -- The world builder's copy is this game's own: nobody else has it to take.
-    if builder or NetworkHasControlOfEntity(veh) then return true end
-    return Whip.core:TakeVehicleControl({ entity = veh }, { attempts = attempts or 3, wait = 600 }) == true
+    return builder or AutosTakeControl(veh, attempts or 3, 600)
 end
 
 -- Opening and closing
@@ -251,7 +250,7 @@ local function revWhileHeld(veh)
     revLoop = true
     CreateThread(function()
         local ok, err = pcall(function()
-            local quick = tonumber(GetVehicleHandlingFloat(veh, 'CHandlingData', 'fDriveInertia')) or 1.0
+            local quick = tonumber(AutosHandling(veh, 'fDriveInertia')) or 1.0
             quick = math.max(0.3, math.min(3.0, quick))
             local r = math.max(IDLE_REVS, GetVehicleCurrentRpm(veh))
             local last = GetGameTimer()
@@ -260,8 +259,7 @@ local function revWhileHeld(veh)
                 local now = GetGameTimer()
                 local dt = math.min(0.1, (now - last) / 1000.0)
                 last = now
-                local running = GetIsVehicleEngineRunning(veh)
-                if running == true or running == 1 then
+                if AutosYes(GetIsVehicleEngineRunning(veh)) then
                     local pedal = GetControlNormal(0, ACCELERATE)
                     local want = IDLE_REVS + (1.0 - IDLE_REVS) * pedal
                     if r < want then

@@ -14,8 +14,8 @@
 --     stand.
 --   * The browser is made when a cell is first wanted and given back IDLE_MS after the last one went. What each
 --     dyno's screen was told is kept, and told again to a browser made later.
---   * The page is told only what changed: a run starting, its reading LIVE_MS apart, its end, which dyno is in which
---     cell.
+--   * The page is told only what changed: a run starting, its reading LIVE_MS apart with what its trace has gained
+--     since the last, its end, which dyno is in which cell. It draws what it is told and works nothing out.
 --   * Drawn only on the stands this player is within RANGE of.
 
 DynoScreen = {}
@@ -57,23 +57,32 @@ local still = nil
 local stands = {}
 --- The render targets in use: [name] = { id, users }. Two stands of one face model share one.
 local targets = {}
---- What each dyno's screen was told, as JSON, to tell a browser made later: [key] = { start, finish, stale =
---- its pull so far is to be told again: its screen has just come into view, or the browser has just come up; n = the
---- run's number on the page, id = its server id (nil: this game's own, not yet known) }. No entry: it stands ready.
+--- What each dyno's screen was told: [key] = { start, finish = its run's start and end (JSON), told again to a browser
+--- made later; n = the run's number on the page, id = its server id (nil: this game's own, not yet known); run = the
+--- run whose readings it is being told, sent = how many of that run's trace the page has, liveAt = when it was last
+--- told its reading }. No entry: it stands ready.
 local told = {}
 --- The dynos whose car is being tuned (client/dyno_ecu.lua: the ECU program on its screen): [key] = { open = how the
---- program opened (JSON), state = everything changed since (merged), curves = the preview (JSON), cursor = { x, y } }.
---- A dyno being tuned wants a cell as one with a run does, and a browser made later is told it all again.
+--- program opened (JSON), state = everything changed since (merged), curves = the preview (JSON), cursor = where the
+--- cursor is (JSON) }. A dyno being tuned wants a cell as one with a run does, and a browser made later is told it all
+--- again.
 local tunes = {}
 local runs = 0          -- runs numbered as they start here
 --- Which dyno is in which cell: [key] = cell, and the cells' dynos as the page was last told.
 local cellOf, sentCells = {}, nil
-local liveAt = {}
 local drawing = false
 --- The game's own screen as a render target: drawing goes back to it after the stands' faces. It never changes.
 local screenId = GetDefaultScriptRendertargetRenderId()
 
-local function round(v) return math.floor(v * 10 + 0.5) / 10 end
+local tenth = Dyno.tenth
+local function hundredth(v) return math.floor(v * 100 + 0.5) / 100 end
+
+--- A message for the page about the dyno `key`, as JSON: `fields`, with its type and its dyno.
+local function message(kind, key, fields)
+    local msg = { type = kind, bay = key }
+    for k, v in pairs(fields) do msg[k] = v end
+    return json.encode(msg)
+end
 
 --- The browser given back.
 local function release()
@@ -123,20 +132,14 @@ local function ensure()
         up = true
         local function tellAll()
             for _, t in pairs(told) do
-                if t.start then SendDuiMessage(made, t.start) end
-                if t.finish then SendDuiMessage(made, t.finish) else t.stale = true end
+                SendDuiMessage(made, t.start)
+                if t.finish then SendDuiMessage(made, t.finish) else t.sent = 0 end
             end
             for key, t in pairs(tunes) do
                 SendDuiMessage(made, t.open)
-                if next(t.state) then
-                    local st = { type = 'tuneState', bay = key }
-                    for k, v in pairs(t.state) do st[k] = v end
-                    SendDuiMessage(made, json.encode(st))
-                end
+                if next(t.state) then SendDuiMessage(made, message('tuneState', key, t.state)) end
                 if t.curves then SendDuiMessage(made, t.curves) end
-                if t.cursor then
-                    SendDuiMessage(made, ('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, t.cursor[1], t.cursor[2]))
-                end
+                if t.cursor then SendDuiMessage(made, t.cursor) end
             end
             sentCells = nil
             sendCells()
@@ -266,9 +269,9 @@ local function lookAround()
         end
         if i >= #CELLS then break end
     end
-    -- a dyno just come into a cell: its readings were not sent while it had none, so its pull so far is told again
+    -- a dyno just come into a cell: it was sent nothing while it had none, so its next reading brings the whole run so far
     for key in pairs(cellOf) do
-        if not was[key] and told[key] and not told[key].finish then told[key].stale = true end
+        if not was[key] and told[key] then told[key].sent = 0 end
     end
     if #wanted > 0 then
         wantedAt = GetGameTimer()
@@ -342,10 +345,10 @@ function DynoScreen.start(key, run, car, id)
     local t = told[key]
     if id ~= nil and t and t.id == id then return end
     runs = runs + 1
-    local start = json.encode({ type = 'start', bay = key, n = runs, mode = run.mode == 'road' and 'road' or 'power',
-                                from = run.rpmFrom, to = run.rpmTo, turbo = car.turbo and car.turbo.psi or 0 })
-    told[key] = { start = start, stale = true, n = runs, id = id }
-    liveAt[key] = 0
+    local road = run.mode == 'road'
+    local start = message('start', key, { n = runs, mode = road and 'road' or 'power', from = run.rpmFrom, to = run.rpmTo,
+                                          turbo = car.turbo and car.turbo.psi or 0, marks = road and Dyno.ROAD_MARKS or nil })
+    told[key] = { start = start, n = runs, id = id, sent = 0, liveAt = 0 }
     send(start)
 end
 
@@ -358,69 +361,58 @@ function DynoScreen.ended(key, id)
     return id ~= nil and t ~= nil and t.id == id and t.finish ~= nil
 end
 
---- Is the dyno `key`'s pull so far to be told again (DynoScreen.trace)? Only while its screen is in a cell of a
---- browser that is up.
----@param key string
----@return boolean
-function DynoScreen.stale(key)
-    local t = told[key]
-    return t ~= nil and t.stale == true and cellOf[key] ~= nil and dui ~= nil and up
-end
-
---- A pull's readings (its trace) as the page takes them: [[rpm, hp, tq, psi, n2o], ...].
-local function pullPoints(tr)
-    local points = {}
-    for n = 1, tr.count do
-        points[n] = { math.floor(tr.rpm[n] + 0.5), round(tr.hp[n]), round(tr.tq[n]), round(tr.psi[n]), tr.nitrous[n] and 1 or 0 }
+--- A run's readings (its trace) from the `from`th on, as the page takes them: a pull's [[rpm, hp, tq, psi, n2o], ...], a
+--- road run's [[seconds, mph, n2o], ...].
+local function pointsOf(run, from)
+    local tr, road, points = run.trace, run.mode == 'road', {}
+    for n = from, tr.count do
+        local n2o = tr.nitrous[n] and 1 or 0
+        points[#points + 1] = road and { hundredth(tr.t[n]), tenth(tr.mph[n]), n2o }
+            or { math.floor(tr.rpm[n] + 0.5), tenth(tr.hp[n]), tenth(tr.tq[n]), tenth(tr.psi[n]), n2o }
     end
     return points
 end
 
---- A road run's readings (its trace) as the page takes them: [[seconds, mph, n2o], ...].
-local function roadPoints(tr)
-    local points = {}
-    for n = 1, tr.count do
-        points[n] = { math.floor(tr.t[n] * 100 + 0.5) / 100, round(tr.mph[n]), tr.nitrous[n] and 1 or 0 }
+--- A road run's seconds to each of Dyno.ROAD_MARKS so far, as the page takes them: false for one not reached.
+local function timesOf(run)
+    local times = {}
+    for i, mark in ipairs(Dyno.ROAD_MARKS) do
+        local secs = run.road[mark]
+        times[i] = secs and hundredth(secs) or false
     end
-    return points
+    return times
 end
 
---- The pull so far (run.trace) told again: for a screen that has just come into view, or a browser that has just
---- come up.
----@param key string
----@param run table
-function DynoScreen.trace(key, run)
-    local t = told[key]
-    if not t then return end
-    t.stale = false
-    local tr = run.trace
-    if tr.count == 0 then return end
-    send(json.encode({ type = 'trace', bay = key, points = run.mode == 'road' and roadPoints(tr) or pullPoints(tr) }))
-end
-
--- The reading now, made in place: no table and encoder ten times a second for each dyno. The keys are the dynos' own
--- (DynoBed.KEYS) and the phases PHASE's, so nothing in it needs escaping. `mph` and `s` (seconds from the launch) are
--- a road run's; `shake` says the car is wobbling.
+-- The reading now, made in place: it is sent ten times a second for each dyno. The keys are the dynos' own
+-- (DynoBed.KEYS) and the phases PHASE's, so nothing in it needs escaping. `mph` is a road run's; `shake` says the car is
+-- wobbling. Its last `%s` is more fields, or nothing: what the trace has gained, and a road run's times.
 local LIVE = '{"type":"live","bay":"%s","phase":"%s","gear":%d,"rpm":%d,"hp":%.1f,"tq":%.1f,"psi":%.1f,"n2o":%s,'
-    .. '"mph":%.1f,"s":%.2f,"shake":%s}'
+    .. '"mph":%.1f,"shake":%s%s}'
 
---- The run's latest reading on the dyno `key`, at most every LIVE_MS. `shake`: its car is wobbling on the rollers.
+--- The run's latest reading on the dyno `key`, at most every LIVE_MS while its screen is in a cell, with the readings its
+--- trace has gained since the last: the whole trace so far for a screen just come into view, a browser just come up, or a
+--- run worked out again. `shake`: its car is wobbling on the rollers.
 ---@param key string
 ---@param run table
 ---@param shake boolean|nil
 function DynoScreen.live(key, run, shake)
-    if not (dui and up and cellOf[key]) then return end
+    local t = told[key]
+    if not (t and dui and up and cellOf[key]) then return end
     local at = GetGameTimer()
-    if at - (liveAt[key] or 0) < LIVE_MS then return end
-    liveAt[key] = at
-    local now = run.now
+    if at - t.liveAt < LIVE_MS then return end
+    t.liveAt = at
+    if t.run ~= run then t.run, t.sent = run, 0 end
+    local now, has, more = run.now, t.sent, ''
+    t.sent = run.trace.count
+    if t.sent > has then more = (',"has":%d,"points":%s'):format(has, json.encode(pointsOf(run, has + 1))) end
+    if run.mode == 'road' then more = more .. ',"times":' .. json.encode(timesOf(run)) end
     send(LIVE:format(key, PHASE[now.phase] or '', now.gear, math.floor(now.rpm + 0.5), now.hp, now.tq, now.psi,
-        now.nitrous and 'true' or 'false', now.mph or 0.0, now.since or 0.0, shake and 'true' or 'false'))
+        now.nitrous and 'true' or 'false', now.mph or 0.0, shake and 'true' or 'false', more))
 end
 
 --- The run on the dyno `key` is over: its curve and its peaks, when it was played to its end, or as far as its pull
 --- got when it was stopped short (run.cut: the sheet says it is incomplete) or its car came off the rollers
---- (run.crash: the sheet says so); a road run's times to its marks the same way. They stay on its stand.
+--- (run.crash: the sheet says so); a road run's readings and its times to its marks the same way. They stay on its stand.
 ---@param key string
 ---@param run table  finished (its curve and peaks worked out)
 ---@param finished boolean
@@ -428,27 +420,19 @@ function DynoScreen.finish(key, run, finished)
     local t = told[key]
     if not t then return end
     local short = run.cut ~= nil or run.crash ~= nil or run.capped == true
-    local msg = { type = 'end', bay = key, n = t.n, finished = false, incomplete = short or nil,
-                  crashed = run.crash ~= nil or nil }
-    local peak = run.peak
-    if run.mode == 'road' then
-        -- the road run: its times to each mark (false: not reached) and its readings, as far as it got
-        if (finished or short) and run.road and run.trace.count > 1 then
-            local times = {}
-            for i, m in ipairs(Dyno.ROAD_MARKS) do
-                local secs = run.road[m]
-                times[i] = secs and math.floor(secs * 100 + 0.5) / 100 or false
-            end
-            msg.finished, msg.points = true, roadPoints(run.trace)
-            msg.road = { times = times, top = round(run.road.top), psi = round(peak and peak.psi or 0) }
+    local msg = { n = t.n, finished = false, incomplete = short or nil, crashed = run.crash ~= nil or nil }
+    if finished or short then
+        local points, peak = {}, nil
+        if run.mode == 'road' then
+            points, peak = pointsOf(run, 1), { times = timesOf(run), top = tenth(run.road.top) }
+        elseif run.curve and #run.curve > 1 then
+            for n, p in ipairs(run.curve) do points[n] = { p.rpm, tenth(p.hp), tenth(p.tq), tenth(p.psi), p.nitrous and 1 or 0 } end
+            local hp, tq = run.peak.hp, run.peak.tq
+            peak = { hp = tenth(hp.hp), hpRpm = hp.rpm, tq = tenth(tq.tq), tqRpm = tq.rpm, psi = tenth(run.peak.psi) }
         end
-    elseif (finished or short) and peak and peak.hp and peak.tq and run.curve and #run.curve > 1 then
-        local curve = {}
-        for n, p in ipairs(run.curve) do curve[n] = { p.rpm, round(p.hp), round(p.tq), round(p.psi), p.nitrous and 1 or 0 } end
-        msg.finished, msg.curve = true, curve
-        msg.peak = { hp = round(peak.hp.hp), hpRpm = peak.hp.rpm, tq = round(peak.tq.tq), tqRpm = peak.tq.rpm, psi = round(peak.psi) }
+        if #points > 1 then msg.finished, msg.points, msg.peak = true, points, peak end
     end
-    t.finish, t.stale = json.encode(msg), false
+    t.finish, t.run = message('end', key, msg), nil
     send(t.finish)
 end
 
@@ -457,7 +441,7 @@ end
 function DynoScreen.clear(key)
     if not told[key] then return end
     told[key] = nil
-    send(json.encode({ type = 'clear', bay = key }))
+    send(message('clear', key, {}))
 end
 
 -- ============================================
@@ -466,25 +450,24 @@ end
 -- The page draws the program in the dyno's cell in place of its run (html/dyno/screen.js: tune, tuneState, tuneCurves,
 -- tuneCursor). It only paints: what it shows is all said here.
 
---- The ECU program opens on the dyno `key`'s screen: `info` is { car, maxPoints, layout, sliders }.
+--- The ECU program opens on the dyno `key`'s screen: `info` is { car, maxPoints, layout, sliders, steps }.
 ---@param key string
 ---@param info table
 function DynoScreen.tuneOpen(key, info)
-    local msg = { type = 'tune', bay = key, open = true }
-    for k, v in pairs(info) do msg[k] = v end
-    tunes[key] = { open = json.encode(msg), state = {} }
+    info.open = true
+    tunes[key] = { open = message('tune', key, info), state = {} }
     send(tunes[key].open)
 end
 
---- What the program shows changed: any of { values, focus, hover, pressed, points, changes, over, dirty, status, view }.
+--- What the program shows changed: any of { values, labels, focus, hover, pressed, points, changes, over, dirty, status,
+--- view }.
 ---@param key string
 ---@param st table
 function DynoScreen.tuneState(key, st)
     local t = tunes[key]
     if not t then return end
-    local msg = { type = 'tuneState', bay = key }
-    for k, v in pairs(st) do t.state[k], msg[k] = v, v end
-    send(json.encode(msg))
+    for k, v in pairs(st) do t.state[k] = v end
+    send(message('tuneState', key, st))
 end
 
 --- The preview: the car's pull without the tune and with it ({ rpm, stockHp, stockTq, tuneHp, tuneTq }).
@@ -493,26 +476,19 @@ end
 function DynoScreen.tuneCurves(key, curves)
     local t = tunes[key]
     if not t then return end
-    local msg = { type = 'tuneCurves', bay = key }
-    for k, v in pairs(curves) do msg[k] = v end
-    t.curves = json.encode(msg)
+    t.curves = message('tuneCurves', key, curves)
     send(t.curves)
 end
 
---- The operator's cursor, in the program's pixels (nil: hidden). Made in place: it moves often.
+--- The operator's cursor, in the program's pixels. Made in place: it moves often.
 ---@param key string
----@param x number|nil
----@param y number|nil
+---@param x number
+---@param y number
 function DynoScreen.tuneCursor(key, x, y)
     local t = tunes[key]
     if not t then return end
-    if x and y then
-        t.cursor = { math.floor(x), math.floor(y) }
-        send(('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, t.cursor[1], t.cursor[2]))
-    else
-        t.cursor = nil
-        send(('{"type":"tuneCursor","bay":"%s","x":null,"y":null}'):format(key))
-    end
+    t.cursor = ('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, math.floor(x), math.floor(y))
+    send(t.cursor)
 end
 
 --- Up close on the dyno `key`'s screen (this player tunes there), or no longer (nil): the browser is made again at
@@ -535,7 +511,7 @@ end
 function DynoScreen.tuneClose(key)
     if not tunes[key] then return end
     tunes[key] = nil
-    send(json.encode({ type = 'tune', bay = key, open = false }))
+    send(message('tune', key, { open = false }))
 end
 
 --- The dyno `key`'s screen in the world, for a camera to frame it: its middle, the way it faces (out of the picture),

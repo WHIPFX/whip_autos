@@ -19,7 +19,7 @@ shared_script 'shared/power.lua'      -- the turbo, nitrous and vehicle-class se
 shared_script 'shared/ecu.lua'        -- the ECU's tune: its sliders and what each trades; after tuning.lua and power.lua
 shared_script 'shared/dyno.lua'       -- the dyno's model: a run worked out from a car's figures; after tuning.lua and power.lua
 shared_script 'shared/dyno_bed.lua'   -- the dyno bed's measurements, where a car sits on it, and what a game says of it; after tuning.lua
-shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config.lua and power.lua
+shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config.lua, power.lua and ecu.lua
 shared_script 'shared/goals.lua'      -- the Director's Customise Vehicle goal
 shared_script 'shared/director.lua'   -- the Director's Force Open Whiplash task
 
@@ -59,8 +59,8 @@ client_scripts {
     'client/dyno_controls.lua', -- starting and stopping a run: the F1 wheel, and the red button on each screen stand
     'client/dyno_ecu.lua',  -- tuning a car's ECU on a dyno's screen
     'client/dev.lua',       -- /whiplash* developer commands, not part of the shop
-    'client/dyno_calibrate.lua', -- /whiplashdyno calibrate: timed runs in game the road run's 0-30, 0-60 and 0-100 are fitted to, a developer tool
     'client/dyno_test.lua', -- /whiplashdyno: a dyno run and the dyno's test bench, a developer tool; after dyno.lua
+    'client/dyno_calibrate.lua', -- /whiplashdyno calibrate: timed runs in game the road run's 0-30, 0-60 and 0-100 are fitted to; after dyno_test.lua
     -- power
     'client/power/handling.lua',    -- the turbo's and nitrous's torque on the car
     'client/power/turbo.lua',

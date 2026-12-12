@@ -16,9 +16,11 @@
 --   road    the road run worked out for the car (0-30, 0-60 and 0-100 mph), as the dyno's Road run setting runs it
 --   pull    a flat-out run you drive, recorded: how the push falls away toward the limiter, gear by gear. With a
 --           gear (pull 2), the car is kept from changing up past it, so it runs to the limiter in that gear.
+--   calibrate   the cars the road run is fitted to, timed down a straight (client/dyno_calibrate.lua)
 -- Nothing here is part of the shop, and none of it runs until typed.
 
 local ENGINE_SLOT, TURBO_SLOT = 11, PowerTurbo.GTA_SLOT      -- GTA's mod slots: engine upgrades, and its own turbo part
+local yes, handling = AutosYes, AutosHandling
 local GRAVITY = 9.81
 local ACCELERATE = 71                      -- INPUT_VEH_ACCELERATE
 
@@ -40,20 +42,17 @@ local function notify(text, kind)
     Whip.core:Notify(text, kind or 'info', 8000)
 end
 
---- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
-local function yes(v) return v == true or v == 1 end
-
-local function handling(veh, field)
-    return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
-end
-
 -- ============================================
 -- One test at a time, and one way out
 -- ============================================
 
-local busy = nil          -- the test under way: 'run' | 'read' | 'revs' | 'wheels' | 'pull'
+local busy = nil          -- the test under way: 'read' | 'gears' | 'road' | 'pull' | 'run' | 'bed' | 'calibrate'
 local stopAsked = false
 local undo = {}           -- what to put back when the test ends, last change first
+
+--- Something to put back when the test under way ends, however it ends.
+---@param fn function  never waits
+local function putBack(fn) undo[#undo + 1] = fn end
 
 --- Ends the test: everything it changed goes back. Every exit comes here; safe to call twice, and it never waits.
 local function finish()
@@ -62,25 +61,41 @@ local function finish()
     busy, stopAsked = nil, false
 end
 
---- Runs one test in its own thread, on the car this player drives.
+--- Is no test under way? The player is told of one that is.
+---@return boolean
+local function free()
+    if busy then notify(('The %s test is still running: /whiplashdyno stop ends it'):format(busy), 'error') end
+    return busy == nil
+end
+
+--- A test started in its own thread, with what it takes (after `free`).
+local function start(name, fn, ...)
+    busy, stopAsked = name, false
+    local args = table.pack(...)
+    CreateThread(function()
+        local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+        if not ok then say('the %s test stopped on an error: %s', name, tostring(err)) end
+        finish()
+    end)
+end
+
+--- Runs one test on the car this player drives.
 local function run(name, fn, ...)
-    if busy then
-        notify(('The %s test is still running: /whiplashdyno stop ends it'):format(busy), 'error')
-        return
-    end
+    if not free() then return end
     local veh = AutosDrivenCar()
     if not veh then
         notify('Drive the car you want to test', 'error')
         return
     end
-    busy, stopAsked = name, false
-    local args = { ... }
-    CreateThread(function()
-        local ok, err = pcall(fn, veh, table.unpack(args))
-        if not ok then say('the %s test stopped on an error: %s', name, tostring(err)) end
-        finish()
-    end)
+    start(name, fn, veh, ...)
 end
+
+--- What a test in a file of its own takes from this one (client/dyno_calibrate.lua).
+DynoTest = { ENGINE_SLOT = ENGINE_SLOT, has = has, notify = notify, putBack = putBack }
+
+--- Has the test under way been asked to stop?
+---@return boolean
+function DynoTest.stopping() return stopAsked end
 
 --- Is the test still wanted: not stopped, the car still there and still driven, by a driver alive?
 local function going(veh)
@@ -92,13 +107,17 @@ end
 -- read: what the game says the engine is
 -- ============================================
 
-local function gearRatios(veh)
-    if not (has('GetVehicleHighGear') and has('GetVehicleGearRatio')) then return nil, {} end
-    local high, ratio = GetVehicleHighGear(veh), {}
-    if type(high) ~= 'number' then return nil, {} end
-    for g = 1, high do ratio[g] = GetVehicleGearRatio(veh, g) end
-    return high, ratio
+--- A gearbox's ratios (GearboxRead's) written out, first to top.
+---@param box table
+---@param fmt string  how each is written
+---@param between string|nil  between them: ', ' for nil
+---@return string
+local function ratiosOf(box, fmt, between)
+    local parts = {}
+    for g, r in ipairs(box.ratio) do parts[g] = fmt:format(r) end
+    return table.concat(parts, between or ', ')
 end
+DynoTest.ratiosOf = ratiosOf
 
 local function testRead(veh)
     say('--- read ---')
@@ -117,12 +136,8 @@ local function testRead(veh)
         handling(veh, 'fInitialDragCoeff'))
     say('the model\'s own drive force: %.4f', GetVehicleModelAcceleration(model))
 
-    local high, ratio = gearRatios(veh)
-    if high then
-        local parts = {}
-        for g = 1, high do parts[g] = ('%d: %.3f'):format(g, ratio[g]) end
-        say('gears %d, ratios %s', high, table.concat(parts, '  '))
-    end
+    local box = GearboxRead(veh)
+    if box then say('gears %d, ratios %s', box.high, ratiosOf(box, '%.3f')) end
 
     -- what whip_autos has on it (a local first: nil through an export arrives as no value)
     local engine = Whip.core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY)
@@ -142,15 +157,15 @@ local function testRead(veh)
     local vehicleId = Whip.core:GetVehicleId(veh)
     if vehicleId then
         Whip.core:HoldVehicleAppearance(vehicleId, true)
-        undo[#undo + 1] = function() Whip.core:HoldVehicleAppearance(vehicleId, false) end
+        putBack(function() Whip.core:HoldVehicleAppearance(vehicleId, false) end)
     end
     SetVehicleModKit(veh, 0)
     local hadEngine, hadTurbo = GetVehicleMod(veh, ENGINE_SLOT), yes(IsToggleModOn(veh, TURBO_SLOT))
-    undo[#undo + 1] = function()
+    putBack(function()
         if not DoesEntityExist(veh) then return end
         SetVehicleMod(veh, ENGINE_SLOT, hadEngine, false)
         ToggleVehicleMod(veh, TURBO_SLOT, hadTurbo)
-    end
+    end)
     say('fitted now: engine upgrade %d (-1 is none), GTA\'s turbo part %s', hadEngine, hadTurbo and 'on' or 'off')
 
     ToggleVehicleMod(veh, TURBO_SLOT, false)
@@ -241,7 +256,8 @@ local function testPull(veh, lockGear)
         say('this game has no rev or gear natives: nothing to record')
         return
     end
-    local high, ratio = gearRatios(veh)
+    local box = GearboxRead(veh) or { ratio = {} }
+    local high, ratio = box.high, box.ratio
     local force = has('GetVehicleAcceleration') and GetVehicleAcceleration(veh) or handling(veh, 'fInitialDriveForce')
     local flatVel = handling(veh, 'fInitialDriveMaxFlatVel')
     say('drive force as fitted %.4f (handling %.4f), max flat vel %.2f, mass %.1f', force, handling(veh, 'fInitialDriveForce'), flatVel, handling(veh, 'fMass'))
@@ -251,10 +267,10 @@ local function testPull(veh, lockGear)
     -- kept from changing up past the gear asked for, so it runs to the limiter in it
     if lockGear and high and has('SetVehicleHighGear') and lockGear >= 1 and lockGear < high then
         SetVehicleHighGear(veh, lockGear)
-        undo[#undo + 1] = function() if DoesEntityExist(veh) then SetVehicleHighGear(veh, high) end end
+        putBack(function() if DoesEntityExist(veh) then SetVehicleHighGear(veh, high) end end)
         say('held to gear %d of %d', lockGear, high)
     end
-    undo[#undo + 1] = function() Whip.core:HideText() end
+    putBack(function() Whip.core:HideText() end)
     Whip.core:ShowText('Recording: floor it on a long flat straight, then lift off (or /whiplashdyno stop)')
 
     -- GTA's own turbo part builds a pressure of its own: where it ran, for a car that has the part
@@ -333,22 +349,36 @@ end
 local PHASE = { [Dyno.SPIN] = 'Spin up', [Dyno.HOLD] = 'Hold', [Dyno.BUILD] = 'Building boost', [Dyno.PULL] = 'Pull',
                 [Dyno.COAST] = 'Coast', [Dyno.ROAD] = 'Road run' }
 
+--- The car's first driven wheel (DynoWheels.of's), the one the bench watches, or nil.
+---@return table|nil wheel
+local function drivenWheel(veh)
+    local wheels = DynoWheels.of(veh)
+    return wheels and DynoWheels.driven(veh, wheels)[1] or nil
+end
+
+--- How far a bone's picture turned between two readings of its rotation: the most on any axis, degrees (+-180: no
+--- telling past half a turn).
+local function turnedBy(rot, last)
+    local most = 0.0
+    for _, axis in ipairs({ 'x', 'y', 'z' }) do
+        local d = (rot[axis] - last[axis] + 180.0) % 360.0 - 180.0
+        if math.abs(d) > math.abs(most) then most = d end
+    end
+    return most
+end
+
 --- Watches a wheel's picture: does the game turn the wheel on screen, frame to frame? Its bone's own rotation is read
 --- each frame; a turning wheel's changes every frame. nil for a game that cannot read a bone's rotation.
 ---@return { frame: fun(), said: fun(): string }|nil
-local function wheelWatch(veh, bone)
-    if not has('GetEntityBoneObjectRotation') or not bone then return nil end
+local function wheelWatch(veh, wheel)
+    if not has('GetEntityBoneObjectRotation') or not wheel then return nil end
     local last, frames, turned = nil, 0, 0
     return {
         frame = function()
-            local rot = GetEntityBoneObjectRotation(veh, bone)
+            local rot = GetEntityBoneObjectRotation(veh, wheel.bone)
             if last then
                 frames = frames + 1
-                local moved = 0.0
-                for _, axis in ipairs({ 'x', 'y', 'z' }) do
-                    moved = math.max(moved, math.abs((rot[axis] - last[axis] + 180.0) % 360.0 - 180.0))
-                end
-                if moved > 0.5 then turned = turned + 1 end
+                if math.abs(turnedBy(rot, last)) > 0.5 then turned = turned + 1 end
             end
             last = rot
         end,
@@ -358,30 +388,61 @@ local function wheelWatch(veh, bone)
     }
 end
 
---- A driven wheel's bone, for wheelWatch.
-local function drivenBone(veh)
-    for _, w in ipairs(DynoBay.wheels(veh) or {}) do
-        if w.driven then return w.bone end
-    end
-    return nil
+--- Where a car is and which way it lies, as `apart` compares them.
+local function placeOf(veh)
+    local f, r, u, p = GetEntityMatrix(veh)
+    return { f = f, r = r, u = u, p = p }
 end
 
---- `run debug`: one F8 line a frame, for the first driven wheel. Read before the rig sets anything (beforeFrame), so
+--- How far apart two of them are: metres, and the degrees of the turn between them (from that turn's trace).
+---@return number metres, number degrees
+local function apart(a, b)
+    local trace = 0.0
+    for _, axis in ipairs({ 'f', 'r', 'u' }) do
+        trace = trace + a[axis].x * b[axis].x + a[axis].y * b[axis].y + a[axis].z * b[axis].z
+    end
+    return #(a.p - b.p), math.deg(math.acos(math.max(-1.0, math.min(1.0, (trace - 1.0) * 0.5))))
+end
+
+--- Watches how well the rig holds the car: how far it drifts from where the run's first frame found it (a wobble's
+--- shake counted), and how often it is put back outright. Held, the car is only given a speed; put back, it has moved
+--- between the rig's beforeFrame and its onFrame.
+---@return { before: fun(), after: fun(), said: fun(): string }
+local function holdWatch(veh)
+    local first, was = nil, nil
+    local metres, degrees, snaps = 0.0, 0.0, 0
+    return {
+        before = function()
+            was = placeOf(veh)
+            first = first or was
+            local m, d = apart(was, first)
+            metres, degrees = math.max(metres, m), math.max(degrees, d)
+        end,
+        after = function()
+            local m, d = apart(placeOf(veh), was)
+            if m > 0.01 or d > 0.1 then snaps = snaps + 1 end
+        end,
+        said = function()
+            return ('it drifted at most %.3f m and %.2f degrees from where it hung, and was put back outright %d times')
+                :format(metres, degrees, snaps)
+        end,
+    }
+end
+
+--- `run debug`: one F8 line a frame, for the car's driven wheel `w`. Read before the rig sets anything (beforeFrame), so
 --- it is what the game did with last frame's settings:
 ---   t        seconds into the run's clock;  dt  this frame's length
 ---   phase    the run's;  gear  the run's gear, the game's gear / its top gear (the rig gives GTA one gear)
 ---   clutch   the game's clutch (1 in, 0 out)
 ---   revs     asked last frame > the game's now (0.2 idle, 1.0 the limiter)
----   wheel    asked last frame (as drawn) > the game's turning speed now, rad/s; true = the run's speed this frame
+---   wheel    as the rig left it last frame (read back once it had set it) > the game's turning speed now, rad/s; true =
+---            the run's speed this frame (`trueAt` of its roller's)
 ---   tyre     the game's tyre speed, m/s;  press  its spring's compression (above 0: touching something)
 ---   bone     how far the wheel's picture turned since the last frame, degrees (+-180: no telling past half a turn)
 ---   pedal    the car's throttle as the game has it;  brake  the wheel's brake pressure;  hand  the handbrake on (1)
-local function debugFrames(veh)
-    local w = nil
-    for _, wheel in ipairs(DynoBay.wheels(veh) or {}) do
-        if wheel.driven then w = wheel break end
-    end
-    if not w then return nil end
+---@param w table  drivenWheel's
+---@param trueAt fun(roll: number): number  the wheel's turning speed for the roller's (a share of its speed on the limiter)
+local function debugFrames(w, trueAt)
     local canRot, canClutch = has('GetEntityBoneObjectRotation'), has('GetVehicleClutch')
     local canTyre, canPress = has('GetVehicleWheelSpeed'), has('GetVehicleWheelSuspensionCompression')
     local canPedal, canBrake, canHand = has('GetVehicleThrottleOffset'), has('GetVehicleWheelBrakePressure'), has('GetVehicleHandbrake')
@@ -401,16 +462,10 @@ local function debugFrames(veh)
             now.brake = canBrake and GetVehicleWheelBrakePressure(v, w.index) or -1.0
             now.hand = canHand and (yes(GetVehicleHandbrake(v)) and 1 or 0) or -1
             local rot = canRot and GetEntityBoneObjectRotation(v, w.bone) or nil
-            now.bone = 0.0
-            if rot and lastRot then
-                for _, axis in ipairs({ 'x', 'y', 'z' }) do
-                    local d = (rot[axis] - lastRot[axis] + 180.0) % 360.0 - 180.0
-                    if math.abs(d) > math.abs(now.bone) then now.bone = d end
-                end
-            end
+            now.bone = rot and lastRot and turnedBy(rot, lastRot) or 0.0
             lastRot = rot
         end,
-        after = function(live, t, asked)
+        after = function(v, live, t)
             local r = live.now
             n = n + 1
             if lastAsk then
@@ -423,9 +478,9 @@ local function debugFrames(veh)
             pedalMost = math.max(pedalMost, now.pedal)
             say('dbg %7.3f %.4f | %-5s | %d %d/%d | %.2f | %.3f>%.3f | %7.1f>%7.1f (%7.1f) | %5.1f | %.3f | %+6.1f | %.2f | %.3f | %d',
                 t, GetFrameTime(), PHASE[r.phase] or '?', r.gear, now.gear, now.high, now.clutch,
-                lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, asked.trueW, now.tyre, now.press, now.bone,
+                lastRevs or 0.0, now.revs, lastAsk or 0.0, now.wheel, trueAt(r.roll), now.tyre, now.press, now.bone,
                 now.pedal, now.brake, now.hand)
-            lastAsk, lastRevs = asked.drawnW, r.r
+            lastAsk, lastRevs = GetVehicleWheelRotationSpeed(v, w.index), r.r
         end,
         said = function()
             return ('%d frames; the game had moved the wheel off what was asked (by over 1 rad/s) in %d, at most %.1f rad/s; the wheel\'s picture stood still in %d; the wheel was braked in %d; the game\'s throttle reached %.2f'):format(
@@ -437,15 +492,25 @@ end
 local function testRun(veh, spin, debug)
     say('--- run%s ---', debug and ' (debug)' or '')
     local ended, finished, textAt = false, false, 0
-    local drift, stopWhy = nil, nil
-    local watch = wheelWatch(veh, drivenBone(veh))
-    local dbg = debug and debugFrames(veh) or nil
-    local sheet, car = DynoRig.start(veh, {
+    local stopWhy = nil
+    local sheet, car = nil, nil
+    local wheel = drivenWheel(veh)
+    local watch, hold = wheelWatch(veh, wheel), holdWatch(veh)
+    local dbg = debug and wheel and debugFrames(wheel, function(roll)
+        -- as the rig turns it (client/dyno.lua): the roller's speed at the tyre, the way the wheels are turned
+        local tyre = type(car) == 'table' and roll * Dyno.tyreTop(car.gearFlatVel, car.ratio) or 0.0
+        return (spin == -1 and -DynoWheels.FORWARD or DynoWheels.FORWARD) * tyre / wheel.radius
+    end) or nil
+    sheet, car = DynoRig.start(veh, {
         spin = spin,
         anywhere = true,     -- off a bed, the car is hung where it stands
-        beforeFrame = dbg and dbg.before or nil,
-        onFrame = function(live, seconds, asked)
-            if dbg then dbg.after(live, seconds, asked) end
+        beforeFrame = function(v)
+            hold.before()
+            if dbg then dbg.before(v) end
+        end,
+        onFrame = function(live, seconds)
+            hold.after()
+            if dbg then dbg.after(veh, live, seconds) end
             local r = live.now
             if watch and r.phase == Dyno.PULL then watch.frame() end
             local now = GetGameTimer()
@@ -454,15 +519,15 @@ local function testRun(veh, spin, debug)
             Whip.core:ShowText(('%s   gear %d   %.0f rpm   %.0f hp   %.0f lb-ft%s'):format(PHASE[r.phase] or '', r.gear,
                 r.rpm, r.hp, r.tq, r.nitrous and '   nitrous' or ''))
         end,
-        onEnd = function(_, done, held, why) ended, finished, drift, stopWhy = true, done, held, why end,
+        onEnd = function(_, done, why) ended, finished, stopWhy = true, done, why end,
     })
     if not sheet then
         notify(tostring(car), 'error')
         return
     end
     ---@cast car table
-    undo[#undo + 1] = function() Whip.core:HideText() end
-    undo[#undo + 1] = function() DynoRig.stop(veh) end      -- stopped half way, or the car left: the car comes down
+    putBack(function() Whip.core:HideText() end)
+    putBack(function() DynoRig.stop(veh) end)      -- stopped half way, or the car left: the car comes down
 
     say('car: drive force %.4f, mass %.1f, the engine\'s max flat vel %.2f, revs %.0f to %.0f, %d gears, pulled in the top one (ratio %.3f), roller %.0f kg, turbo %s, nitrous x%.1f while its bottle is open',
         car.force, car.mass, car.flatVel, car.idle, car.limiter, car.gear, car.ratio, car.rollerKg,
@@ -475,10 +540,7 @@ local function testRun(veh, spin, debug)
     say('in the pull, %s', watch and watch.said() or 'this game cannot say whether the wheels turned')
     if dbg then say('debug: %s', dbg.said()) end
     say('this game turns a wheel by its %s', DynoWheels.found() or 'speed or angle: not found yet')
-    if drift then
-        say('held: it drifted at most %.3f m and %.2f degrees from where it hung, and was put back outright %d times',
-            drift.metres, drift.degrees, drift.snaps)
-    end
+    say('held: %s', hold.said())
     local peak = sheet.peak     -- there once the run has ended
     if finished and peak and peak.hp then
         say('measured: %.0f hp at %d rpm, %.0f lb-ft at %d rpm, boost %.1f psi, pull %.1f s with the bottle open for %.1f s of it, the whole run %.1f s',
@@ -530,7 +592,7 @@ local function testBed(veh, ahead)
     if not yes(found) then notify('No ground under the car', 'error') return end
     -- held up out of the way while the bed is made: a bed made round a car throws it
     FreezeEntityPosition(veh, true)
-    undo[#undo + 1] = function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end
+    putBack(function() if DoesEntityExist(veh) then FreezeEntityPosition(veh, false) end end)
     SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + 1.5, false, false, false)
     local b, whyNot = DynoBay.stand(vector3(at.x, at.y, ground), heading)
     local seat = nil
@@ -570,15 +632,11 @@ local GEARS_LAYER = 'dynoGears'
 
 local function testGears(veh)
     say('--- gears ---')
-    if not (has('GetVehicleHighGear') and has('GetVehicleGearRatio')) then
-        say('this game has no gear natives: nothing to read')
-        return
-    end
     GearboxPause(true)     -- the gearbox computer holds a car on one gear: GTA's own box, while this reads
-    undo[#undo + 1] = function() GearboxPause(false) end
-    undo[#undo + 1] = function() Whip.core:ClearVehicleHandlingLayer(GEARS_LAYER) end
+    putBack(function() GearboxPause(false) end)
+    putBack(function() Whip.core:ClearVehicleHandlingLayer(GEARS_LAYER) end)
     Whip.core:ShowText('Reading the game\'s gear ratios')
-    undo[#undo + 1] = function() Whip.core:HideText() end
+    putBack(function() Whip.core:HideText() end)
 
     local rows, same = {}, true
     for n = 1, MOST_GEARS do
@@ -589,11 +647,10 @@ local function testGears(veh)
             return
         end
         Wait(300)      -- the gearbox is built again from the new count
-        local high = GetVehicleHighGear(veh)
-        local ratios = {}
-        for g = 1, (type(high) == 'number' and high or 0) do ratios[g] = ('%.4f'):format(GetVehicleGearRatio(veh, g)) end
-        say('%d gears asked: the game made %s: %s', n, tostring(high), table.concat(ratios, ', '))
-        if high == n then rows[#rows + 1] = ('    [%d] = { %s },'):format(n, table.concat(ratios, ', ')) else same = false end
+        local box, none = GearboxRead(veh)
+        local ratios = box and ratiosOf(box, '%.4f') or none
+        say('%d gears asked: the game made %s: %s', n, box and box.high or 'none', ratios)
+        if box and box.high == n then rows[#rows + 1] = ('    [%d] = { %s },'):format(n, ratios) else same = false end
     end
     say('As shared/dyno.lua takes it%s:', same and '' or ' (counts the game would not make are left out)')
     say('Dyno.GEAR_RATIOS = {')
@@ -636,10 +693,13 @@ end
 
 RegisterNetEvent('whip_autos:client:dynoTest', function(what, option, extra)
     if what == 'stop' then
-        if DynoCalibrate.stop() then notify('Calibration stopping')
-        elseif busy then stopAsked = true else notify('No dyno test is running') end
+        stopAsked = busy ~= nil
+        if not busy then notify('No dyno test is running') end
+        if busy == 'calibrate' then notify('Calibration stopping') end      -- its car brakes to a stop first
     elseif what == 'calibrate' then
-        DynoCalibrate.command(type(option) == 'string' and option:lower() or nil, extra)
+        if not free() then return end
+        if type(option) == 'string' and option:lower() == 'here' then DynoCalibrate.setStart(extra)
+        else start('calibrate', DynoCalibrate.run, tonumber(option)) end
     elseif what == 'read' then
         run('read', testRead)
     elseif what == 'gears' then

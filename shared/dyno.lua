@@ -73,6 +73,14 @@ end
 local TOP_RATIO = 0.9
 local MPH = 2.236936
 Dyno.MPH = MPH                  -- miles an hour in a metre a second
+
+--- A figure to one decimal, as the dyno's screens are sent them.
+---@param v number
+---@return number
+function Dyno.tenth(v)
+    return math.floor(v * 10 + 0.5) / 10
+end
+
 --- An engine's rev range in rpm when whip_core cannot say (before GetVehicleRevRange): idle and the limiter.
 Dyno.IDLE_RPM, Dyno.LIMITER_RPM = 800, 8000
 --- The drive force GTA's own turbo part (mod slot PowerTurbo.GTA_SLOT) adds on top of the engine upgrades, as the dyno
@@ -134,9 +142,11 @@ local COAST_LEGS = {
 
 local CURVE_STEP = 50          -- rpm between the curve's points
 local SMOOTH = 3               -- points averaged either side
--- rpm between the pull's readings as a screen draws it while it goes (run.trace): a pull to a 10,000 rpm limiter is
--- 700 of them, inside the 900 the screen's page keeps (html/dyno/screen.js TRACE_MAX)
+-- The pull as a screen draws it while it goes (run.trace): the rpm between its readings, and how its torque follows the
+-- roller's, so the roller's shake does not fur the line: this share of what is left each step, but a jump past
+-- TRACE_JUMP of it (the bottle opening) taken at once
 local TRACE_RPM = 10
+local TRACE_EASE, TRACE_JUMP = 0.035, 0.05
 
 --- A run's parts, as its `phase` list names them. BUILD is the hold with boost being built (the Build boost setting).
 --- ROAD is the road run's part while the car accelerates (The road run, below). CRASH is the emergency stop after a car
@@ -313,23 +323,22 @@ end
 ---                           speed on the limiter in top gear, gear the gear the car is in, nitrous whether the bottle
 ---                           was open. A road run's has { mph, since = the seconds from the launch } too
 ---     trace                 the run so far as a screen draws it, a list of each reading and their count: a pull's
----                           { rpm, hp, tq, psi, nitrous } every TRACE_RPM; a road run's { t, mph, nitrous } every
----                           ROAD_TRACE_S from the launch
+---                           { rpm, hp, tq, psi, nitrous } every TRACE_RPM, its torque eased (TRACE_EASE) and its power
+---                           following from it; a road run's { t, mph, nitrous } every ROAD_TRACE_S from the launch
+---     road                  a road run's marks, each as it is reached: { [30] = seconds, [60] = ..., [100] = ...,
+---                           top = the fastest so far, mph }; a mark not reached is nil
 ---     rpmFrom, rpmTo        the rpm a graph of it spans
 ---     mode                  'road' for the road run; nil for a pull
 ---     autoNitrous           the seconds auto nitrous has had the bottle open (what it burns of the real one)
 ---     driveTo               the seconds at which the engine stopped driving the roller (the coast began), once it has
 ---     capped                true once it has run MOST_S without ending: it stops there
----   and from finish(), a pull's:
+---   and from finish(), a pull's (a road run has measured all it does as it went):
 ---     curve                 the pull, a point every CURVE_STEP rpm: { rpm, hp, tq, psi, nitrous }, smoothed as a
 ---                           dyno's software does
 ---     peak                  { hp = the curve's point of most power, tq = its point of most torque, psi = the most
 ---                           boost }; hp and tq are nil for a run stopped before its pull
 ---     seconds               from the foot going down to the limiter
 ---     nitrousSeconds        how long the bottle was open in the pull
----   or the road run's:
----     road                  { [30] = seconds, [60] = ..., [100] = ..., top = mph }: a mark not reached is nil
----     peak                  { psi = the most boost }
 --- `settings` are the dyno's (server/dyno.lua takes them as a run claims its dyno), nil for none:
 ---   buildBoost   a car with a turbo builds its full boost before it goes (phase BUILD): held in top gear before the
 ---                pull; on the road run, held on the limiter before the launch
@@ -349,7 +358,7 @@ function Dyno.begin(car, settings)
                   gear = 1, nitrous = false }
     local run = { count = 0, length = 0.0, now = now, autoNitrous = 0.0, rpmTo = car.limiter }
     local phase, phaseT, t, n, r, boost = SPIN, 0.0, 0.0, 0, IDLE_R, 0.0
-    local autoUsed, peakPsi = 0.0, 0.0
+    local autoUsed = 0.0
     -- the coast: the roller's speed (a share of its speed on the limiter) and the revs it starts from; the same for
     -- an emergency stop; and the gear the gauge shows through either
     local coastRoll, coastR, crashRoll, crashR, shown = 1.0, 1.0, 0.0, IDLE_R, 1
@@ -371,7 +380,6 @@ function Dyno.begin(car, settings)
     --- This step's readings, kept as the latest.
     local function report(rpm, throttle, gear, hp, tq, psi, roll, n2o)
         n = n + 1
-        if psi > peakPsi then peakPsi = psi end
         now.phase, now.r, now.rpm, now.throttle, now.gear = phase, r, rpm, throttle, gear
         now.hp, now.tq, now.psi, now.roll, now.nitrous = hp, tq, psi, roll, n2o
     end
@@ -387,7 +395,7 @@ function Dyno.begin(car, settings)
     --   onward()       the phase it goes on to, once the step's time has passed
     --   halt()         the drive stopped here (the coast or the emergency stop next): the roller's speed, as a share,
     --                  and the gear the gauge shows from now
-    --   measured()     what finish() works out
+    --   measured()     what finish() works out (the pull's alone)
     -- and for its coast the road run's speed at the roller (`roadTop`, m/s on the limiter in top gear).
     local drive, onward, halt, measured
     local roadTop = nil
@@ -412,7 +420,7 @@ function Dyno.begin(car, settings)
         local pulled, open, raw, nextRpm = 0, 0, {}, 0
         local aRpm, aTq, aPsi, aN2o = 0.0, 0.0, 0.0, false
         local bRpm, bTq, bPsi, bN2o = 0.0, 0.0, 0.0, false
-        local traced = nil      -- the rpm of the trace's last reading
+        local traced, traceTq = nil, 0.0      -- the rpm of the trace's last reading, and its eased torque
 
         --- The curve's raw points from `nextRpm` up to `upTo`, read between the pull's steps a (the one before) and b.
         local function rawTo(upTo)
@@ -425,11 +433,14 @@ function Dyno.begin(car, settings)
 
         --- A step of the pull at `st` seconds: kept for the trace, and when it is in the measured part (up to the step
         --- the limiter came on), for the curve.
-        local function pullStep(st, rpm, hp, tq, psi, n2o)
+        local function pullStep(st, rpm, tq, psi, n2o)
+            local off = tq - traceTq
+            traceTq = math.abs(off) < traceTq * TRACE_JUMP and traceTq + off * TRACE_EASE or tq
             if not traced or rpm >= traced + TRACE_RPM then
                 traced = rpm
                 local c = trace.count + 1
-                trace.rpm[c], trace.hp[c], trace.tq[c], trace.psi[c], trace.nitrous[c] = rpm, hp, tq, psi, n2o
+                trace.rpm[c], trace.hp[c], trace.tq[c] = rpm, traceTq * rpm / HP_RPM, traceTq
+                trace.psi[c], trace.nitrous[c] = psi, n2o
                 trace.count = c
             end
             if pullTo and st > pullTo then return end
@@ -481,7 +492,7 @@ function Dyno.begin(car, settings)
             local tq, n2o = hp * HP_RPM / rpm, power > 1.0
             local psi = psiOf(turbo, boost, throttle)
             report(rpm, throttle, gearNow, hp, tq, psi, roll, n2o)
-            if phase == PULL then pullStep(t, rpm, hp, tq, psi, n2o) end
+            if phase == PULL then pullStep(t, rpm, tq, psi, n2o) end
 
             if phase == SPIN then
                 speed = math.max(0.0, speed + (force - drag) / car.rollerKg * STEP)
@@ -564,7 +575,8 @@ function Dyno.begin(car, settings)
         -- a change purges this share of the boost over its time, as whip's turbo does on the road (the middle of its range)
         local purge = turbo and (PowerTurbo.lossMin + PowerTurbo.lossMax) * 0.5 or 0.0
         local trace = { t = {}, mph = {}, nitrous = {}, count = 0 }
-        run.trace, run.mode, run.rpmFrom = trace, 'road', 0
+        local marks = { top = 0.0 }
+        run.trace, run.road, run.mode, run.rpmFrom = trace, marks, 'road', 0
         phase = p.building and BUILD or ROAD
         now.phase, now.mph, now.since = phase, 0.0, 0.0
         -- the car: its speed (m/s), its gear, a change under way (seconds of it left, and the boost it began with), and
@@ -572,7 +584,7 @@ function Dyno.begin(car, settings)
         local v, gear, off, offBoost, launchT = 0.0, 1, 0.0, 0.0, 0.0
         local bite = p.building and 0.0 or ROAD_BITE
         local launchR = p.building and 1.0 or ROAD_LAUNCH_R
-        local marks, topMph, stallT, lastV, tracedAt = {}, 0.0, 0.0, 0.0, -1.0
+        local stallT, lastV, tracedAt = 0.0, 0.0, -1.0
 
         drive = function(power)
             local throttle = 1.0       -- flat out the whole way, through the changes too (the clutch is in for them)
@@ -630,7 +642,7 @@ function Dyno.begin(car, settings)
             v = math.max(0.0, v + a * STEP)
             launchT = launchT + STEP
             local mph = v * MPH
-            if mph > topMph then topMph = mph end
+            if mph > marks.top then marks.top = mph end
             for _, m in ipairs(Dyno.ROAD_MARKS) do
                 if not marks[m] and mph >= m then marks[m] = phaseT + STEP end
             end
@@ -655,12 +667,6 @@ function Dyno.begin(car, settings)
 
         halt = function()
             return v / vmaxTop, gear
-        end
-
-        measured = function()
-            run.road = { top = topMph }
-            for _, m in ipairs(Dyno.ROAD_MARKS) do run.road[m] = marks[m] end
-            run.peak = { psi = peakPsi }
         end
     end
 
@@ -729,7 +735,7 @@ function Dyno.begin(car, settings)
     end
 
     local function finish()
-        measured()
+        if measured then measured() end
         return run
     end
 
@@ -835,13 +841,21 @@ function Dyno.summary(car, pull)
              top = Dyno.topSpeed(car) }
 end
 
+--- How far `a` is from `b`, in % of `b` (0 for a `b` of nothing).
+---@param a number
+---@param b number
+---@return number
+function Dyno.percent(a, b)
+    return b > 0.0 and (a / b - 1.0) * 100.0 or 0.0
+end
+
 --- What a tune's summary adds up to against the car's own: each figure's change in % (0-60 and 0-100 quicker is
 --- more), added.
 ---@param own table  Dyno.summary without the tune
 ---@param tuned table  with it
 ---@return number points
 function Dyno.points(own, tuned)
-    local function pct(a, b) return b > 0.0 and (a / b - 1.0) * 100.0 or 0.0 end
+    local pct = Dyno.percent
     local p = pct(tuned.hp, own.hp) + pct(tuned.tq, own.tq) + pct(tuned.top, own.top)
     for _, k in ipairs({ 's60', 's100' }) do
         if own[k] and tuned[k] then

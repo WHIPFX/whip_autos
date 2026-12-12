@@ -17,6 +17,29 @@ function AutosDrivenCar()
     return nil
 end
 
+--- A game yes/no as a boolean: a BOOL native answers 1 or false, never true. For every client file loaded after this one.
+---@return boolean
+function AutosYes(v) return v == true or v == 1 end
+
+--- One of a car's handling figures (CHandlingData), as the car has it on this game now.
+---@param veh number
+---@param field string
+---@return number
+function AutosHandling(veh, field)
+    return GetVehicleHandlingFloat(veh, 'CHandlingData', field)
+end
+
+--- Network control of a car, through whip_core: true at once when this game has it. Waits otherwise.
+---@async
+---@param veh number
+---@param attempts integer
+---@param wait integer  ms for each
+---@return boolean
+function AutosTakeControl(veh, attempts, wait)
+    if NetworkHasControlOfEntity(veh) then return true end
+    return Whip.core:TakeVehicleControl({ entity = veh }, { attempts = attempts, wait = wait }) == true
+end
+
 local STANCE = Config.Tuning.Stance
 
 -- Engine sound

@@ -30,20 +30,28 @@ local PROMPT_AT = BUTTON + BUTTON_FACES * 0.03
 local PROMPT_HEADING = 180.0
 local SEEN_FROM, USABLE_FROM = 3.5, 1.0      -- metres: seen from as far as a fuel pump, used from closer
 
---- Is a run going on this bed, on this game's word: its own (starting or under way) or another game's?
----@param b table
+DynoControls = {}
+
+--- The bed whose screen stand the prompt is on, or nil.
+---@return table|nil bed
+local function bedOf(ctx)
+    return ctx.entity and DynoBay.ofScreen(ctx.entity) or nil
+end
+
+--- Is the prompt on the stand of one of the shop's dynos? A bed stood by /whiplashdyno has no straps and no settings.
 ---@return boolean
-local function busy(b)
-    return DynoRig.on(b.key) or DynoLive.busy(b.key)
+local function atShopDyno(ctx)
+    local b = bedOf(ctx)
+    return b ~= nil and b.place ~= nil
 end
 
 --- The red button: start a run on the car on the dyno, or stop the run on it. Only this dyno matters: any other run,
 --- this player's included, goes on.
 ---@async
 local function pressButton(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local b = bedOf(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
-    if busy(b) then
+    if DynoRig.busy(b.key) then
         if DynoRig.on(b.key) then
             -- this game runs it; still being started, it cannot be stopped yet
             if not DynoRig.cut(b.key) then ctx.refuse('The run is starting') end
@@ -65,16 +73,16 @@ end
 --- Is the car on this stand's dyno tied down (and not being let go)?
 ---@return boolean
 local function tiedAt(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
-    local t = b and b.place and DynoTie.of(b.place)
+    local b = bedOf(ctx)
+    local t = b and DynoTie.of(b.key)
     return t ~= nil and t.state ~= 'releasing'
 end
 
 --- The stand's tie down: the car on the dyno tied down onto the rollers, or let go.
 ---@async
 local function pressTie(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
-    if not (b and b.place) then return ctx.refuse('Only the shop\'s dynos have straps') end
+    local b = bedOf(ctx)
+    if not b then return ctx.refuse('This dyno is not ready') end
     local ok, why
     if tiedAt(ctx) then ok, why = DynoTie.release(b) else ok, why = DynoTie.tie(b) end
     if not ok then ctx.refuse(tostring(why)) end
@@ -83,17 +91,17 @@ end
 --- Does the car on this stand's dyno have an ECU to tune (client/dyno_ecu.lua)?
 ---@return boolean
 local function ecuAt(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local b = bedOf(ctx)
     local veh = b and b.place and DynoBay.carOn(b)
     if not veh then return false end
     local tune = Whip.core:GetVehicleData({ entity = veh }, ECU_KEY)   -- a local first: nil arrives as no value
-    return type(tune) == 'table'
+    return ShopHasEcu(tune)
 end
 
 --- The stand's ECU program, on the car on its dyno.
 ---@async
 local function pressTune(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local b = bedOf(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
     local ok, why = DynoEcu.open(b)
     if not ok then ctx.refuse(tostring(why)) end
@@ -116,12 +124,34 @@ end
 -- Dyno Settings, a page of the button's prompt
 -- ============================================
 
+local settings = {}     -- [place] = { buildBoost, nosRpm, road }, for the runs to come, as the server last said
+
+local function keepSettings(place, s)
+    if not DynoBed.PLACE[place] or type(s) ~= 'table' then return end
+    settings[place] = Dyno.cleanSettings(s)
+end
+
+RegisterNetEvent('whip_autos:client:dynoSettings', keepSettings)
+
+--- Every dyno's settings, from the server's list (whip_autos:dynoRuns, client/dyno_live.lua).
+---@param list table|nil  [place] = its settings
+function DynoControls.set(list)
+    if type(list) ~= 'table' then return end
+    for _, place in ipairs(DynoBed.KEYS) do keepSettings(place, list[place]) end
+end
+
+--- The dyno at `place`'s settings now.
+---@return table settings  { buildBoost, nosRpm (0: off), road }
+local function settingsOf(place)
+    return settings[place] or Dyno.NO_SETTINGS
+end
+
 --- The shop's dyno whose stand the prompt is on, and its settings now; nil for a stand of none.
 ---@return table|nil bed, table|nil settings
 local function settingsAt(ctx)
-    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
+    local b = bedOf(ctx)
     if not (b and b.place) then return nil, nil end
-    return b, DynoLive.settingsOf(b.place)
+    return b, settingsOf(b.place)
 end
 
 --- The dyno's settings, as the server is to keep them (it tells every game, these rows' labels with them).
@@ -130,10 +160,8 @@ local function saveSettings(b, buildBoost, nosRpm, road)
         math.max(0, math.min(Dyno.MOST_NOS_RPM, math.floor(nosRpm))), road == true)
 end
 
-local function rpmText(rpm)
-    local s = tostring(math.floor(rpm))
-    return (s:reverse():gsub('(%d%d%d)', '%1,'):reverse():gsub('^,', ''))
-end
+--- An rpm with its thousands marked, as the shop writes a price (without its $).
+local function rpmText(rpm) return ShopGoal.money(rpm):sub(2) end
 
 --- The rows of the settings page: the road run and build boost pressed on or off, and the auto nitrous rpm typed into
 --- its row.
@@ -179,7 +207,7 @@ local SETTINGS_PAGE = {
                 onSubmit = function(text)
                     local rpm = tonumber((tostring(text or ''):gsub('[^%d]', '')))
                     if not rpm then return end
-                    local now = DynoLive.settingsOf(b.place)
+                    local now = settingsOf(b.place)
                     saveSettings(b, now.buildBoost, rpm, now.road)
                 end,
             })
@@ -206,13 +234,13 @@ Whip.register(function()
         reach = USABLE_FROM,
         label = 'Dyno',
         icon = 'power',
-        canInteract = function(ctx) return ctx.entity ~= nil and DynoBay.ofScreen(ctx.entity) ~= nil end,
+        canInteract = function(ctx) return bedOf(ctx) ~= nil end,
         options = {
             {
                 id = 'run',
                 label = function(ctx)
-                    local b = ctx.entity and DynoBay.ofScreen(ctx.entity)
-                    return (b and busy(b)) and STOP or START
+                    local b = bedOf(ctx)
+                    return (b and DynoRig.busy(b.key)) and STOP or START
                 end,
                 icon = 'power',
                 press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
@@ -222,7 +250,7 @@ Whip.register(function()
                 id = 'tie',
                 label = function(ctx) return tiedAt(ctx) and RELEASE or TIE end,
                 icon = 'lock',
-                canInteract = function(ctx) return settingsAt(ctx) ~= nil end,
+                canInteract = atShopDyno,
                 onSelect = pressTie,
             },
             {
@@ -237,7 +265,7 @@ Whip.register(function()
                 id = 'settings',
                 label = SETTINGS,
                 icon = 'devtools',
-                canInteract = function(ctx) return settingsAt(ctx) ~= nil end,
+                canInteract = atShopDyno,
                 options = SETTINGS_PAGE,
             },
         },

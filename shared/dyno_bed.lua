@@ -12,7 +12,7 @@ DynoBed = {}
 DynoBed.TOP = 0.44
 --- The bed's prop.
 DynoBed.MODEL = 'whip_dyno_awd'
---- A drum: its own prop, turned by the rig. `halfFace` is half the width a tyre can run on.
+--- A drum: its own prop, turned with the tyre on it (DynoBay.turn). `halfFace` is half the width a tyre can run on.
 DynoBed.DRUM = { model = 'whip_dyno_drum', radius = 0.20, axisZ = 0.24, halfFace = 1.30 }
 --- A drum's brake rotors, one at each end of its shaft: one prop on every drum, its origin the drum's, moving and
 --- turning with it (the carriage's rides with the carriage). Their 24 vanes repeat every 15 degrees, so they turn at
@@ -84,11 +84,12 @@ DynoBed.LCD = { run = 'whip_dyno_lcd_run', stop = 'whip_dyno_lcd_stop' }
 --- The pop-up fan at the bed's front edge, on a hinge across the bed: folded down at rest (-180), flat and pointing
 --- away from the car at -90, standing at 0, turned about its own X. Standing, it fills the bed from `standsFrom`
 --- forward: a car whose nose reaches that far gets it flat. Its two rotors sit at `rotors` in its own frame, each
---- turned a further quarter about X, and spin about their own Z.
+--- turned a further quarter about X, and spin about their own Z: their five blades repeat every 72 degrees, so they
+--- turn at most `most` degrees a frame or are seen turning backwards.
 DynoBed.FAN = {
     model = 'whip_dyno_fan', hinge = vector3(0.0, 2.515, 0.44),
     folded = -180.0, flat = -90.0, standing = 0.0, standsFrom = 2.455,
-    rotor = 'whip_dyno_fan_rotor', rotors = { vector3(-0.205, 0.0, 0.21), vector3(0.205, 0.0, 0.21) },
+    rotor = 'whip_dyno_fan_rotor', rotors = { vector3(-0.205, 0.0, 0.21), vector3(0.205, 0.0, 0.21) }, most = 32.0,
 }
 --- The lead screw, turned as the carriage moves: `lead` metres a turn, square at the carriage's `zeroAt`.
 DynoBed.SCREW = { model = 'whip_dyno_screw', at = vector3(0.0, 1.185, 0.115), tilt = -90.0, lead = 0.12, zeroAt = 1.30 }
@@ -98,7 +99,7 @@ DynoBed.SCREW = { model = 'whip_dyno_screw', at = vector3(0.0, 1.185, 0.115), ti
 -- ============================================
 
 --- The straps that tie a car down for a run, made by whip_rope when it is running (server/dyno.lua): their look, the
---- bed's tie-down eyes (on bars along the bed), the hook every game puts on each eye (client/dyno_parts.lua), and the
+--- bed's tie-down eyes (on bars along the bed), the hook every game puts on each eye (client/dyno_bed.lua), and the
 --- ratchet whip_rope carries on each strap where it hangs (CreateRope's attach). A strap starts at its hook's strap
 --- eye, `hookEye` from the bar toward the car.
 DynoBed.STRAP = {

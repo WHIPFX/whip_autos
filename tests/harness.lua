@@ -1,7 +1,8 @@
 -- whip_autos test harness (plain Lua 5.4, no game): stand-ins for FiveM, whip_core and whip_rope, enough to run the
--- resource's config, the shared files the dyno needs and the dyno's server files (server/dyno.lua, server/ecu.lua).
--- H.load() gives a fresh copy of every file with the clock at nought; H.advance(ms) moves the clock on, running threads
--- and timers as they fall due; H.setConfig changes a setting as an admin's save does.
+-- resource's config, the shared files the dyno needs, the dyno's server files (server/dyno.lua, server/ecu.lua) and what
+-- its screens' page is told (client/dyno_screen.lua). H.load() gives a fresh copy of every file with the clock at
+-- nought, H.loadScreen() the screens' after it; H.advance(ms) moves the clock on, running threads and timers as they
+-- fall due; H.setConfig changes a setting as an admin's save does.
 
 local H = { passes = 0, failures = 0 }
 
@@ -213,6 +214,53 @@ function H.load(server)
     dofile(H.root .. '/server/ecu.lua')
     assert(#registered > 0, 'the server files registered nothing')
     for _, fn in ipairs(registered) do fn() end
+end
+
+--- A value as JSON (a list: a table whose keys are 1 to its length).
+local function encode(v)
+    if type(v) == 'string' then return ('%q'):format(v) end
+    if type(v) ~= 'table' then return tostring(v) end
+    local out, n = {}, 0
+    for _ in pairs(v) do n = n + 1 end
+    if n == #v then
+        for i, x in ipairs(v) do out[i] = encode(x) end
+        return '[' .. table.concat(out, ',') .. ']'
+    end
+    for k, x in pairs(v) do out[#out + 1] = ('"%s":%s'):format(k, encode(x)) end
+    return '{' .. table.concat(out, ',') .. '}'
+end
+
+--- One of the page's messages read back: plain words for its strings, so its brackets and colons are JSON's own.
+local function decode(s)
+    local lua = s:gsub('%[', '{'):gsub('%]', '}'):gsub('("[%w_]+"):', '[%1]=')
+    return assert(load('return ' .. lua))()
+end
+
+--- What the screens' page has been told, each message as a table. A test may empty it.
+H.page = {}
+
+--- The game as client/dyno_screen.lua asks it: one browser, up at once.
+local screenGame = {
+    json = { encode = encode },
+    GetCurrentResourceName = function() return 'whip_autos' end,
+    GetDefaultScriptRendertargetRenderId = function() return 1 end,
+    CreateDui = function() return 1 end, IsDuiAvailable = function() return true end,
+    SendDuiMessage = function(_, s) H.page[#H.page + 1] = decode(s) end,
+    GetEntityMatrix = function() return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec(0, 0, 0) end,
+    PlayerPedId = function() return 1 end,
+    WhipCost = { start = function() end, stop = function() end }, WorldQuad = { draw = function() end },
+}
+for _, name in ipairs({ 'DestroyDui', 'GetDuiHandle', 'CreateRuntimeTxd', 'CreateRuntimeTextureFromDuiHandle',
+                        'CreateRuntimeTextureFromImage', 'SetTextRenderId', 'SetScriptGfxDrawOrder',
+                        'SetScriptGfxDrawBehindPausemenu' }) do
+    screenGame[name] = function() end
+end
+
+--- A fresh copy of client/dyno_screen.lua, after H.load. Player 1 looks at its stands.
+function H.loadScreen()
+    for k, v in pairs(screenGame) do rawset(_G, k, v) end
+    H.page = {}
+    dofile(H.root .. '/client/dyno_screen.lua')
 end
 
 --- A setting changed as an admin's save on the settings page changes it: Config[group][name] = value, and every file

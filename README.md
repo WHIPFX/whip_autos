@@ -146,7 +146,7 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
 
 ### Tests
 
-`lua54 tests/run.lua [model|tie|bill|ecu]` runs the dyno's real shared and server files with no game, against stand-ins
+`lua54 tests/run.lua [model|tie|bill|ecu|screen]` runs the dyno's real files with no game, against stand-ins
 (`tests/harness.lua`):
 
 - `model`: every run of the cars the road model was fitted to (`tests/cars.lua`) reads as `tests/dyno_expected.lua` has
@@ -156,6 +156,8 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
 - `ecu`: a tune's checks, what each slider does (on every test car: the cam trades peak power for 0-60, the boost is
   the turbo's psi, the nitrous jet empties the bottle faster), and the server's tuning: one tuner to a dyno, the tune
   and the turbo's psi written together, the fuel and nitrous rates asked.
+- `screen`: what the screens' page is told of a run adds up to the run as the model has it, as it goes and once it is
+  over, whenever the screen comes into view.
 
 After a change to the model's readings that is meant, `lua54 tests/run.lua --record model` records them again.
 

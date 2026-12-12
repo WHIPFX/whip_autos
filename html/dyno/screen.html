@@ -270,16 +270,17 @@ canvas { position: absolute; left: 0; top: 0; }
     background: rgba(255, 255, 255, 0.07);
     border: 2px solid rgba(255, 255, 255, 0.14);
 }
+/* a notch, the fill and the knob are placed at the track's middle line, half of each above it */
 .prog .rnotch {
     width: 2px; height: 8px;
-    margin-left: -1px;
+    margin: -4px 0 0 -1px;
     background: rgba(255, 255, 255, 0.28);
 }
-.prog .rnotch.mid { height: 30px; width: 3px; margin-left: -1.5px; background: rgba(255, 255, 255, 0.6); }
-.prog .rfill { border-radius: 6px; background: var(--power); opacity: 0.85; }
+.prog .rnotch.mid { width: 3px; height: 30px; margin: -15px 0 0 -1.5px; background: rgba(255, 255, 255, 0.6); }
+.prog .rfill { height: 8px; margin-top: -4px; border-radius: 6px; background: var(--power); opacity: 0.85; }
 .prog .rknob {
     width: 30px; height: 30px;
-    margin-left: -15px;
+    margin: -15px 0 0 -15px;
     border-radius: 50%;
     background: var(--text);
     border: 4px solid var(--power);

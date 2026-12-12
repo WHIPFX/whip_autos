@@ -45,6 +45,14 @@ Ecu.SLIDERS = {
 --- (client/dyno_ecu.lua; html/dyno/screen.js draws them).
 Ecu.BUTTONS = { 'reset', 'exit', 'run', 'write' }
 
+--- The program's screen in its own pixels: what it is laid out in, and how far its cursor goes (client/dyno_ecu.lua,
+--- server/ecu.lua).
+Ecu.PAGE_W, Ecu.PAGE_H = 1280, 720
+
+--- The most lines the list of what a tune changes can have (client/dyno_ecu.lua writes them, server/ecu.lua passes them
+--- on).
+Ecu.MOST_CHANGES = 8
+
 -- The ignition's knee: full gain (or loss) up to IGN_KNEE of GTA's revs, as much the other way at the limiter (none
 -- half way between), so advancing it is torque now for the top end
 local IGN_KNEE = 0.6
@@ -59,26 +67,45 @@ local finite = TuningFinite
 -- The settings
 -- ============================================
 
---- Config.Ecu's settings read as shares (each a %): the limits of each one's row on the settings page
---- (shared/settings.lua, ECU tuning), and the value taken when one is not a number (config.lua's).
-local SHARES = {
-    Ignition     = { min = 0, max = 100, fallback = 15 },
-    Cam          = { min = 0, max = 100, fallback = 15 },
-    Mixture      = { min = 0, max = 100, fallback = 10 },
-    LeanSave     = { min = 0, max = 90,  fallback = 40 },
-    NitrousJet   = { min = 0, max = 90,  fallback = 50 },
-    FuelPerNotch = { min = 0, max = 100, fallback = 10 },
+--- Each row is the setting on the /whip → Settings → Autos page (shared/settings.lua, ECU tuning: how far each slider
+--- goes at its end, and what a tune costs) AND the limits its value is read within, as shared/power.lua's are.
+Ecu.rows = {
+    { key = 'Ecu.Ignition', type = 'number', min = 0, max = 100, unit = '%', label = 'Ignition timing',
+      help = 'Advanced all the way: this much more torque through the low and middle revs, and as much less at the top. Retarded: the other way.' },
+    { key = 'Ecu.Cam', type = 'number', min = 0, max = 100, unit = '%', label = 'Cam timing',
+      help = 'Toward top-end power: this much more torque at the limiter and as much less low down. Toward low-end torque: the other way. Burns no more fuel either way.' },
+    { key = 'Ecu.Mixture', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel mixture: power',
+      help = 'Rich all the way: this much more torque everywhere. Lean: this much less.' },
+    { key = 'Ecu.LeanSave', type = 'number', min = 0, max = 90, unit = '%', label = 'Fuel mixture: lean saving',
+      help = 'Lean all the way: this much less fuel burned. Only with whip_fuel.' },
+    { key = 'Ecu.NitrousJet', type = 'number', min = 0, max = 90, unit = '%', label = 'Nitrous jet',
+      help = 'A big shot all the way: this much more nitrous torque, and the bottle empties as much faster. A small shot: less, and it lasts longer. The car keeps it with or without a bottle.' },
+    { key = 'Ecu.FuelPerNotch', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel a notch',
+      help = 'More fuel burned for every notch a slider is right of the middle (the cam timing aside: it only moves torque): 10 is 10% a notch, so a tune five notches up burns half as much again. Only with whip_fuel.' },
+    { key = 'Ecu.Points', type = 'number', min = 0, max = 200, label = 'Most points',
+      help = 'A cap on what a tune adds up to: every 1% it moves peak power, peak torque, 0-60 or top speed is a point, plus when better and minus when worse. 0: no cap, the sliders\' own trades and the fuel are the cost.' },
 }
---- Config.Ecu.Points's row: a cap on points, 0 for none.
-local POINTS = { min = 0, max = 200, fallback = 0 }
+local ROW = {}
+for _, r in ipairs(Ecu.rows) do ROW[r.key] = r end
 
---- Each of SHARES as a share (its % over 100), and the cap on points: read() fills them.
+--- Config.Ecu's value for a setting, inside its row's limits; `fallback` (config.lua's) when it is not a number.
+local function setting(name, fallback)
+    local key = 'Ecu.' .. name
+    return PowerSetting(key, fallback, ROW[key])
+end
+
+--- How far each slider goes and what a tune costs, as shares (each setting's % over 100), and the cap on points: read()
+--- fills them, again on any change.
 local share, mostPoints = {}, 0
 
---- Reads Config.Ecu (PowerSetting: inside each row's limits). Again on any change.
 local function read()
-    for name, row in pairs(SHARES) do share[name] = PowerSetting('Ecu.' .. name, row.fallback, row) / 100 end
-    mostPoints = PowerSetting('Ecu.Points', POINTS.fallback, POINTS)
+    share.Ignition = setting('Ignition', 15) / 100
+    share.Cam = setting('Cam', 15) / 100
+    share.Mixture = setting('Mixture', 10) / 100
+    share.LeanSave = setting('LeanSave', 40) / 100
+    share.NitrousJet = setting('NitrousJet', 50) / 100
+    share.FuelPerNotch = setting('FuelPerNotch', 10) / 100
+    mostPoints = setting('Points', 0)
 end
 read()
 Whip.onConfigChanged('Ecu', read)

@@ -3,10 +3,9 @@
 -- ============================================
 -- The server keeps each of the shop's dynos' run, or its last (server/dyno.lua): the car's figures, how long its
 -- clock has run, the steps the nitrous bottle opened and shut at, the step it was stopped short at (its pull then
--- incomplete), and the step it ended at. shared/dyno.lua gives the
--- same readings for the same figures on every game, so this game works each run out itself and shows it: the drums
--- turning, the screen (client/dyno_screen.lua), and the car's wheels turning and its revs. Nothing is sent while a
--- run goes but the bottle opening and shutting.
+-- incomplete), and the step it ended at. shared/dyno.lua gives the same readings for the same figures on every game,
+-- so this game works each run out itself and shows it: the drums turning, the screen (client/dyno_screen.lua), and the
+-- car's wheels turning and its revs. Nothing is sent while a run goes but the bottle opening and shutting.
 --   * Another game's run is shown DELAY behind its clock, so word of the bottle is here before its step is.
 --   * This game's own run (client/dyno.lua) is shown from the readings the rig makes as it goes (DynoLive.own). Once
 --     it has ended here and on the server, the server's record of it is kept, as every other game keeps it.
@@ -19,13 +18,12 @@ DynoLive = {}
 
 local DELAY = 0.5              -- seconds another game's run is shown behind its clock
 
---- [key] = { id, by = the server id of the game running it, car = the model's, look, at = this game's time its clock
---- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, crashStep = the step its car
---- came off the rollers before, wobble (the server's: a car not tied down), endStep, finished, netId;
---- while it is worked out here: follow (Dyno.follow's, on this record), sim and run (its), shown = its start told to
---- the screen, drawn = its end told; veh, wheels, light = another
---- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
---- server's record of it once ended }
+--- [key] = { id, car = the model's, look, at = this game's time its clock started, toggles = { { step, on } }, cutStep =
+--- the step it was stopped short before, crashStep = the step its car came off the rollers before, wobble (the
+--- server's: a car not tied down), endStep, finished, netId; while it is worked out here: follow (Dyno.follow's, on
+--- this record) and run (its), shown = its start told to the screen, drawn = its end told; veh and wheels = another
+--- game's car, its weight taken away here; own = this game's own run, ownVeh its car, ended = the rig has ended it,
+--- final = the server's record of it once ended }
 local runs = {}
 local looping = false
 
@@ -43,7 +41,7 @@ local function carOn(r)
     if not NetworkDoesNetworkIdExist(r.netId) then return nil end
     local veh = NetworkGetEntityFromNetworkId(r.netId)
     if not veh or veh == 0 or not DoesEntityExist(veh) or AutosDrivenCar() == veh then return nil end
-    r.veh, r.wheels, r.light = veh, DynoWheels.driven(veh), true
+    r.veh, r.wheels = veh, DynoWheels.driven(veh)
     SetVehicleGravity(veh, false)
     return veh
 end
@@ -60,11 +58,11 @@ end
 --- Another game's car let go of: its weight back, its wheels still.
 local function letGo(r)
     flames(r, nil)
-    if r.veh and DoesEntityExist(r.veh) and r.light then
+    if r.veh and DoesEntityExist(r.veh) then
         SetVehicleGravity(r.veh, true)
-        for _, w in ipairs(r.wheels or {}) do DynoWheels.stop(r.veh, w.index) end
+        for _, w in ipairs(r.wheels) do DynoWheels.stop(r.veh, w.index) end
     end
-    r.veh, r.wheels, r.light = nil, nil, nil
+    r.veh, r.wheels = nil, nil
 end
 
 -- ============================================
@@ -80,12 +78,23 @@ end
 --- Another game's run brought up to `upTo` steps, the bottle opened and shut at the steps it was. False once the model
 --- has played to its end.
 local function catchUp(r, upTo)
-    if not r.sim then
+    if not r.follow then
         -- the record itself is what is followed: a toggle, a cut or a crash heard later is read from it
         r.follow = Dyno.follow(r.car, r.settings, r)
-        r.sim, r.run = r.follow.sim, r.follow.run
+        r.run = r.follow.run
     end
     return r.follow.to(upTo)
+end
+
+--- A run to be worked out again from its start the next time it is shown: its record changed behind where this game
+--- had worked it out to, or its bed stood again.
+local function redo(r)
+    r.follow, r.run, r.drawn = nil, nil, false
+end
+
+--- Was a run played to its end: not stopped short, nor its car off the rollers?
+local function whole(r)
+    return r.finished == true and r.cutStep == nil and r.crashStep == nil
 end
 
 --- Is a run's car wobbling at its latest step: past its wobble's start, not stopped or off the rollers?
@@ -99,11 +108,11 @@ end
 local function drawEnd(key, r, b)
     r.drawn = true
     letGo(r)
-    DynoParts.ended(b, r.finished == true and r.cutStep == nil and r.crashStep == nil)
-    local ok, err = pcall(r.sim.finish)
+    DynoParts.ended(b, whole(r))
+    local ok, err = pcall(r.follow.sim.finish)
     if ok then DynoScreen.finish(key, r.run, r.finished == true)
     else print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
-    r.sim, r.run = nil, nil
+    r.follow, r.run = nil, nil
 end
 
 --- One run, a frame's worth: worked out to now, and shown on its bed.
@@ -114,7 +123,7 @@ local function show(key, r, b, dt)
             -- an ended run already on its screen (its bed stood again): the bed set as it was left, nothing worked out
             r.shown, r.drawn = true, true
             DynoBay.arrange(b, r.look)
-            DynoParts.ended(b, r.finished == true and r.cutStep == nil and r.crashStep == nil)
+            DynoParts.ended(b, whole(r))
             return
         end
         local upTo = target(r)
@@ -133,7 +142,6 @@ local function show(key, r, b, dt)
     local run = r.run
     if run.count < 1 then return end
     local now = run.now
-    if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
     local speed = now.roll * r.look.tyre
     local cost = WhipCost.start()   -- /whipcost
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
@@ -210,7 +218,7 @@ end
 --- A run as this game keeps it, from the server's record.
 local function recordOf(info)
     return {
-        id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
+        id = info.id, car = Dyno.carOf(info.car), look = info.look,
         settings = type(info.settings) == 'table' and info.settings or nil,     -- the server's, as the run claimed its dyno
         at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), cutStep = tonumber(info.cutStep),
         crashStep = tonumber(info.crashStep), wobble = info.wobble,
@@ -233,10 +241,13 @@ local function set(key, info)
 
     if old and old.own then
         if valid and info.by == me() and (old.id == nil or old.id == info.id) then
-            -- the server's word on this game's own run: whether its car wobbles (the rig asks: DynoLive.wobbleOf),
-            -- and kept for when it has ended
+            -- the server's word on this game's own run: whether its car wobbles (told to the rig, once), and kept for
+            -- when it has ended
             old.id = info.id
-            old.wobble = old.wobble or info.wobble
+            if info.wobble and not old.wobble then
+                old.wobble = info.wobble
+                DynoRig.wobble(key, info.wobble)
+            end
             if info.endStep then
                 old.final = info
                 if old.ended then adopt(key, old) end
@@ -253,21 +264,22 @@ local function set(key, info)
         -- past where it changed. An end, once known, stays.
         old.endStep = old.endStep or tonumber(info.endStep)
         old.finished = old.finished or info.finished == true
+        local count = old.run and old.run.count or -1     -- how far it is worked out here
         if not old.cutStep and tonumber(info.cutStep) then
             old.cutStep = tonumber(info.cutStep)
-            if old.run and old.run.count >= old.cutStep then old.sim, old.run, old.drawn = nil, nil, false end
+            if count >= old.cutStep then redo(old) end
         end
         if not old.crashStep and tonumber(info.crashStep) then
             old.crashStep = tonumber(info.crashStep)
-            if old.run and old.run.count >= old.crashStep then old.sim, old.run, old.drawn = nil, nil, false end
+            if count >= old.crashStep then redo(old) end
         end
         local toggles = togglesOf(info)
         if #toggles > #old.toggles then
             local first = toggles[#old.toggles + 1].step
             old.toggles = toggles
-            if old.run and old.run.count >= first then old.sim, old.run, old.drawn = nil, nil, false end
+            if count >= first then redo(old) end
         end
-        if old.run and old.endStep and old.run.count > old.endStep then old.sim, old.run, old.drawn = nil, nil, false end
+        if old.endStep and count > old.endStep then redo(old) end
         loop()
         return
     end
@@ -293,31 +305,11 @@ RegisterNetEvent('whip_autos:client:dynoNitrous', function(key, step, on)
     local r = runs[key]
     if not r or r.own or type(step) ~= 'number' then return end
     r.toggles[#r.toggles + 1] = { step = step, on = on == true }
-    if r.run and r.run.count >= step then r.sim, r.run = nil, nil end
+    if r.run and r.run.count >= step then redo(r) end
 end)
 
--- ============================================
--- Each dyno's settings (server/dyno.lua)
--- ============================================
-
-local dynoSettings = {}     -- [key] = { buildBoost, nosRpm, road }, as the server last said
-
-local function keepSettings(key, s)
-    if not DynoBed.PLACE[key] or type(s) ~= 'table' then return end
-    dynoSettings[key] = Dyno.cleanSettings(s)
-end
-
---- The dyno `key`'s settings, for the runs to come.
----@param key string
----@return table settings  { buildBoost, nosRpm (0: off), road }
-function DynoLive.settingsOf(key)
-    return dynoSettings[key] or Dyno.NO_SETTINGS
-end
-
-RegisterNetEvent('whip_autos:client:dynoSettings', keepSettings)
-
---- Every dyno's run, and its settings, from the server: when a character comes in, and when this resource starts
---- under one.
+--- Every dyno's run, its settings and its tied car, from the server: when a character comes in, and when this resource
+--- starts under one.
 local function fetch()
     CreateThread(function()
         if not Whip.ready(30000) then return end
@@ -326,9 +318,9 @@ local function fetch()
         for _, key in ipairs(DynoBed.KEYS) do
             local info = list[key]
             set(key, type(info) == 'table' and info or nil)
-            if type(list.settings) == 'table' then keepSettings(key, list.settings[key]) end
         end
-        DynoTie.set(list.ties)      -- the cars tied down (client/dyno_tie.lua)
+        DynoControls.set(list.settings)     -- each dyno's settings (client/dyno_controls.lua)
+        DynoTie.set(list.ties)              -- the cars tied down (client/dyno_tie.lua)
     end)
 end
 
@@ -337,32 +329,25 @@ CreateThread(function()
     if Whip.ready(30000) and Whip.core:IsPlayerLoaded() then fetch() end
 end)
 
---- The beds stood here again (this player came back to the dynos), or the bed `key` alone (stood again after it lost
---- a part): each run is shown on them again. One still going is worked out again from its start; one already on its
---- screen is not begun again there (DynoScreen.start), and one that ended there is only set on its bed.
----@param key string|nil
-function DynoLive.wake(key)
+-- The beds stood here again (this player came back to the dynos), or the bed `key` alone (stood again after it lost
+-- a part): each run is shown on them again. One still going is worked out again from its start; one already on its
+-- screen is not begun again there (DynoScreen.start), and one that ended there is only set on its bed.
+DynoBay.onStood(function(key)
     for k, r in pairs(runs) do
-        if not r.own and (key == nil or k == key) then r.sim, r.run, r.shown, r.drawn = nil, nil, false, false end
+        if not r.own and (key == nil or k == key) then
+            redo(r)
+            r.shown = false
+        end
     end
     loop()
-end
+end)
 
---- This player left the dynos: every other game's car whose weight this game took is given it back.
-function DynoLive.letGoAll()
+-- This player left the dynos: every other game's car whose weight this game took is given it back.
+DynoBay.onGone(function()
     for _, r in pairs(runs) do
         if not r.own then letGo(r) end
     end
-end
-
---- The wobble the server picked for this game's own run on the dyno `key` (a car not tied down), once it has said,
---- or nil.
----@param key string
----@return table|nil
-function DynoLive.wobbleOf(key)
-    local r = runs[key]
-    return r and r.own and r.wobble or nil
-end
+end)
 
 --- Is a run going on the dyno `key`, on this game's word?
 ---@param key string
@@ -382,7 +367,7 @@ end
 ---@param key string
 ---@param run table  the rig's (Dyno.begin's), filled as it goes
 ---@param car table  the model's car (Dyno.carOf)
----@param look table  { tyre, spin, drums, carriage, turns }
+---@param look table  { tyre, spin, drums, carriage, turns, fan } (DynoBed.checkLook's)
 ---@param veh number  the car itself, for its nitrous flames
 function DynoLive.own(key, run, car, look, veh)
     local old = runs[key]
@@ -401,9 +386,10 @@ function DynoLive.ownEnd(key, run, finished)
     local r = runs[key]
     if not r or not r.own then return end
     r.ended, r.drawn = true, true
+    r.finished, r.cutStep, r.crashStep = finished, run.cut, run.crash
     flames(r, nil)
     local b = DynoBay.byKey(key)
-    if b then DynoParts.ended(b, finished and run.cut == nil) end
+    if b then DynoParts.ended(b, whole(r)) end
     DynoScreen.finish(key, run, finished)
     if r.final then adopt(key, r) end
 end

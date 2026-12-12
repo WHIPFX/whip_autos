@@ -1,4 +1,4 @@
--- whip_autos tests (plain Lua 5.4): lua54 tests/run.lua [model|tie|bill|ecu ...]
+-- whip_autos tests (plain Lua 5.4): lua54 tests/run.lua [model|tie|bill|ecu|screen ...]
 --   model  shared/dyno.lua: every run of tests/cars.lua's cars (power and road, build boost, nitrous, a cut) reads as
 --          tests/dyno_expected.lua has it; a crash ends a run braked and replays the same; the engine list's power and
 --          torque; a run too long is capped; the road run fits the times measured in game; a wobble (the server's)
@@ -8,6 +8,8 @@
 --          and gets back what was billed past a stop heard late
 --   ecu    shared/ecu.lua's sliders and what a tune adds up to on the model (Dyno.summary), and server/ecu.lua: one
 --          tuner to a dyno, the tune checked and written, the points cap, what is passed on to the games near it
+--   screen client/dyno_screen.lua: what its page is told of a run adds up to the run as the model has it, as it goes and
+--          once it is over, whenever the screen comes into view
 -- lua54 tests/run.lua --record model   writes tests/dyno_expected.lua from the model as it is now: only after a change
 --                                       to the model's readings that is meant
 
@@ -669,6 +671,103 @@ test('ecu', function()
     check(states[#states] and states[#states].args[2].open == false, 'close: the watchers told')
     got = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'rwd', fig7)
     check(type(got) == 'table', 'close: another player may tune it now')
+end)
+
+-- ============================================================================
+-- screen
+-- ============================================================================
+
+test('screen', function()
+    H.load(false)
+    H.loadScreen()
+    DynoScreen.put(101, 'rwd', nil)
+
+    --- The run on the page, put together from what it was told as html/dyno/screen.js puts it together.
+    local function onPage()
+        local s = {}
+        for _, m in ipairs(H.page) do
+            if m.type == 'start' and s.n ~= m.n then
+                s = { n = m.n, marks = m.marks, points = {}, times = {} }
+            elseif m.type == 'live' then
+                s.times = m.times or s.times
+                if m.points and m.has <= #s.points then
+                    for i = #s.points, m.has + 1, -1 do s.points[i] = nil end
+                    for _, p in ipairs(m.points) do s.points[#s.points + 1] = p end
+                end
+            elseif m.type == 'end' then
+                s.ended, s.points, s.peak = m, m.points, m.peak
+            end
+        end
+        return s
+    end
+
+    --- A run played a frame at a time on the dyno's screen, as client/dyno_live.lua shows one, until `stop(run)`.
+    local function play(sim, stop)
+        local run = sim.run
+        while not stop(run) and sim.step(false) do
+            if run.count % 2 == 0 then
+                H.advance(17)
+                DynoScreen.live('rwd', run, false)
+            end
+        end
+    end
+    local function starts(car, settings)
+        local sim = Dyno.begin(car, settings)
+        DynoScreen.start('rwd', sim.run, car)
+        return sim
+    end
+    --- The page has a run's whole trace so far, reading for reading.
+    local function tracked(run, what)
+        H.advance(200)
+        DynoScreen.live('rwd', run, false)
+        local s, tr = onPage(), run.trace
+        local same = #s.points == tr.count
+        for i = 1, same and tr.count or 0 do same = same and s.points[i][1] == math.floor(tr.rpm[i] + 0.5) end
+        check(tr.count > 10 and same, ('%s: the page has the trace (%d of %d readings)'):format(what, #s.points, tr.count))
+    end
+
+    -- a pull, seen from its start; then out of range and back; then worked out again with the bottle open
+    local car = carOf(allCars()[5])
+    car.nitrous = 3.0
+    local sim = starts(car)
+    play(sim, function(run) return run.now.phase == Dyno.PULL and run.now.rpm >= 4000 end)
+    tracked(sim.run, 'a pull from its start')
+    H.carPos = vec(500, 0, 0)
+    H.advance(1000)
+    H.page = { H.page[1] }
+    play(sim, function(run) return run.now.rpm >= 5000 end)
+    check(#H.page <= 2, 'out of range: the page is told no reading')
+    H.carPos = vec(0, 0, 0)
+    H.advance(1000)
+    tracked(sim.run, 'come into view half way')
+    local again = Dyno.follow(car, nil, { toggles = { { step = sim.run.count - 300, on = true } } })
+    again.to(sim.run.count)
+    tracked(again.run, 'worked out again')
+    local last = onPage().points
+    check(last[#last][5] == 1 and last[1][5] == 0, 'worked out again: the bottle is open at its end')
+
+    -- over: the page reads the model's curve and peaks
+    while again.sim.step(false) do end
+    local run = again.sim.finish()
+    DynoScreen.finish('rwd', run, true)
+    local s = onPage()
+    check(s.ended.finished == true and #s.points == #run.curve and s.peak.hp == Dyno.tenth(run.peak.hp.hp)
+        and s.peak.tqRpm == run.peak.tq.rpm, 'a pull over: its curve and its peaks')
+
+    -- a road run: each mark's time as it is reached, and the same once it is over
+    sim = starts(car, { road = true })
+    play(sim, function(r) return r.road[60] ~= nil end)
+    H.advance(200)
+    DynoScreen.live('rwd', sim.run, false)
+    s = onPage()
+    local function secs(m) return math.floor(sim.run.road[m] * 100 + 0.5) / 100 end
+    check(#s.marks == 3 and s.times[1] == secs(30) and s.times[2] == secs(60) and s.times[3] == false,
+        'a road run: the marks reached so far')
+    while sim.step(false) do end
+    DynoScreen.finish('rwd', sim.finish(), true)
+    s = onPage()
+    check(#s.points == sim.run.trace.count and s.peak.times[2] == secs(60) and s.peak.top == Dyno.tenth(sim.run.road.top),
+        'a road run over: its readings and its times')
 end)
 
 -- ============================================================================

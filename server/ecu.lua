@@ -19,7 +19,6 @@
 --     fitted at.
 
 local WATCH_M = 40.0        -- players this near a dyno see its program
-local CURSOR_MAX = { 1280, 720 }
 
 -- A dyno's tuner (its record's `tuner`): { source, vehicleId, figures, can, open = what the program opened with,
 -- last = everything sent since, seen = [src] = true for each game near it shown it }
@@ -151,9 +150,9 @@ end
 
 local TONES = { good = true, bad = true, even = true }
 
---- The changes list from the tuner, checked: at most 8 rows of { label, text, tone }, short words only.
+--- The changes list from the tuner, checked: Ecu.MOST_CHANGES rows of { label, text, tone } at most, short words only.
 local function checkChanges(list)
-    if type(list) ~= 'table' or #list > 8 then return nil end
+    if type(list) ~= 'table' or #list > Ecu.MOST_CHANGES then return nil end
     local out = {}
     for i, row in ipairs(list) do
         if type(row) ~= 'table' or type(row.label) ~= 'string' or type(row.text) ~= 'string' or not TONES[row.tone] then
@@ -170,8 +169,7 @@ for _, s in ipairs(Ecu.SLIDERS) do CONTROLS[s.key] = true end
 for _, b in ipairs(Ecu.BUTTONS) do CONTROLS[b] = true end
 
 --- What a state from the tuner may carry, checked: the sliders' values, what is focused, hovered and pressed, the
---- cursor, the points and the changes list, the status line and the view. Anything else is left off (a slider's
---- words, the boost's psi, each game works out from the values).
+--- cursor, the points and the changes list, the status line and the view. Anything else is left off.
 local function checkState(st)
     if type(st) ~= 'table' then return nil end
     local out = {}
@@ -187,15 +185,10 @@ local function checkState(st)
         end
     end
     if st.cursor ~= nil then
-        if st.cursor == false then
-            out.cursor = false
-        elseif type(st.cursor) == 'table' then
-            local x, y = tonumber(st.cursor[1]), tonumber(st.cursor[2])
-            if not (x and y and x >= 0 and y >= 0 and x <= CURSOR_MAX[1] and y <= CURSOR_MAX[2]) then return nil end
-            out.cursor = { math.floor(x), math.floor(y) }
-        else
-            return nil
-        end
+        if type(st.cursor) ~= 'table' then return nil end
+        local x, y = tonumber(st.cursor[1]), tonumber(st.cursor[2])
+        if not (x and y and x >= 0 and y >= 0 and x <= Ecu.PAGE_W and y <= Ecu.PAGE_H) then return nil end
+        out.cursor = { math.floor(x), math.floor(y) }
     end
     if st.points ~= nil then
         local p = tonumber(st.points)

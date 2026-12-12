@@ -3,13 +3,14 @@
 -- ============================================
 -- The car on one of the shop's dynos is tied down from the dyno's screen stand (client/dyno_controls.lua): the game
 -- of whoever ties it slides it onto its seat on the rollers, and the server puts its straps on and takes them in
--- until they are tight (server/dyno.lua). Every game hangs the straps' hooks on the bed's eyes (DynoParts.straps).
+-- until they are tight (server/dyno.lua). Every game hangs the straps' hooks on the bed's eyes (DynoBay.hooks).
 -- A tied car stays on its seat, through its runs, until it is let go. Its straps are whip_rope ropes like any other:
 -- they hold it as a rope tied to the ground holds a car, springing as it strains and stopping it hard past their
 -- stretch, on the game of whoever drives it. This file only turns the drums with its driven wheels while this player
 -- drives it.
 -- A run on a tied car never wobbles (server/dyno.lua). The rig (client/dyno.lua) takes the car as a run starts
--- (DynoTie.handOver), and lets it down onto the rollers when it ends, where the straps hold it again.
+-- (DynoTie.handOver), and lets it down onto the rollers when it ends, where the straps hold it again
+-- (DynoTie.handBack).
 
 DynoTie = {}
 
@@ -17,7 +18,6 @@ local SEAT_MS = 1500                 -- the most a car is slid onto its seat for
 local SEAT_NEAR_M, SEAT_NEAR_DEG = 0.02, 0.5
 local SLIDE_GAIN, SLIDE_TOP, SLIDE_TURN_TOP = 4.0, 0.8, 0.6     -- per second; m/s and radians a second at the most
 local REST_MS = 300                  -- how long it is left on its springs before where it sits is read
-local LOOK_MS = 125                  -- how often the tied cars are looked at while none is driven here
 local DRUM_LAG = 2.5                 -- per second: the drums follow the wheels as a heavy roller does
 local IDLE_R = Dyno.IDLE_R           -- GTA's revs at idle
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
@@ -25,12 +25,9 @@ local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 --- [key] = the car tied down on that dyno, as the server says: { id, netId, look = { straps, along, carZ, floor },
 --- state = 'tying' | 'releasing' }
 local ties = {}
---- [veh] = a tied car this player drives: { key, drum = the drums' speed, m/s }
-local holds = {}
-local looping = false
-
---- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
-local function yes(v) return v == true or v == 1 end
+--- The tied car this player drives, while its drums follow its wheels: { veh, b = its bed, drum = the drums' speed,
+--- m/s }; nil for none.
+local driven = nil
 
 --- A tie's car on this game, or nil.
 local function vehOf(t)
@@ -44,16 +41,6 @@ end
 -- The drums under a driven tied car
 -- ============================================
 
---- A tied car this player has just taken the wheel of: the drums its wheels drive set turning.
-local function holdFor(key, veh, b)
-    local seat = DynoBay.seatFor(veh, b)
-    if not seat then return nil end
-    DynoBay.arrange(b, seat)
-    local h = { key = key, drum = 0.0 }
-    holds[veh] = h
-    return h
-end
-
 --- How fast the driven tyres run, m/s, from the revs through the gear the car is in: GTA's revs follow the wheels with
 --- the clutch in. None at idle, on the brakes or out of gear.
 local function tyreSpeed(veh)
@@ -62,61 +49,69 @@ local function tyreSpeed(veh)
     if not (gear and gear >= 1) or (GetControlNormal(0, ACCELERATE) < 0.02 and r <= IDLE_R + 0.05) then return 0.0 end
     local ratio = GetVehicleGearRatio(veh, gear)
     if not (type(ratio) == 'number' and ratio > 0) then return 0.0 end
-    local flat = GetVehicleHandlingFloat(veh, 'CHandlingData', 'fInitialDriveMaxFlatVel')
-    return r * Dyno.tyreTop(flat, ratio)
+    return r * Dyno.tyreTop(AutosHandling(veh, 'fInitialDriveMaxFlatVel'), ratio)
 end
 
---- One look at every tied car: the drums under one this player drives turned with its wheels; one no longer tied,
---- gone, on a run or no longer driven by this player is let be.
-local function tick(dt)
-    local me = PlayerPedId()
-    for key, t in pairs(ties) do
-        local veh, b = vehOf(t), DynoBay.byKey(key)
-        if veh and b and t.state ~= 'releasing' and not DynoRig.has(veh) and GetPedInVehicleSeat(veh, -1) == me
-            and not yes(IsEntityDead(me)) then
-            local h = holds[veh] or holdFor(key, veh, b)
-            if h then
-                h.drum = h.drum + (tyreSpeed(veh) - h.drum) * math.min(1.0, DRUM_LAG * dt)
-                DynoBay.turn(b, h.drum, dt)
-            end
-        elseif veh then
-            holds[veh] = nil
-        end
-    end
-    for veh, h in pairs(holds) do
-        local t = ties[h.key]
-        if not t or t.state == 'releasing' or vehOf(t) ~= veh or DynoRig.has(veh) then holds[veh] = nil end
-    end
+--- A frame of `d` (driven): its drums turned with its wheels.
+local function turnDrums(d, dt)
+    d.drum = d.drum + (tyreSpeed(d.veh) - d.drum) * math.min(1.0, DRUM_LAG * dt)
+    DynoBay.turn(d.b, d.drum, dt)
 end
 
---- Is a car tied down on a dyno whose bed stands on this game (this player is at the dynos)?
-local function tiedHere()
-    for key in pairs(ties) do
-        if DynoBay.byKey(key) then return true end
-    end
-    return false
-end
-
---- While a car is tied down on a dyno standing here: every frame while this player drives one, every LOOK_MS while
---- not. Started again as a tie comes or the beds are stood (DynoTie.wake).
-local function loop()
-    if looping then return end
-    looping = true
+--- Every frame while `d` is the tied car this player drives (follow), and it and its bed are there.
+local function loop(d)
     CreateThread(function()
         local last = GetGameTimer()
-        while next(holds) or tiedHere() do
+        while driven == d and not d.b.gone and DoesEntityExist(d.veh) do
             local now = GetGameTimer()
             local dt = math.min(0.1, (now - last) / 1000.0)
             last = now
             local cost = WhipCost.start()   -- /whipcost
-            local ok, err = pcall(tick, dt)
-            if not ok then print(('[whip_autos] the dyno\'s tied cars: %s'):format(tostring(err))) end
+            local ok, err = pcall(turnDrums, d, dt)
             WhipCost.stop('dyno: the cars tied down', cost)
-            Wait(next(holds) and 0 or LOOK_MS)
+            if not ok then
+                print(('[whip_autos] the dyno\'s tied car: %s'):format(tostring(err)))
+                break
+            end
+            Wait(0)
         end
-        looping = false
+        if driven == d then driven = nil end
     end)
 end
+
+--- The bed the car `veh` is tied down on, while its drums are its driver's to turn: the bed stands here, and the car is
+--- not being let go of or on a run. Else nil.
+local function bedUnder(veh)
+    if DynoRig.has(veh) then return nil end
+    for key, t in pairs(ties) do
+        if t.state ~= 'releasing' and vehOf(t) == veh then return DynoBay.byKey(key) end
+    end
+    return nil
+end
+
+--- The drums set to follow the tied car this player is at the wheel of, from here on, or none. Asked whenever that may
+--- have changed: this player's seat, a tie, the beds, a run ended on the car, this player back up.
+local function follow()
+    local veh = AutosDrivenCar()
+    local b = veh and not AutosYes(IsEntityDead(PlayerPedId())) and bedUnder(veh) or nil
+    if driven and driven.veh == veh and driven.b == b then return end
+    driven = nil
+    if not veh or not b then return end
+    local seat = DynoBay.seatFor(veh, b)
+    if not seat then return end
+    DynoBay.arrange(b, seat)     -- the drums its wheels drive set turning
+    driven = { veh = veh, b = b, drum = 0.0 }
+    loop(driven)
+end
+
+--- The drums no longer follow a car.
+local function letBe() driven = nil end
+
+-- whip_core's seat events fire again as this player changes seat, so a driver's seat taken or left is always said
+AddEventHandler('whip_core:vehicle:entered', follow)
+AddEventHandler('whip_core:vehicle:exited', follow)
+AddEventHandler('whip_core:player:died', letBe)
+AddEventHandler('whip_core:player:revived', follow)     -- brought back in the seat they died in
 
 -- ============================================
 -- What the server says
@@ -139,9 +134,9 @@ local function apply(key, info)
     else
         ties[key] = t
         local b = DynoBay.byKey(key)
-        if b then DynoParts.straps(b, t and t.look or nil) end
+        if b then DynoBay.hooks(b, t and t.look or nil) end
     end
-    loop()
+    follow()
 end
 
 RegisterNetEvent('whip_autos:client:dynoTie', function(key, info)
@@ -156,14 +151,17 @@ function DynoTie.set(list)
     for _, key in ipairs(DynoBed.KEYS) do apply(key, list[key]) end
 end
 
---- The beds stood here again: each tie's hooks hung on its bed.
-function DynoTie.wake()
+-- The beds stood here again: each tie's hooks hung on its bed (one with its hooks on already keeps them).
+DynoBay.onStood(function()
     for key, t in pairs(ties) do
         local b = DynoBay.byKey(key)
-        if b then DynoParts.straps(b, t.look) end
+        if b then DynoBay.hooks(b, t.look) end
     end
-    loop()
-end
+    follow()
+end)
+
+-- This player left the dynos.
+DynoBay.onGone(letBe)
 
 --- The car tied down on the dyno `key`, or nil: { netId, look, state }.
 ---@param key string
@@ -172,17 +170,15 @@ function DynoTie.of(key)
     return ties[key]
 end
 
---- Every tied car this game holds, let go of: this player left the dynos, or this resource stops. Never waits.
-function DynoTie.letAllGo()
-    holds = {}
-end
-
---- A run starts on this car (client/dyno.lua): the rig holds it from here. Once the run lets it down onto the rollers,
---- the straps hold it again.
+--- A run starts on this car (client/dyno.lua): the rig has it, and its drums, from here.
 ---@param veh number
 function DynoTie.handOver(veh)
-    holds[veh] = nil
+    if driven and driven.veh == veh then letBe() end
 end
+
+--- A run has ended and let its car down: tied, the straps hold it again, and its drums follow its wheels again if this
+--- player still drives it. Never waits.
+function DynoTie.handBack() follow() end
 
 -- ============================================
 -- Tying down and letting go (client/dyno_controls.lua)
@@ -219,19 +215,16 @@ end
 function DynoTie.tie(b)
     if not b.place then return false, 'Only the shop\'s dynos have straps' end
     if ties[b.place] then return false, 'A car is tied down on this dyno already' end
-    if DynoRig.on(b.key) or DynoLive.busy(b.key) then return false, 'Not while a run is going' end
+    if DynoRig.busy(b.key) then return false, 'Not while a run is going' end
     local veh = DynoBay.carOn(b)
-    if not veh then return false, 'There\'s no car on the dyno' end
-    if GetPedInVehicleSeat(veh, -1) ~= 0 then return false, 'Someone is at the wheel' end
-    if GetEntitySpeed(veh) > 0.5 then return false, 'The car must be stopped first' end
-    if yes(IsEntityAttached(veh)) or yes(IsVehicleAttachedToTrailer(veh)) then return false, 'Unhook the vehicle first' end
+    local refused = DynoRig.refusal(veh, true)
+    if refused then return false, refused end
+    ---@cast veh -nil
     local seat, why = DynoBay.seatFor(veh, b)
     if not seat then return false, why or 'This vehicle cannot go on the dyno' end
     local vehicleId, whyId = Whip.core:ResolveVehicle(veh)
     if not vehicleId then return false, whyId or 'This vehicle cannot be tied down' end
-    if not NetworkHasControlOfEntity(veh) and Whip.core:TakeVehicleControl({ entity = veh }, { attempts = 2, wait = 500 }) ~= true then
-        return false, 'Could not get control of the vehicle: try again'
-    end
+    if not AutosTakeControl(veh, 2, 500) then return false, 'Could not get control of the vehicle: try again' end
     if b.gone then return false, 'The dyno was taken away' end
     -- onto its seat on the rollers, then left to settle on its springs
     if not slideOn(veh, seat) then return false, 'The vehicle was moved off the dyno' end
@@ -256,7 +249,7 @@ end
 function DynoTie.release(b)
     local t = b.place and ties[b.place]
     if not t or t.state == 'releasing' then return false, 'Nothing is tied down on this dyno' end
-    if DynoRig.on(b.key) or DynoLive.busy(b.key) then return false, 'Not while a run is going' end
+    if DynoRig.busy(b.key) then return false, 'Not while a run is going' end
     local ok, why = Whip.core:Callback('whip_autos:dynoUntie', b.place)
     if not ok then return false, why or 'The car could not be let go' end
     return true

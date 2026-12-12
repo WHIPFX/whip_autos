@@ -11,9 +11,9 @@ Whip.command('whiplashdyno', { dev = true, console = false }, function(source, a
     TriggerClientEvent('whip_autos:client:dynoTest', source, tostring(args[1] or ''):lower(), args[2], args[3])
 end)
 
--- /whiplashdyno calibrate (client/dyno_calibrate.lua): the road runs the dyno's top speed run is fitted to. Each test
--- car is a temporary one, made for the caller with its key in the ignition, its engine swap and turbo written as the
--- shop and an ECU write them, and taken away when its run is done.
+-- /whiplashdyno calibrate (client/dyno_calibrate.lua): the timed runs the dyno's road run (0-30, 0-60 and 0-100) is
+-- fitted to. Each test car is a temporary one, made for the caller with its key in the ignition, its engine swap and
+-- turbo written as the shop and an ECU write them, and taken away when its run is done.
 local CALIBRATION_TAG = 'whip_autos_calibration'
 --- [vehicleId] = the developer each test car was made for: only those are taken away (any resource's temporary car
 --- is `temp`)

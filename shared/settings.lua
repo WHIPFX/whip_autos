@@ -180,23 +180,8 @@ Whip.configPage({ label = 'Autos', groups = {
         { key = 'Dyno.WheelSpinCap', type = 'number', min = 0, max = 90, unit = '°', label = 'Wheel spin drawn at most',
           help = 'Degrees a frame. Faster than this a spoked wheel strobes and looks to slow down or run backwards. 0: no limit.' },
     } },
-    -- The ECU's sliders: how far each goes at its end, and what a tune costs (shared/ecu.lua reads them when used)
-    { label = 'ECU tuning', settings = {
-        { key = 'Ecu.Ignition', type = 'number', min = 0, max = 100, unit = '%', label = 'Ignition timing',
-          help = 'Advanced all the way: this much more torque through the low and middle revs, and as much less at the top. Retarded: the other way.' },
-        { key = 'Ecu.Cam', type = 'number', min = 0, max = 100, unit = '%', label = 'Cam timing',
-          help = 'Toward top-end power: this much more torque at the limiter and as much less low down. Toward low-end torque: the other way. Burns no more fuel either way.' },
-        { key = 'Ecu.Mixture', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel mixture: power',
-          help = 'Rich all the way: this much more torque everywhere. Lean: this much less.' },
-        { key = 'Ecu.LeanSave', type = 'number', min = 0, max = 90, unit = '%', label = 'Fuel mixture: lean saving',
-          help = 'Lean all the way: this much less fuel burned. Only with whip_fuel.' },
-        { key = 'Ecu.NitrousJet', type = 'number', min = 0, max = 90, unit = '%', label = 'Nitrous jet',
-          help = 'A big shot all the way: this much more nitrous torque, and the bottle empties as much faster. A small shot: less, and it lasts longer. The car keeps it with or without a bottle.' },
-        { key = 'Ecu.FuelPerNotch', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel a notch',
-          help = 'More fuel burned for every notch a slider is right of the middle (the cam timing aside: it only moves torque): 10 is 10% a notch, so a tune five notches up burns half as much again. Only with whip_fuel.' },
-        { key = 'Ecu.Points', type = 'number', min = 0, max = 200, label = 'Most points',
-          help = 'A cap on what a tune adds up to: every 1% it moves peak power, peak torque, 0-60 or top speed is a point, plus when better and minus when worse. 0: no cap, the sliders\' own trades and the fuel are the cost.' },
-    } },
+    -- The ECU (its rows and limits are in shared/ecu.lua): how far each slider goes, and what a tune costs
+    { label = 'ECU tuning', settings = Ecu.rows },
     { label = 'Shifting', settings = {
         { key = 'RealisticShifting', type = 'bool', label = 'Realistic shifting',
           help = 'Every car on the server, not only Whiplash customers. On: every kind of vehicle shifts slowly on its stock transmission (the times below), and each transmission upgrade at Whiplash makes it much quicker. Off: every kind shifts at GTA\'s own speed (config.lua PlainShiftTimeByClass, all 1), and an upgrade does only what GTA\'s own does.' },

@@ -9,7 +9,6 @@
 --   * the pop-up fan at the bed's front edge: it swings up as a run starts (flat where the car's nose is in its way),
 --     its rotors spin up, and once they have wound down after the run it folds away
 --   * the lead screw, turned as the carriage moves
---   * a strap hook on each strap's eye, while a car is tied down on the bed (whip_rope carries each strap's ratchet)
 -- Every game moves them for every run it shows (client/dyno_live.lua calls DynoParts.run each frame of one), so all
 -- see the same. Between runs nothing here runs: once the needles and the fan have settled, the loop stops.
 
@@ -24,7 +23,7 @@ local FAN_DPS = 1440.0          -- degrees a second a rotor turns at full speed
 local FAN_UP, FAN_DOWN = 1.5, 3.0   -- seconds the fan takes to spin up, and to wind down
 local FAN_SWING_DPS = 150.0     -- degrees a second the fan swings up or folds away
 
-local NEEDLE, SCREW, FAN, STRAP = DynoBed.NEEDLE, DynoBed.SCREW, DynoBed.FAN, DynoBed.STRAP
+local NEEDLE, SCREW, FAN = DynoBed.NEEDLE, DynoBed.SCREW, DynoBed.FAN
 
 -- ============================================
 -- Turning a part
@@ -38,27 +37,6 @@ local function turnBase(heading, tilt)
     local h, t = math.rad(heading) * 0.5, math.rad(tilt) * 0.5
     local ch, sh, ct, st = math.cos(h), math.sin(h), math.cos(t), math.sin(t)
     return { x = ch * st, y = sh * st, z = sh * ct, w = ch * ct }
-end
-
---- The quaternion that turns a part's own X, Y and Z onto `x`, `y` and `z` (unit, square to each other, z = x × y).
----@return table q  { x, y, z, w }
-local function quatOf(x, y, z)
-    local m00, m01, m02 = x.x, y.x, z.x
-    local m10, m11, m12 = x.y, y.y, z.y
-    local m20, m21, m22 = x.z, y.z, z.z
-    local trace = m00 + m11 + m22
-    if trace > 0.0 then
-        local s = 0.5 / math.sqrt(trace + 1.0)
-        return { w = 0.25 / s, x = (m21 - m12) * s, y = (m02 - m20) * s, z = (m10 - m01) * s }
-    elseif m00 > m11 and m00 > m22 then
-        local s = 2.0 * math.sqrt(1.0 + m00 - m11 - m22)
-        return { w = (m21 - m12) / s, x = 0.25 * s, y = (m01 + m10) / s, z = (m02 + m20) / s }
-    elseif m11 > m22 then
-        local s = 2.0 * math.sqrt(1.0 + m11 - m00 - m22)
-        return { w = (m02 - m20) / s, x = (m01 + m10) / s, y = 0.25 * s, z = (m12 + m21) / s }
-    end
-    local s = 2.0 * math.sqrt(1.0 + m22 - m00 - m11)
-    return { w = (m10 - m01) / s, x = (m02 + m20) / s, y = (m12 + m21) / s, z = 0.25 * s }
 end
 
 --- A part turned to `deg` about its own Z, from its base (turnBase). No table is made: it runs each frame.
@@ -75,13 +53,6 @@ end
 local function needleDeg(g, v)
     local share = math.max(0.0, math.min(1.0, (v - g.lo) / (g.hi - g.lo)))
     return 225.0 - 270.0 * share
-end
-
---- The most a rotor may turn in one frame, so it is not seen turning backwards: the wheels' (Config.Dyno). 0: no
---- limit.
-local function spinCap()
-    local cap = tonumber(Config.Dyno and Config.Dyno.WheelSpinCap) or 0
-    return cap > 0 and cap or math.huge
 end
 
 -- ============================================
@@ -122,6 +93,20 @@ end
 -- One bed's parts
 -- ============================================
 
+--- The stack light and the readout: 'ready', 'run' or 'stop'.
+---@param b table
+---@param state 'ready'|'run'|'stop'
+local function light(b, state)
+    if b.lamp == state then return end
+    b.lamp = state
+    for s, obj in pairs(b.lamps or {}) do
+        if DoesEntityExist(obj) then SetEntityVisible(obj, s == state, false) end
+    end
+    for s, obj in pairs(b.lcds or {}) do      -- the stand's own READY shows under neither
+        if DoesEntityExist(obj) then SetEntityVisible(obj, s == state, false) end
+    end
+end
+
 --- The bed's gauges, fan and screw at rest, its light green: as a bed is stood. Its parts are on `b` (dyno_bed.lua):
 --- needles, lamps, lcds = { [name] = prop }, fan, fanRotors = { [i] = prop }, screw.
 ---@param b table
@@ -141,21 +126,7 @@ function DynoParts.rest(b)
     placeFan(b, b.fanAt, 0.0)
     DynoParts.screw(b)
     b.lamp = nil
-    DynoParts.light(b, 'ready')
-end
-
---- The stack light and the readout: 'ready', 'run' or 'stop'.
----@param b table
----@param state 'ready'|'run'|'stop'
-function DynoParts.light(b, state)
-    if b.lamp == state then return end
-    b.lamp = state
-    for s, obj in pairs(b.lamps or {}) do
-        if DoesEntityExist(obj) then SetEntityVisible(obj, s == state, false) end
-    end
-    for s, obj in pairs(b.lcds or {}) do      -- the stand's own READY shows under neither
-        if DoesEntityExist(obj) then SetEntityVisible(obj, s == state, false) end
-    end
+    light(b, 'ready')
 end
 
 --- The lead screw turned to where the carriage is.
@@ -191,7 +162,7 @@ local function advance(b, want, running, upTo, dt)
     local speed = b.fanSpeed or 0.0
     if running then speed = math.min(1.0, speed + dt / FAN_UP) else speed = math.max(0.0, speed - dt / FAN_DOWN) end
     b.fanSpeed = speed
-    if speed > 0.0 then b.fanDeg = (b.fanDeg + math.min(FAN_DPS * speed * dt, spinCap())) % 360.0 end
+    if speed > 0.0 then b.fanDeg = (b.fanDeg + math.min(FAN_DPS * speed * dt, FAN.most)) % 360.0 end
     -- the fan up for a run; folded once its rotors have stopped
     local to = running and upTo or (speed > 0.0 and b.fanAt or FAN.folded)
     local at = b.fanAt or FAN.folded
@@ -250,44 +221,6 @@ local function readings(b, run, look)
 end
 
 -- ============================================
--- The straps' hooks
--- ============================================
-
---- Where each strap's hook goes, on its eye bar, for the straps of the car tied down on this bed: DynoBay.fit's list.
---- (The ratchet rides on the strap itself, where it hangs: whip_rope carries it, CreateRope's attach in
---- server/dyno.lua.)
-local function strapParts(b, look)
-    local list = {}
-    local h = math.rad(b.heading)
-    local bar = vector3(-math.sin(h), math.cos(h), 0.0)     -- the eye bars run along the bed
-    for _, s in ipairs(look.straps) do
-        local eye, hookY = DynoBed.strapLine(b.at, b.heading, s, look)
-        if eye then
-            -- its X along the bar, its Y toward the car
-            local hz = vector3(bar.y * hookY.z - bar.z * hookY.y, bar.z * hookY.x - bar.x * hookY.z, bar.x * hookY.y - bar.y * hookY.x)
-            list[#list + 1] = { model = STRAP.hook, at = eye, q = quatOf(bar, hookY, hz) }
-        end
-    end
-    return list
-end
-
---- The hooks of the straps of the car tied down on this bed (client/dyno_tie.lua), while whip_rope has them out:
---- `look` is its tie's ({ straps, along, carZ }), nil for none (the hooks go).
----@param b table
----@param look table|nil
-function DynoParts.straps(b, look)
-    if b.strapsFor == look then return end
-    b.strapsFor = look
-    if not look or GetResourceState('whip_rope') ~= 'started' or type(look.straps) ~= 'table' or #look.straps == 0
-        or not look.along or not look.carZ then
-        DynoBay.unfit(b)
-        return
-    end
-    local list = strapParts(b, look)
-    CreateThread(function() DynoBay.fit(b, list) end)
-end
-
--- ============================================
 -- A run on a bed
 -- ============================================
 
@@ -300,7 +233,7 @@ end
 function DynoParts.run(b, run, look, dt)
     b.running = true
     settling[b] = nil
-    DynoParts.light(b, (run.cut or run.crash) and 'stop' or 'run')
+    light(b, (run.cut or run.crash) and 'stop' or 'run')
     advance(b, readings(b, run, look), true, look.fan or FAN.standing, dt)
 end
 
@@ -310,7 +243,7 @@ end
 ---@param whole boolean
 function DynoParts.ended(b, whole)
     b.running = false
-    DynoParts.light(b, whole and 'ready' or 'stop')
+    light(b, whole and 'ready' or 'stop')
     settling[b] = true
     settle()
 end

@@ -1,7 +1,8 @@
 -- ============================================
 -- whip_autos — the dyno's road calibration (developer tool)
 -- ============================================
--- What the dyno's top speed run is fitted to: real cars driven flat out down a straight, timed.
+-- What the dyno's road run is fitted to: real cars driven flat out down a straight, timed to 30, 60 and 100 mph
+-- (shared/dyno.lua's 0-30, 0-60 and 0-100). One of the test bench's tests (client/dyno_test.lua runs it, one at a time).
 --   /whiplashdyno calibrate here [metres]   the start of the straight: where you stand, the way you face, and how much
 --                                           of it can be driven (default 2500 m; the car is braked in time to stop)
 --   /whiplashdyno calibrate [from]          every test car in CARS in turn, from `from` (to carry on after a stop)
@@ -81,19 +82,8 @@ local FLOATS = {
     'fClutchChangeRateScaleUpShift', 'fClutchChangeRateScaleDownShift', 'fDownforceModifier', 'fRollingResistance',
 }
 
-local busy = false
-local stopAsked = false
-
-local function has(name) return type(_G[name]) == 'function' end
-local function yes(v) return v == true or v == 1 end
-local function notify(text, kind) Whip.core:Notify(text, kind or 'info', 8000) end
+local yes, has, notify, stopping = AutosYes, DynoTest.has, DynoTest.notify, DynoTest.stopping
 local function line(fmt, ...) print(fmt:format(...)) end
-
---- A handling float, or nil where this game does not have the field.
-local function handling(veh, field)
-    local ok, v = pcall(GetVehicleHandlingFloat, veh, 'CHandlingData', field)
-    return ok and type(v) == 'number' and v or nil
-end
 
 -- ============================================
 -- The straight
@@ -106,7 +96,9 @@ local function savedStart()
     return nil
 end
 
-local function setStart(metres)
+--- The start of the straight, kept on this game: where this player is, the way they face.
+---@param metres any  how much of it can be driven; not a number: 2500
+function DynoCalibrate.setStart(metres)
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     local e = veh ~= 0 and veh or ped
@@ -128,15 +120,12 @@ local function header(n, c, veh, made)
     add('class', GetVehicleClass(veh))
     add('force', has('GetVehicleAcceleration') and ('%.5f'):format(GetVehicleAcceleration(veh)) or 'nil')
     for _, f in ipairs(FLOATS) do
-        local v = handling(veh, f)
-        add(f, v and ('%.5f'):format(v) or 'nil')
+        local ok, v = pcall(AutosHandling, veh, f)      -- a game may not have every field
+        add(f, ok and type(v) == 'number' and ('%.5f'):format(v) or 'nil')
     end
     add('gears', GetVehicleHandlingInt(veh, 'CHandlingData', 'nInitialDriveGears'))
-    if has('GetVehicleHighGear') and has('GetVehicleGearRatio') then
-        local high, ratios = GetVehicleHighGear(veh), {}
-        for g = 1, (type(high) == 'number' and high or 0) do ratios[g] = ('%.4f'):format(GetVehicleGearRatio(veh, g)) end
-        add('ratios', table.concat(ratios, ','))
-    end
+    local box = GearboxRead(veh)
+    if box then add('ratios', DynoTest.ratiosOf(box, '%.4f', ',')) end
     if has('GetVehicleEstimatedMaxSpeed') then add('estMax', ('%.3f'):format(GetVehicleEstimatedMaxSpeed(veh))) end
     add('engine', c.engine or 0)
     add('gtaTurbo', c.gtaTurbo == true)
@@ -163,7 +152,7 @@ local function showResult(n, c, top, t60, t100, why)
         t60 and ('%.2fs'):format(t60) or '-', t100 and ('%.2fs'):format(t100) or '-', why))
 end
 
---- One car's run: made, driven, timed, taken away. False to stop the whole calibration.
+--- One car's run: made, driven, timed, taken away.
 ---@async
 local function runOne(n, c, start)
     local ped = PlayerPedId()
@@ -175,10 +164,10 @@ local function runOne(n, c, start)
     local made, why = Whip.core:Callback('whip_autos:calibrationCar', c.model, { x = start.x, y = start.y, z = start.z, h = start.h }, c.swap, psi)
     if type(made) ~= 'table' then
         line('CAL E|%d|not made: %s|0|0|0|0|0', n, tostring(why))
-        return true
+        return
     end
     local veh, until_ = 0, GetGameTimer() + 8000
-    while GetGameTimer() < until_ and not stopAsked do
+    while GetGameTimer() < until_ and not stopping() do
         if made.netId ~= 0 and NetworkDoesNetworkIdExist(made.netId) then
             veh = NetworkGetEntityFromNetworkId(made.netId)
             if veh ~= 0 and DoesEntityExist(veh) then break end
@@ -195,8 +184,7 @@ local function runOne(n, c, start)
     end
     if veh == 0 then
         line('CAL E|%d|never arrived|0|0|0|0|0', n)
-        done()
-        return not stopAsked
+        return done()
     end
 
     -- at its wheel, on the line, its parts on
@@ -206,19 +194,18 @@ local function runOne(n, c, start)
     SetEntityHeading(veh, start.h)
     SetVehicleOnGroundProperly(veh)
     SetVehicleModKit(veh, 0)
-    SetVehicleMod(veh, 11, (c.engine or 0) - 1, false)
+    SetVehicleMod(veh, DynoTest.ENGINE_SLOT, (c.engine or 0) - 1, false)
     ToggleVehicleMod(veh, PowerTurbo.GTA_SLOT, c.gtaTurbo == true)
     -- Started as its driver starts it, with the ignition (scroll up): whip_core owns the engine of the car this player
     -- sits in, keeps it off until the server's key is in, and turns a native start off again on its next pass.
     local startBy = GetGameTimer() + START_MS
-    while not yes(GetIsVehicleEngineRunning(veh)) and GetGameTimer() < startBy and not stopAsked do
+    while not yes(GetIsVehicleEngineRunning(veh)) and GetGameTimer() < startBy and not stopping() do
         ExecuteCommand('+whip_ignition_on')
         Wait(500)
     end
     if not yes(GetIsVehicleEngineRunning(veh)) then
         line('CAL E|%d|engine would not start|0|0|0|0|0', n)
-        done()
-        return not stopAsked
+        return done()
     end
     Wait(1500)      -- whip's layers (an engine swap, the top speed bonus) and the turbo land on the driven car
     header(n, c, veh, made)
@@ -230,10 +217,10 @@ local function runOne(n, c, start)
     local nextAt, probeAt, probe, history = 0, 0, nil, {}
     local t60, t100, top, ended = nil, nil, 0.0, 'top speed'
     local lastGear, changedAt, limiterSince = -1, 0.0, nil
-    local high = has('GetVehicleHighGear') and GetVehicleHighGear(veh) or 0
+    local high = GetVehicleHighGear(veh)
     local canClutch, canPower, canNext = has('GetVehicleClutch'), has('GetVehicleCheatPowerIncrease'), has('GetVehicleNextGear')
     while true do
-        if stopAsked then ended = 'stopped' break end
+        if stopping() then ended = 'stopped' break end
         if not DoesEntityExist(veh) or GetVehiclePedIsIn(ped, false) ~= veh or yes(IsEntityDead(ped)) then ended = 'lost the car' break end
         local now = GetGameTimer()
         local t = (now - t0) / 1000.0
@@ -314,59 +301,29 @@ local function runOne(n, c, start)
     if DoesEntityExist(veh) then brakeToStop(veh) end
     done()
     Wait(500)
-    return not stopAsked
 end
 
 -- ============================================
 -- The whole calibration
 -- ============================================
 
-local function runAll(from)
+--- Every test car from the `from`th on, in turn (/whiplashdyno calibrate [from]), until asked to stop.
+---@async
+---@param from number|nil
+function DynoCalibrate.run(from)
     local start = savedStart()
     if not start then
         notify('Stand at the start of a long straight, facing along it: /whiplashdyno calibrate here [metres]', 'error')
         return
     end
-    busy, stopAsked = true, false
-    CreateThread(function()
-        line('CAL BEGIN|%d|%d|%.2f,%.2f,%.2f,%.1f,%.0f', from, #CARS, start.x, start.y, start.z, start.h, start.len)
-        local ok, err = pcall(function()
-            for n = from, #CARS do
-                if not runOne(n, CARS[n], start) then break end
-            end
-        end)
-        if not ok then line('CAL ERROR|%s', tostring(err)) end
-        line('CAL DONE')
-        Whip.core:HideText()
-        PowerHandling.clear(CALIBRATION_KEY)
-        notify(stopAsked and 'Calibration stopped' or 'Calibration done: the runs are in F8 and the client log', 'success')
-        busy, stopAsked = false, false
-    end)
-end
-
---- /whiplashdyno calibrate [here [metres] | from]
----@param option string|nil
----@param extra string|nil
-function DynoCalibrate.command(option, extra)
-    if option == 'here' then
-        if busy then notify('A calibration is running: /whiplashdyno stop ends it', 'error') return end
-        setStart(extra)
-        return
+    DynoTest.putBack(function() PowerHandling.clear(CALIBRATION_KEY) end)
+    DynoTest.putBack(function() Whip.core:HideText() end)
+    from = math.max(1, math.min(#CARS, math.tointeger(from) or 1))
+    line('CAL BEGIN|%d|%d|%.2f,%.2f,%.2f,%.1f,%.0f', from, #CARS, start.x, start.y, start.z, start.h, start.len)
+    for n = from, #CARS do
+        runOne(n, CARS[n], start)
+        if stopping() then break end
     end
-    if busy then notify('A calibration is running: /whiplashdyno stop ends it', 'error') return end
-    local from = math.tointeger(tonumber(option) or 1) or 1
-    runAll(math.max(1, math.min(#CARS, from)))
+    line('CAL DONE')
+    notify(stopping() and 'Calibration stopped' or 'Calibration done: the runs are in F8 and the client log', 'success')
 end
-
---- Is a calibration running? /whiplashdyno stop asks it to stop.
----@return boolean
-function DynoCalibrate.stop()
-    if not busy then return false end
-    stopAsked = true
-    return true
-end
-
--- This resource stopping mid-run: the torque ask goes. (The test car is the server's: it goes with the resource.)
-AddEventHandler('onResourceStop', function(res)
-    if res == GetCurrentResourceName() and busy then PowerHandling.clear(CALIBRATION_KEY) end
-end)
