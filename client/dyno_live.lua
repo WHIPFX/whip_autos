@@ -135,9 +135,15 @@ local function show(key, r, b, dt)
     local now = run.now
     if DynoScreen.stale(key) then DynoScreen.trace(key, run) end     -- the pull so far, for a screen just come into view
     local speed = now.roll * r.look.tyre
+    local cost = WhipCost.start()   -- /whipcost
     DynoBay.turn(b, (r.look.spin == DynoWheels.FORWARD and 1.0 or -1.0) * speed, dt)
+    WhipCost.stop('dyno: every run shown, drums and carriage', cost)
+    cost = WhipCost.start()
     DynoParts.run(b, run, r.look, dt)       -- its gauges, its fan and its light
+    WhipCost.stop('dyno: every run shown, gauges, fan and lights', cost)
+    cost = WhipCost.start()
     DynoScreen.live(key, run, wobbling(r, run))
+    WhipCost.stop('dyno: every run shown, the screen\'s readings', cost)
     -- off the rollers: another game's car has its weight back here, and nothing more is set on it
     if run.crash then
         if r.veh then letGo(r) end
@@ -165,6 +171,7 @@ local function loop()
             local dt = (now - last) / 1000.0
             last = now
             local cost = WhipCost.start()   -- /whipcost
+            DynoWheels.frame()
             for key, r in pairs(runs) do
                 if not r.drawn then
                     local b = DynoBay.byKey(key)

@@ -147,6 +147,9 @@ local function strapsOn(place, t, source)
                     tail = { type = 'vehicle', netId = t.netId, offset = { x = s.x, y = s.y, z = s.z } },
                     length = gap * STRAP_LOOSE + STRAP_SPARE,
                     player = source, kind = 'dyno_strap', locked = true, look = DynoBed.STRAP.look,
+                    -- a strap runs taut from the bed to its own car: it probes the ground only, so a still one costs
+                    -- nothing for the cars and props beside it
+                    collide = { vehicles = false, props = false },
                     -- its ratchet rides on it, where it hangs (a whip_rope without `attach` draws it without)
                     attach = { { model = GetHashKey(DynoBed.STRAP.ratchet), at = DynoBed.STRAP.ratchetAt, from = 'origin' } },
                 })

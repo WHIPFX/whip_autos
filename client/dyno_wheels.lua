@@ -28,6 +28,7 @@ local mode = nil                  -- 'speed' | 'angle' once found
 local probing = nil               -- { veh, index, frame } while the try is out
 local angles = {}                 -- [veh] = { [wheel index] = its angle }, while turned by angle
 local smoothDt, smoothFrame = 1 / 60, -1
+local frameDt = 1 / 60            -- this frame's length (DynoWheels.frame)
 
 --- A game yes/no as a boolean: a BOOL native answers 1 or false, never true.
 local function yes(v) return v == true or v == 1 end
@@ -73,14 +74,19 @@ local function cap()
     return math.rad(tonumber(type(Config.Dyno) == 'table' and Config.Dyno.WheelSpinCap) or 0)
 end
 
---- A frame's length, smoothed: frames come a few milliseconds apart either way, and a limit taken from each one's own
---- length makes a wheel's drawn speed jump from frame to frame.
-local function frameTime()
+--- This frame's length read, once a frame however many wheels are turned in it: each loop that turns wheels calls it
+--- before them. The smoothed length is kept beside it: frames come a few milliseconds apart either way, and a limit
+--- taken from each one's own length makes a wheel's drawn speed jump from frame to frame.
+function DynoWheels.frame()
     local n = GetFrameCount()
-    if n ~= smoothFrame then
-        smoothFrame = n
-        smoothDt = smoothDt + (math.min(GetFrameTime(), 0.1) - smoothDt) * 0.05
-    end
+    if n == smoothFrame then return end
+    smoothFrame = n
+    frameDt = GetFrameTime()
+    smoothDt = smoothDt + (math.min(frameDt, 0.1) - smoothDt) * 0.05
+end
+
+--- The smoothed frame length (DynoWheels.frame).
+local function frameTime()
     return math.max(smoothDt, 1 / 240)
 end
 
@@ -114,7 +120,7 @@ end
 function DynoWheels.found() return mode end
 
 --- A wheel turned at `speed` (radians a second) for this frame, the way this game takes it, drawn no faster than the
---- cap. Answers what was written, or nil while the way is being found out.
+--- cap: after DynoWheels.frame this frame. Answers what was written, or nil while the way is being found out.
 ---@param veh number
 ---@param index integer
 ---@param speed number
@@ -137,7 +143,7 @@ function DynoWheels.spin(veh, index, speed)
         a = {}
         angles[veh] = a
     end
-    local step = speed * GetFrameTime()
+    local step = speed * frameDt
     if most > 0 then step = math.max(-most, math.min(most, step)) end
     local angle = ((a[index] or 0.0) + step + math.pi) % TWO_PI - math.pi
     a[index] = angle

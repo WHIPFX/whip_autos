@@ -298,10 +298,7 @@ local function dot(a, b) return a.x * b[1] + a.y * b[2] + a.z * b[3] end
 ---@param hold table  holdAt's
 ---@return number metres, number degrees, 'held'|'snapped'|'moved' how  how far it was from its hold, and what was done
 local function pin(veh, hold)
-    local p = GetEntityCoords(veh)
-    local f = GetEntityForwardVector(veh)
-    local u = GetOffsetFromEntityInWorldCoords(veh, 0.0, 0.0, 1.0) - p
-    local r = vector3(f.y * u.z - f.z * u.y, f.z * u.x - f.x * u.z, f.x * u.y - f.y * u.x)   -- forward crossed with up
+    local f, r, u, p = GetEntityMatrix(veh)     -- its forward, right and up in the world, and where it is: one call
     local dx, dy, dz = hold.x - p.x, hold.y - p.y, hold.z - p.z
     local metres = math.sqrt(dx * dx + dy * dy + dz * dz)
     -- the angle between its axes and the hold's, from the trace of the turn between them: right up to upside down
@@ -529,14 +526,18 @@ end
 local function frame(r)
     local veh, now = r.veh, r.run.now
     if r.opts.beforeFrame then r.opts.beforeFrame(veh) end     -- the car as the game left it, before it is set
+    local cost = WhipCost.start()   -- /whipcost
     local why = keep(r)
+    WhipCost.stop('dyno: the runs on cars, the car held', cost)
     if why then return why end
+    cost = WhipCost.start()
     rideKeep(veh)
     if r.own then holdGear(r, now.gear) end
     SetVehicleCurrentRpm(veh, now.r + 0.0)
     -- the pedal is the driver's: an empty car's engine is revved with no foot on it
     if not r.empty and now.throttle > 0.05 then SetControlNormal(0, ACCELERATE, now.throttle + 0.0) end
     turnWheels(r, now.roll)     -- with the revs up to the coast; in it the roller runs down by itself
+    WhipCost.stop('dyno: the runs on cars, revs, gear and wheels', cost)
     -- (the drums and the screen are every game's: client/dyno_live.lua shows this run on them as on any other)
     return nil
 end
@@ -743,11 +744,16 @@ local function tick(r, at)
         r.n2o = nitrous
         if r.claim then TriggerServerEvent('whip_autos:server:dynoNitrous', r.claim, run.count + 1, nitrous) end
     end
+    local cost = WhipCost.start()   -- /whipcost
     while run.length <= t do
         -- played to its end: the roller has stopped, the engine is back at idle (not when the car came off it, or the
         -- run reached the most a run may take)
-        if not sim.step(nitrous) then return true, not r.flung and not run.capped, nil end
+        if not sim.step(nitrous) then
+            WhipCost.stop('dyno: the runs on cars, the model', cost)
+            return true, not r.flung and not run.capped, nil
+        end
     end
+    WhipCost.stop('dyno: the runs on cars, the model', cost)
     if r.flung then return false, false, nil end
     why = frame(r)
     if why then return true, false, why end
@@ -773,6 +779,7 @@ local function loop()
         while next(rigs) do
             local cost = WhipCost.start()   -- /whipcost
             local at = GetGameTimer()
+            DynoWheels.frame()
             for _, r in pairs(rigs) do
                 local ok, over, finished, why = pcall(tick, r, at)
                 if not ok then
