@@ -354,12 +354,10 @@ local function startGoal(card)
     if card.props.exact == true and not way then card:log('it must be a specific way, but no way is picked on the card') end
     local rows = ShopGoal.rows(card.props, way)
     local most = mostFor(model)
-    local turbo = exports.whip_core:GetVehicleData(v.vehicleId, TUNING_TURBO_KEY)
-    local turboIndex = TuningTurboIndex(turbo)
+    local fitted = ShopDataFitted(v.vehicleId)   -- the turbo and the ECU, kept as its data
     local engine, _, _, drive = TuningServer.current(v.vehicleId)
-    local ecu = exports.whip_core:GetVehicleData(v.vehicleId, ECU_KEY)   -- a local first: nil arrives as no value
     for _, row in ipairs(rows) do
-        row.done = ShopGoal.propsMeet(row, v.properties, turboIndex, { engine = engine, drive = drive, ecu = ecu ~= nil })
+        row.done = ShopGoal.propsMeet(row, v.properties, fitted, { engine = engine, drive = drive })
         if row.how == 'spend' and most and most < row.min then
             card:log('a %s takes %s of parts at most: a spend of %s cannot be reached', model, ShopGoal.money(most), ShopGoal.money(row.min))
         end

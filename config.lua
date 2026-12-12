@@ -230,9 +230,9 @@ Config.Performance = {
     { id = 16, name = 'Armour',          price = 9000  },
 }
 
---- Slots that are on or off rather than a list. The Turbo's price is Config.Turbo.Price (its price here is not used).
+--- Slots that are on or off rather than a list. The Turbo is whip's turbo (Config.Turbo), fitted at Config.Turbo.Psi.
 Config.Toggles = {
-    { id = 18, name = 'Turbo',           price = 0     },
+    { id = 18, name = 'Turbo',           price = 20000 },
     { id = 20, name = 'Tyre Smoke',      price = 1500  },
     { id = 22, name = 'Xenon Lights',    price = 2500  },
 }
@@ -699,10 +699,10 @@ Config.Tuning = {
 -- change every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
 -- Gearbox.Enabled = false.
 
--- Turbo: sold at Whiplash (Performance → Turbo), on or off. More boost is more power, slower to build. A car keeps the
--- psi it has: narrowing MinPsi..MaxPsi past it leaves that car no boost until it is tuned back inside.
+-- Turbo: sold at Whiplash (Performance → Turbo), on or off, at its Config.Toggles price. More boost is more power,
+-- slower to build. A car keeps the psi it has: narrowing MinPsi..MaxPsi past it leaves that car no boost until it is
+-- tuned back inside.
 Config.Turbo = {
-    Price          = 20000,  -- a turbo, on the Performance shelf
     Psi            = 15,     -- the full boost it is fitted at; an ECU tunes it from MinPsi to MaxPsi (whole psi, 1 to 30)
     MinPsi         = 5,
     MaxPsi         = 30,

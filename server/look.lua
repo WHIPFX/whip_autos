@@ -31,21 +31,13 @@ local function orderOf(look)
         elseif slot == 'drive' then
             local clean = TuningCleanDrive(line.drive)
             if clean then changes[#changes + 1] = { key = TUNING_DRIVE_KEY, value = clean } end
-        elseif slot == 18 then
-            -- The turbo: On (1) as tuning data, fitted at PowerTurbo.psi, with GTA's part for the sound, or Off (0), as
-            -- an order fits it (server/main.lua). A look from when turbos were sold in stages (an index past 1) is On.
-            local index = tonumber(line.index)
-            if index and index >= 0 then
-                local on = index >= 1
-                parts[#parts + 1] = { slot = 18, index = on and 1 or 0 }
-                changes[#changes + 1] = { key = TUNING_TURBO_KEY, value = on and { psi = PowerTurbo.psi } or nil }
-            end
-        elseif slot == 'ecu' then
-            -- The ECU: fitted (1) with every slider at the middle, or taken off (0), as an order fits it (server/main.lua)
-            if line.index == 1 then
-                changes[#changes + 1] = { key = ECU_KEY, value = Ecu.stock() }
-            elseif line.index == 0 then
-                changes[#changes + 1] = { key = ECU_KEY, value = nil }
+        elseif ShopDataPart(slot) then
+            -- A part kept as the car's data (the turbo, the ECU), On (1) or Off (0), as an order fits it
+            -- (server/main.lua): its data, and GTA's own part with it where it has one (the turbo's, for the sound)
+            local change = ShopDataChange(slot, line.index)
+            if change then
+                changes[#changes + 1] = change
+                if not ShopDataOnly(slot) then parts[#parts + 1] = { slot = slot, index = line.index } end
             end
         elseif slot ~= nil and not SHOP_SERVICES[slot] then
             local index, ok = line.index, false

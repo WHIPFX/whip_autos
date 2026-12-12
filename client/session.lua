@@ -429,8 +429,8 @@ function Session.preview(slot, index, wheelType, tune)
     -- A previewed repair would be a free repair.
     if SERVICES[slot] then return false end
 
-    -- The ECU is a part inside the car: nothing to preview, and no control needed.
-    if slot == 'ecu' then return true end
+    -- A part kept only as the car's data (ShopDataOnly: the ECU): nothing to preview, and no control needed.
+    if ShopDataOnly(slot) then return true end
 
     -- Tuning previews are local (client/tuning.lua): no control needed.
     if TUNING_SLOTS[slot] then
@@ -512,7 +512,7 @@ function Session.revertSlot(slot)
     -- Tuning: drop the preview; what the car has saved shows again.
     if slot == 'engine' then Tuning.previewEngine(vehicle, nil) return end
     if slot == 'stance' then Tuning.previewStance(vehicle, nil) return end
-    if slot == 'setup' or slot == 'drive' or slot == 'ecu' then return end   -- never previewed
+    if slot == 'setup' or slot == 'drive' or ShopDataOnly(slot) then return end   -- never previewed
 
     if slot == 'tint' then
         Catalogue.apply(vehicle, 'tint', originalProps.windowTint or 0)
@@ -528,8 +528,8 @@ function Session.revertSlot(slot)
     end
 
     -- Toggles are stored as named fields, not in `mods`.
-    if slot == 18 then
-        Catalogue.apply(vehicle, 18, originalProps.turbo and 1 or 0)
+    if slot == PowerTurbo.GTA_SLOT then
+        Catalogue.apply(vehicle, slot, originalProps.turbo and 1 or 0)
         return
     end
     if slot == 22 then

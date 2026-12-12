@@ -94,6 +94,9 @@ function ShopGoal.unpack(k)
     else
         line.index, line.wheelType = int(k.i), int(k.w)
         if line.index == nil then return nil end
+        -- A data part (the turbo, the ECU) is Off (0) or On (1). A look or way may keep a turbo as one of the stages
+        -- turbos were sold in, an index past 1: that is On.
+        if line.index > 1 and ShopDataPart(slot) then line.index = 1 end
     end
     return line
 end
@@ -212,8 +215,6 @@ function ShopGoal.lineMeets(row, line)
         return l ~= nil and l == row.layout
     end
     local index = int(line.index)
-    -- the turbo is On or Off: a row from when turbos were sold in stages (an index past 1) asks for On
-    if slot == 18 and index ~= nil and row.index ~= nil then return (index >= 1) == (row.index >= 1) end
     return index ~= nil and index == row.index and (row.wheelType == nil or int(line.wheelType) == row.wheelType)
 end
 
@@ -246,11 +247,11 @@ end
 --- again: the same test for parts (ShopFitted), and for an engine or a drivetrain what the car carries.
 ---@param row table
 ---@param props table|nil  the car's stored appearance
----@param turboIndex number|nil  the car's turbo (TuningTurboIndex: its data, not its look; 1 On, 0 none)
----@param tuning table|nil  { engine, drive, ecu }: the car's engine swap and drivetrain data (TuningServer.current), nil for
----                         none, and whether it carries an ECU
+---@param fitted table|nil  { [slot] = true|false }: the data parts the car has (ShopDataFitted: the turbo, the ECU)
+---@param tuning table|nil  { engine, drive }: the car's engine swap and drivetrain data (TuningServer.current), nil
+---                         for none
 ---@return boolean
-function ShopGoal.propsMeet(row, props, turboIndex, tuning)
+function ShopGoal.propsMeet(row, props, fitted, tuning)
     if row.how ~= 'exact' then return false end
     local slot = row.slot
     if slot == 'stance' or slot == 'setup' then return false end
@@ -263,7 +264,7 @@ function ShopGoal.propsMeet(row, props, turboIndex, tuning)
         local layout = type(tuning.drive) == 'table' and tuning.drive.layout or 'stock'
         return layout == row.layout
     end
-    return ShopFitted(props, row, turboIndex, tuning.ecu == true)
+    return ShopFitted(props, row, fitted)
 end
 
 --- How much of each basket line the job pays: for each row not yet done, the dearest line that does its work, in full

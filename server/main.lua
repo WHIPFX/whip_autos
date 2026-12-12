@@ -116,6 +116,12 @@ local function buildLookups()
                             Config.PaintTargets, Config.PaintExtras, Config.Services }) do
         for _, def in ipairs(list) do priceBySlot[def.id] = def.price end
     end
+    -- The parts kept as the car's data (shared/shop.lua ShopDataParts) at their rows' prices: the turbo's is its
+    -- Config.Toggles row, the ECU's Config.Ecu.Price.
+    for _, part in ipairs(ShopDataParts()) do
+        local row = part.row()
+        if row then priceBySlot[part.slot] = row.price end
+    end
     priceBySlot['tint'] = Config.WindowTints.price
     priceBySlot['neon'], priceBySlot['neoncolor'] = Config.Neon.price, Config.Neon.colourPrice
     -- The Extras shelf: 'extra1' to 'extra14', every switch one price (shared/shop.lua ShopExtraOf).
@@ -125,7 +131,7 @@ local function buildLookups()
 end
 buildLookups()
 for _, path in ipairs({ 'Cosmetics', 'Wheels', 'Performance', 'Toggles', 'PaintTargets', 'PaintExtras',
-                        'Services', 'WindowTints', 'Colours', 'Extras', 'Neon' }) do
+                        'Services', 'WindowTints', 'Colours', 'Extras', 'Neon', 'Ecu.Price' }) do
     Whip.onConfigChanged(path, buildLookups)
 end
 
@@ -147,9 +153,7 @@ local function priceOf(slot, index, props)
     if index == -1 then return 0 end                          -- no part fitted
     if slot == 'tint' and index == 4 then return 0 end        -- stock glass
     if slot == 'neon' and index == 0 then return 0 end        -- neon off
-    if slot == 18 then                                        -- the turbo: on at its price, off free
-        return index == 1 and math.max(0, math.floor(tonumber(Config.Turbo and Config.Turbo.Price) or 0)) or 0
-    end
+    if index == 0 and ShopDataPart(slot) then return 0 end    -- the turbo or the ECU off (ShopDataPart)
     if slot == 22 then                                        -- xenons: off is free; see SHOP_XENON_COLOUR
         if index == 0 then return 0 end
         if type(props) == 'table' and props.xenon then return Config.XenonColours.colourPrice end
@@ -190,8 +194,8 @@ local function propsFromBasket(basket)
             props.windowTint = index
         elseif PAINT_PROP[slot] then
             props[PAINT_PROP[slot]] = index
-        elseif slot == 18 then
-            props.turbo = index >= 1   -- GTA's part, for the sound, with the turbo (the turbo itself is tuning data)
+        elseif slot == PowerTurbo.GTA_SLOT then
+            props.turbo = index >= 1   -- GTA's part, for the sound, with the turbo (the turbo itself is its data)
         elseif slot == 22 then
             props.xenon = index >= 1
             if index >= 1 then props.headlightColor = SHOP_XENON_COLOUR[index] end
@@ -263,15 +267,10 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
 
     -- One line per slot; a repeat is dropped.
     local seen, lines, total = {}, {}, 0
-    -- Tuning lines are priced by server/tuning.lua and stored as VehicleData.
+    -- Tuning lines and the data parts are stored as VehicleData; the Tuning shelf's are priced by server/tuning.lua.
     local tuningChanges = {}
-    -- Whether the car has a turbo now (1, whatever its psi; 0 for none): the Turbo line (slot 18) is On or Off, kept as
-    -- tuning data rather than in the look.
-    local turbo = exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY)
-    local turboIndex = TuningTurboIndex(turbo)
-    -- Whether the car carries an ECU (its tune, ECU_KEY): the ECU line ('ecu') is On (1) or Off (0), kept as tuning data
-    local ecuData = exports.whip_core:GetVehicleData(vehicleId, ECU_KEY)   -- a local first: nil arrives as no value
-    local hasEcu = ecuData ~= nil
+    -- Which parts kept as data (shared/shop.lua ShopDataPart: the turbo, the ECU) the car has now, whatever their tune
+    local fitted = ShopDataFitted(vehicleId)
     for _, line in ipairs(basket) do
         local slot  = line.slot
         local index = tonumber(line.index)
@@ -303,20 +302,31 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
             goto nextLine
         end
 
-        -- The ECU: On fits one with every slider at the middle (Ecu.stock), written with the rest of the order; Off takes
-        -- it off, and its tune, for nothing. What the car has already is dropped, so a fitted ECU's tune is never reset.
-        if slot == 'ecu' then
-            local on = index == 1
-            if seen.ecu or (index ~= 0 and index ~= 1) then
-                print(('[whip_autos] char %s sent an ECU line that is not On or Off — dropped'):format(tostring(player.charId)))
-            elseif ShopFitted(nil, { slot = 'ecu', index = index }, turboIndex, hasEcu) then
-                print(('[whip_autos] char %s asked for the ECU the car already has — dropped'):format(tostring(player.charId)))
+        -- A part kept as the car's data (ShopDataPart: the turbo, the ECU), On or Off: written with the rest of the
+        -- order, On as a fresh one (the turbo at PowerTurbo.psi, the ECU with every slider at the middle), Off taking
+        -- it and its tune off, for nothing. What the car has already is dropped, so a fitted one's tune is never reset.
+        -- GTA's own part goes on and off with the turbo, in the look (propsFromBasket); a part with nothing in the look
+        -- (ShopDataOnly: the ECU) is a `tuning` line, which writes none. The boost stat follows the turbo's data
+        -- (server/power/turbo.lua).
+        local dataSlot = tonumber(slot) or slot
+        if ShopDataPart(dataSlot) then
+            local change = priceBySlot[dataSlot] ~= nil and not seen[tostring(dataSlot)]
+                and ShopDataChange(dataSlot, index)
+            if not change then
+                print(('[whip_autos] char %s sent slot %s index %s: not sold, not On or Off, or twice — dropped')
+                    :format(tostring(player.charId), tostring(dataSlot), tostring(index)))
+            elseif ShopFitted(nil, { slot = dataSlot, index = index }, fitted) then
+                print(('[whip_autos] char %s asked for slot %s index %s, which the car has already — dropped')
+                    :format(tostring(player.charId), tostring(dataSlot), tostring(index)))
             else
-                seen.ecu = true
-                local price = on and math.max(0, math.floor(tonumber(Config.Ecu and Config.Ecu.Price) or 0)) or 0
+                ---@cast index -nil -- ShopDataChange: 0 or 1
+                seen[tostring(dataSlot)] = true
+                local price = priceOf(dataSlot, index)
                 total = total + price
-                tuningChanges[#tuningChanges + 1] = { key = ECU_KEY, value = on and Ecu.stock() or nil }
-                lines[#lines + 1] = { slot = 'ecu', index = index, tuning = true, price = price }
+                tuningChanges[#tuningChanges + 1] = change
+                lines[#lines + 1] = {
+                    slot = dataSlot, index = index, price = price, tuning = ShopDataOnly(dataSlot) or nil,
+                }
             end
             goto nextLine
         end
@@ -336,8 +346,6 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
                 ok = VALID_COLOUR[math.floor(index)] == true
             elseif slot == 'tint' then
                 ok = VALID_TINT[index] == true
-            elseif slot == 18 then
-                ok = index == 0 or index == 1                      -- the turbo: off or on
             elseif slot == 22 then
                 ok = index >= 0 and index <= #SHOP_XENON_COLOUR   -- Off, or one of the colours
             elseif slot == 20 then
@@ -369,7 +377,7 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
 
             -- Already on the car (its STORED look, not the entity, which is wearing the preview): dropped, so the rest of
             -- the basket still goes through.
-            if ShopFitted(def.properties, { slot = slot, index = index, wheelType = wheelType }, turboIndex) then
+            if ShopFitted(def.properties, { slot = slot, index = index, wheelType = wheelType }) then
                 print(('[whip_autos] char %s tried to buy slot %s index %d, already fitted — dropped')
                     :format(tostring(player.charId), tostring(slot), index))
             else
@@ -377,12 +385,6 @@ local function onPurchase(source, player, vehicleId, method, basket, shown)
                 local price = priceOf(slot, index, def.properties)
                 total = total + price
                 lines[#lines + 1] = { slot = slot, index = index, wheelType = wheelType, price = price }
-                -- A turbo is written as tuning data with the rest of the order, fitted at PowerTurbo.psi (GTA's part goes
-                -- on with it, in the look); Off clears it. A car that has one already never gets here (ShopFitted, above),
-                -- so its tuned psi is never reset. The boost stat follows the data (server/power/turbo.lua).
-                if slot == 18 then
-                    tuningChanges[#tuningChanges + 1] = { key = TUNING_TURBO_KEY, value = index == 1 and { psi = PowerTurbo.psi } or nil }
-                end
             end
         end
         ::nextLine::
