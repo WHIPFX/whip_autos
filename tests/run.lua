@@ -247,7 +247,8 @@ end)
 
 local CAR = { force = 0.3385, mass = 1448, flatVel = 149.8, limiter = 8000, idle = 800, nitrous = 3.0,
               ratios = { 3.333, 1.934, 1.358, 1.054, 0.9 }, rollerKg = 4000, inertia = 1.0 }
-local LOOK = { tyre = 50.0, spin = -1, drums = { -1.6, 1.0 }, turns = { true, true } }
+local LOOK = { tyre = 50.0, spin = -1, drums = { -1.6, 1.0 }, turns = { true, true },
+               held = { x = 0.0, y = -0.3, z = 0.9, pitch = 0.4, ride = 0.07 } }
 
 -- ============================================================================
 -- tie

@@ -34,7 +34,7 @@ local LIFT = 0.25              -- metres the car hangs off the ground, with no b
 local FORWARD = DynoWheels.FORWARD
 
 -- On a bed: the car is put over its seat, then brought down onto the drum tops, its ride height lowered as its wheels
--- drop on their springs (rideHold).
+-- drop on their springs (DynoHold.ride).
 local HOVER = 0.01             -- metres of air left between a tyre and its drum
 local DROOP = 0.04             -- metres above its seat the car starts, for its wheels to drop into
 local SETTLE_MS = 1000         -- how long it is brought down for, before the run starts
@@ -51,11 +51,7 @@ local WOBBLE_FADE_S = 0.5      -- stopped, it settles in this long
 -- Off the rollers: thrown the way the server picked, at the roller's speed (within these), and up
 local FLING_LEAST, FLING_MOST, FLING_UP = 8.0, 22.0, 3.5
 
--- Held by its own speed (pin).
-local HOLD_GAIN = 8.0          -- per second: the share of a drift closed in a second, were it closed at that speed
-local HOLD_TOP = 1.5           -- m/s, and radians a second, it is steered at most
-local SNAP_M, SNAP_DEG = 0.25, 10.0     -- drifted further than this, it is put back outright
-local MOVED_M, MOVED_DEG = 1.5, 30.0    -- further than this, something took it away: it is let go, not put back
+-- Held in its place (DynoHold.pin, client/dyno_hold.lua).
 local FIGHT_SNAPS, FIGHT_MS = 6, 2000   -- put back this often this quickly, something else is holding it: let go
 local CONTROL_MS = 1000        -- this long without control of the car (another game has it), the run ends
 local CHECK_MS = 100           -- how often a run asks the things that end it that a frame or two late does not matter
@@ -188,7 +184,7 @@ end
 ---   seat, look               where it sits on its bed (DynoBay.seatFor) and how the bed shows it (DynoLive.own)
 ---   driven, spin, tyreRedline   its driven wheels ({ index, radius }), which way they turn, their m/s on the limiter
 ---   own, inGear              its gearbox as it was ({ high, first }, put back at the end), the gear it is held in
----   hold, settleUntil, down  where it hangs (holdAt), when it is down on the drums, and whether it is let down again
+---   hold, settleUntil, down  where it hangs (DynoHold.at), when it is down on the drums, and whether it is let down again
 ---   fightSince, fights, lostAt   when it was last put back outright and how often since, when control was lost
 ---   startedAt, going, n2o    the run's clock, whether it has started, the bottle as last told the server
 ---   wobble, shake, calmFrom, shaking   the server's wobble for a car not tied down (DynoRig.wobble), the hold it
@@ -243,187 +239,25 @@ local function turnWheels(r, roll)
 end
 
 -- ============================================
--- Holding the car where it hangs
+-- Brought down onto the drums
 -- ============================================
--- A car moved with SetEntityCoords or SetEntityRotation does not turn its wheels that frame, so a car moved every frame
--- never turns them. It is held instead by its own speed: each frame its speed and its turning are set to close what it
--- has drifted from its place. The engine's pull twists the body a little every frame, and only zeroing its turning
--- leaves those twists to add up.
-
---- A hold's tilt and heading changed, and its axes with them; `roll` (degrees, the right side down) leans it.
----@param hold table
----@param pitch number  degrees, the nose up
----@param heading number
----@param roll number|nil
-local function aim(hold, pitch, heading, roll)
-    hold.pitch, hold.heading, hold.roll = pitch, heading, roll or 0.0
-    local p, h = math.rad(pitch), math.rad(heading)
-    local cp, sp, ch, sh = math.cos(p), math.sin(p), math.cos(h), math.sin(h)
-    local rx, ry, rz = ch, sh, 0.0
-    local ux, uy, uz = sh * sp, -ch * sp, cp      -- right crossed with forward
-    if roll and roll ~= 0.0 then
-        -- turned about forward: right goes down, up goes right
-        local c, s = math.cos(math.rad(roll)), math.sin(math.rad(roll))
-        rx, ry, rz, ux, uy, uz = rx * c - ux * s, ry * c - uy * s, rz * c - uz * s, ux * c + rx * s, uy * c + ry * s, uz * c + rz * s
-    end
-    -- the hold's own lists, written over: a hold aimed every frame makes no new ones
-    local r, f, u = hold.r or {}, hold.f or {}, hold.u or {}
-    r[1], r[2], r[3] = rx, ry, rz
-    f[1], f[2], f[3] = -sh * cp, ch * cp, sp
-    u[1], u[2], u[3] = ux, uy, uz
-    hold.r, hold.f, hold.u = r, f, u
-end
-
---- Where a car is held, as pin wants it: { x, y, z = its origin; pitch, heading in degrees; r, f, u = its right,
---- forward and up in the world for those }. Level from side to side.
----@return table hold
-local function holdAt(x, y, z, pitch, heading)
-    local hold = { x = x, y = y, z = z }
-    aim(hold, pitch, heading)
-    return hold
-end
-
-local function cross(ax, ay, az, b)
-    return ay * b[3] - az * b[2], az * b[1] - ax * b[3], ax * b[2] - ay * b[1]
-end
-
-local function dot(a, b) return a.x * b[1] + a.y * b[2] + a.z * b[3] end
-
---- The car steered back to its hold, a frame's worth. Drifted past SNAP_M or SNAP_DEG, it is put back outright,
---- and its wheels stand still for that frame. Past MOVED_M or MOVED_DEG it is left alone: something took it away.
----@param veh number
----@param hold table  holdAt's
----@return 'held'|'snapped'|'moved' how
-local function pin(veh, hold)
-    local f, r, u, p = GetEntityMatrix(veh)     -- its forward, right and up in the world, and where it is: one call
-    local dx, dy, dz = hold.x - p.x, hold.y - p.y, hold.z - p.z
-    local metres = math.sqrt(dx * dx + dy * dy + dz * dz)
-    -- the angle between its axes and the hold's, from the trace of the turn between them: right up to upside down
-    local cosine = (dot(r, hold.r) + dot(f, hold.f) + dot(u, hold.u) - 1.0) * 0.5
-    local degrees = math.deg(math.acos(math.max(-1.0, math.min(1.0, cosine))))
-    if metres > MOVED_M or degrees > MOVED_DEG then return 'moved' end
-    if metres > SNAP_M or degrees > SNAP_DEG then
-        SetEntityCoordsNoOffset(veh, hold.x, hold.y, hold.z, false, false, false)
-        SetEntityRotation(veh, hold.pitch + 0.0, 0.0, hold.heading + 0.0, 2, true)
-        SetEntityVelocity(veh, 0.0, 0.0, 0.0)
-        SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
-        return 'snapped'
-    end
-    -- the turn that brings its axes onto the hold's: half the sum of each axis crossed with the one it should be
-    local x1, y1, z1 = cross(r.x, r.y, r.z, hold.r)
-    local x2, y2, z2 = cross(f.x, f.y, f.z, hold.f)
-    local x3, y3, z3 = cross(u.x, u.y, u.z, hold.u)
-    local ex, ey, ez = (x1 + x2 + x3) * 0.5, (y1 + y2 + y3) * 0.5, (z1 + z2 + z3) * 0.5
-    local turn = math.sqrt(ex * ex + ey * ey + ez * ez)
-    local kv = metres * HOLD_GAIN > HOLD_TOP and HOLD_TOP / metres or HOLD_GAIN
-    local kw = turn * HOLD_GAIN > HOLD_TOP and HOLD_TOP / turn or HOLD_GAIN
-    SetEntityVelocity(veh, dx * kv, dy * kv, dz * kv)
-    SetEntityAngularVelocity(veh, ex * kw, ey * kw, ez * kw)
-    ActivatePhysics(veh)
-    return 'held'
-end
-
--- ============================================
--- The ride height while it hangs
--- ============================================
--- A car with its weight taken away lets its wheels down to the end of their travel: hung with its tyres over the
--- drums, its body would stand as much higher than it does on its wheels. While it hangs its drawn ride height is
--- lowered by as much (TuningRideDrop, client/tuning.lua): each frame while it comes down, RIDE_GAIN of how far its
--- wheels hang below where its weight had them (their bones, against the car) is taken up, and the drums are met by
--- the tyres where they are drawn. A game whose wheels do not follow the ride height runs it up to RIDE_MOST: there it
--- is given back, and the car hangs as before. With its weight back, the drop eases off over RIDE_BACK_MS as its
--- springs take the weight again.
-
-local RIDE_GAIN = 0.35
-local RIDE_MOST = 0.3          -- metres: a drop this far is not a car's wheels following it
-local RIDE_BACK_MS = 400
-local rides = {}               -- [veh] = { rest = { { bone, z } }, drop, gave }, while it hangs
-local easing = {}              -- [veh] = the token of the thread easing its drop off
-local rideSaid = false
-local stopping = false         -- this resource is stopping (its onResourceStop below)
-
---- A car's ride kept where its wheels are now, with its weight on them (`wheels`: DynoWheels.of's, read before it
---- hangs). A drop already on it (from another hang, or one still easing off) is where it starts.
----@param veh number
----@param wheels table[]
-local function rideHold(veh, wheels)
-    easing[veh] = nil
-    local rest = {}
-    for i, w in ipairs(wheels or {}) do rest[i] = { bone = w.bone, z = w.z } end
-    rides[veh] = { rest = rest, drop = TuningRideDropOf(veh), gave = false }
-end
-
---- How far a car's wheels hang below where its weight had them, on the whole: metres.
-local function sagOf(veh, rest)
-    local sum = 0.0
-    for _, w in ipairs(rest) do
-        local p = GetWorldPositionOfEntityBone(veh, w.bone)
-        sum = sum + (w.z - GetOffsetFromEntityGivenWorldCoords(veh, p.x, p.y, p.z).z)
-    end
-    return sum / #rest
-end
-
---- A frame of a hung car's ride while it comes down: its wheels' sag taken up.
----@param veh number
-local function rideSettle(veh)
-    local ride = rides[veh]
-    if not ride or ride.gave or #ride.rest == 0 then return end
-    local drop = math.max(0.0, ride.drop + RIDE_GAIN * sagOf(veh, ride.rest))
-    if drop >= RIDE_MOST then
-        ride.gave, drop = true, 0.0
-        if not rideSaid then
-            rideSaid = true
-            print('[whip_autos] the dyno cannot hold a hung car\'s ride height on this game: its wheels do not follow it')
-        end
-    end
-    ride.drop = drop
-    TuningRideDrop(veh, drop)
-end
-
---- A frame of a hung car's ride once it is down: put back if GTA reset it.
----@param veh number
-local function rideKeep(veh)
-    if rides[veh] then TuningRideKeep(veh) end
-end
-
---- The car has its weight back: its drop eased off.
----@param veh number
-local function rideLetGo(veh)
-    local ride = rides[veh]
-    rides[veh] = nil
-    if not ride or not DoesEntityExist(veh) or TuningRideDropOf(veh) == 0.0 then return end
-    -- this resource stopping: no thread would run, so the car has its own height back now
-    if stopping then return TuningRideDrop(veh, nil) end
-    local token = {}
-    easing[veh] = token
-    local from, at = TuningRideDropOf(veh), GetGameTimer()
-    CreateThread(function()
-        while easing[veh] == token and DoesEntityExist(veh) do
-            local x = math.min(1.0, (GetGameTimer() - at) / RIDE_BACK_MS)
-            TuningRideDrop(veh, x < 1.0 and from * (1.0 - x) or nil)
-            if x >= 1.0 then break end
-            Wait(0)
-        end
-        if easing[veh] == token then easing[veh] = nil end
-    end)
-end
 
 --- A car brought down onto its bed's drums, a frame's worth: both axles' tyres to one height, HOVER over the drum
---- tops, its ride lowered as its wheels drop on their springs (rideSettle). Its hold is moved from where the
+--- tops, its ride lowered as its wheels drop on their springs (DynoHold.rideSettle). Its hold is moved from where the
 --- tyres are each frame.
 ---@param veh number
 ---@param seat table  DynoBay.seatFor's
----@param hold table  holdAt's
+---@param hold table  DynoHold.at's
 ---@return boolean moved  something else took the car away
 local function settleOnto(veh, seat, hold)
-    rideSettle(veh)
+    DynoHold.rideSettle(veh)
     local front, rear = DynoBay.bottoms(veh, seat.wheels)
     local tilt = math.deg(math.atan(front - rear, seat.wheelbase))      -- nose up: the front tyres are the higher
     local wantPitch = math.max(-PITCH_MAX, math.min(PITCH_MAX, pitchOf(veh) - tilt))
     local wantZ = GetEntityCoords(veh).z + seat.top + HOVER - math.min(front, rear)
     hold.z = hold.z + (wantZ - hold.z) * SETTLE_GAIN
-    aim(hold, hold.pitch + (wantPitch - hold.pitch) * SETTLE_GAIN, hold.heading)
-    return pin(veh, hold) == 'moved'
+    DynoHold.aim(hold, hold.pitch + (wantPitch - hold.pitch) * SETTLE_GAIN, hold.heading)
+    return DynoHold.pin(veh, hold) == 'moved'
 end
 
 -- ============================================
@@ -453,7 +287,7 @@ local function shaken(r)
     end
     local d = side * WOBBLE_SIDE * amp
     s.x, s.y, s.z = hold.x + hold.r[1] * d, hold.y + hold.r[2] * d, hold.z + hop * WOBBLE_HOP * amp
-    aim(s, hold.pitch, hold.heading + yaw * WOBBLE_YAW * amp, side * WOBBLE_ROLL * amp)
+    DynoHold.aim(s, hold.pitch, hold.heading + yaw * WOBBLE_YAW * amp, side * WOBBLE_ROLL * amp)
     -- the driver feels it
     if not r.empty then
         if not r.shaking then
@@ -482,7 +316,7 @@ local function keep(r)
         stopShaking(r)
         hold = r.hold
     end
-    local how = pin(r.veh, hold)
+    local how = DynoHold.pin(r.veh, hold)
     if how == 'moved' then return MOVED_WHY end
     if how == 'snapped' then
         local now = GetGameTimer()
@@ -504,6 +338,14 @@ local function holdGear(r, gear)
     end
 end
 
+--- Where the run's car hangs in its bed's space, and how much lower it rides, for the games that show the run.
+---@return { x: number, y: number, z: number, pitch: number, ride: number }
+local function heldOn(r)
+    local hold, b = r.hold, r.seat.bay
+    local x, y, z = DynoBed.toBed(b.at, b.heading, hold)
+    return { x = x, y = y, z = z, pitch = hold.pitch, ride = TuningRideDropOf(r.veh) }
+end
+
 --- The run's car brought down onto its bed's drums, a frame's worth (settleOnto), over SETTLE_MS.
 ---@return string|nil why  the car was taken away
 local function settle(r)
@@ -523,7 +365,7 @@ local function frame(r)
     WhipCost.stop('dyno: the runs on cars, the car held', cost)
     if why then return why end
     cost = WhipCost.start()
-    rideKeep(veh)
+    DynoHold.rideKeep(veh)
     if r.own then holdGear(r, now.gear) end
     SetVehicleCurrentRpm(veh, now.r + 0.0)
     -- the pedal is the driver's: an empty car's engine is revved with no foot on it
@@ -571,7 +413,7 @@ local function letDown(r, vx, vy, vz)
     if r.seat then DynoBay.grip(r.seat.bay, true) end     -- the bed carries it again, before it has its weight back
     if here then
         SetVehicleGravity(veh, true)
-        rideLetGo(veh)
+        DynoHold.rideLetGo(veh)
         if r.empty then SetVehicleKeepEngineOnWhenAbandoned(veh, false) end
         SetEntityVelocity(veh, vx, vy, vz)
         SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
@@ -740,6 +582,8 @@ local function tick(r, at)
         if why then return true, false, why end
         if at >= r.settleUntil then
             r.settleUntil, r.startedAt, r.going = nil, at, true
+            -- down on the drums: every other game holds the car as this one does, there on its own bed
+            if r.look and r.seat then r.look.held = heldOn(r) end
             -- shown on its bed like any other run, and every game told (the car is the claimed one)
             if r.key then DynoLive.own(r.key, run, r.model, r.look, r.veh) end
             if r.claim then TriggerServerEvent('whip_autos:server:dynoGo', r.claim, r.fig, r.look) end
@@ -947,16 +791,16 @@ function DynoRig.start(veh, opts)
         SetEntityRotation(veh, 0.0, 0.0, seat.heading, 2, true)
         DynoBay.arrange(seat.bay, seat)     -- its drums and carriage under the car's axles
         DynoBay.grip(seat.bay, false)       -- nothing under the car from here to the end of the run
-        rideHold(veh, seat.wheels)  -- its wheels kept where its weight had them (seatFor read them)
+        DynoHold.ride(veh, seat.wheels)  -- its wheels kept where its weight had them (seatFor read them)
         rig.seat, rig.settleUntil = seat, GetGameTimer() + SETTLE_MS
-        rig.hold = holdAt(seat.x, seat.y, z, 0.0, seat.heading)
+        rig.hold = DynoHold.at(seat.x, seat.y, z, 0.0, seat.heading)
         rig.look = { tyre = rig.tyreRedline, spin = rig.spin, drums = seat.drums, carriage = seat.carriage, turns = seat.turns,
                      -- the fan stands for the run, or lies flat where the car's nose reaches into its place
                      fan = seat.nose > DynoBed.FAN.standsFrom and DynoBed.FAN.flat or DynoBed.FAN.standing }
     else
         local pitch = pitchOf(veh)
         SetEntityCoordsNoOffset(veh, at.x, at.y, at.z + LIFT, false, false, false)
-        rig.hold = holdAt(at.x, at.y, at.z + LIFT, pitch, GetEntityHeading(veh))
+        rig.hold = DynoHold.at(at.x, at.y, at.z + LIFT, pitch, GetEntityHeading(veh))
     end
     rig.startedAt, rig.checkAt = GetGameTimer(), 0
     loop()
@@ -1028,7 +872,6 @@ DynoBay.onGone(stopAll)
 -- This resource or whip_core stopping mid-run: the car is let down. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
     if res ~= GetCurrentResourceName() then return end
-    stopping = true      -- nothing eases off from here: the ride heights go back at once
     stopAll()
 end)
 

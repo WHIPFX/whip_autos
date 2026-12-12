@@ -195,14 +195,20 @@ local MAX_STRAPS = 4
 local FAN_HALF_WAY = (DynoBed.FAN.flat + DynoBed.FAN.standing) / 2
 
 --- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
---- where the drums and the carriage go and which drums turn, and how far the fan goes up (FAN: flat or standing).
----@return table|nil look  { tyre, spin, drums, carriage, turns, fan }
+--- where the drums and the carriage go and which drums turn, how far the fan goes up (FAN: flat or standing), and where
+--- the car hangs (`held`: its origin in the bed's space, its nose up in degrees, and how many metres lower it rides).
+--- nil when its tyres or where it hangs do not check out.
+---@return table|nil look  { tyre, spin, drums, carriage, turns, fan, held = { x, y, z, pitch, ride } }
 function DynoBed.checkLook(t)
     if type(t) ~= 'table' then return nil end
     local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
                    carriage = within(t.carriage, -5, 5), turns = {},
                    fan = (tonumber(t.fan) or 0) < FAN_HALF_WAY and DynoBed.FAN.flat or DynoBed.FAN.standing }
-    if not look.tyre then return nil end
+    local held = type(t.held) == 'table' and t.held or {}
+    local x, y, z = within(held.x, -2, 2), within(held.y, -5, 5), within(held.z, -1, 4)
+    local pitch, ride = within(held.pitch, -15, 15), within(held.ride, 0, 0.5)
+    if not look.tyre or not (x and y and z and pitch and ride) then return nil end
+    look.held = { x = x, y = y, z = z, pitch = pitch, ride = ride }
     for i = 1, 2 do
         look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
         look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false

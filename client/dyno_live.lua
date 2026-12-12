@@ -5,7 +5,8 @@
 -- clock has run, the steps the nitrous bottle opened and shut at, the step it was stopped short at (its pull then
 -- incomplete), and the step it ended at. shared/dyno.lua gives the same readings for the same figures on every game,
 -- so this game works each run out itself and shows it: the drums turning, the screen (client/dyno_screen.lua), and the
--- car's wheels turning and its revs. Nothing is sent while a run goes but the bottle opening and shutting.
+-- car's wheels turning and its revs. The car is held on its bed here too (client/dyno_hold.lua), where its own game has
+-- it. Nothing is sent while a run goes but the bottle opening and shutting.
 --   * Another game's run is shown DELAY behind its clock, so word of the bottle is here before its step is.
 --   * This game's own run (client/dyno.lua) is shown from the readings the rig makes as it goes (DynoLive.own). Once
 --     it has ended here and on the server, the server's record of it is kept, as every other game keeps it.
@@ -21,9 +22,9 @@ local DELAY = 0.5              -- seconds another game's run is shown behind its
 --- [key] = { id, car = the model's, look, at = this game's time its clock started, toggles = { { step, on } }, cutStep =
 --- the step it was stopped short before, crashStep = the step its car came off the rollers before, wobble (the
 --- server's: a car not tied down), endStep, finished, netId; while it is worked out here: follow (Dyno.follow's, on
---- this record) and run (its), shown = its start told to the screen, drawn = its end told; veh and wheels = another
---- game's car, its weight taken away here; own = this game's own run, ownVeh its car, ended = the rig has ended it,
---- final = the server's record of it once ended }
+--- this record) and run (its), shown = its start told to the screen, drawn = its end told; veh, bed, wheels and hold
+--- = another game's car held here (carOn), the bed it hangs over, its driven wheels and where it is held; own = this
+--- game's own run, ownVeh its car, ended = the rig has ended it, final = the server's record of it once ended }
 local runs = {}
 local looping = false
 
@@ -32,19 +33,6 @@ local function me() return GetPlayerServerId(PlayerId()) end
 -- ============================================
 -- The car on the bed, on this game
 -- ============================================
-
---- Another game's car, as this game has it, while its run goes: its weight taken away (or it sags onto the bed
---- between the updates that hold it up), and its driven wheels found. Never a car this game drives.
-local function carOn(r)
-    if r.own or not r.netId or r.netId == 0 then return nil end
-    if r.veh and DoesEntityExist(r.veh) then return r.veh end
-    if not NetworkDoesNetworkIdExist(r.netId) then return nil end
-    local veh = NetworkGetEntityFromNetworkId(r.netId)
-    if not veh or veh == 0 or not DoesEntityExist(veh) or AutosDrivenCar() == veh then return nil end
-    r.veh, r.wheels = veh, DynoWheels.driven(veh)
-    SetVehicleGravity(veh, false)
-    return veh
-end
 
 --- The nitrous flames on a run's car while its bottle is open (client/power/nitrous.lua), asked for as the dyno's:
 --- every game that shows the run draws them itself, from the run. `veh` nil: none.
@@ -55,14 +43,52 @@ local function flames(r, veh)
     r.flaming = veh
 end
 
---- Another game's car let go of: its weight back, its wheels still.
+--- Another game's car let go of: its wheels still, its bed solid under it again, its weight and its ride height back.
 local function letGo(r)
     flames(r, nil)
-    if r.veh and DoesEntityExist(r.veh) then
-        SetVehicleGravity(r.veh, true)
-        for _, w in ipairs(r.wheels) do DynoWheels.stop(r.veh, w.index) end
+    local veh, b, wheels = r.veh, r.bed, r.wheels
+    if not veh then return end
+    r.veh, r.bed, r.wheels, r.hold = nil, nil, nil, nil
+    local here = DoesEntityExist(veh)
+    if here then
+        for _, w in ipairs(wheels) do DynoWheels.stop(veh, w.index) end
     end
-    r.veh, r.wheels = nil, nil
+    DynoBay.grip(b, true)
+    if here then
+        SetVehicleGravity(veh, true)
+        DynoHold.rideLetGo(veh)
+    end
+end
+
+--- Another game's car on the bed `b` while its run goes, as this game has it: hung and held here as it is on the game
+--- that runs it (look.held). Once its run is over or it came off the rollers it is that game's alone, at once, though
+--- the run is still shown to its end. Never a car this game drives.
+---@return number|nil veh
+local function carOn(r, b)
+    if r.own then return nil end
+    if r.endStep or r.crashStep then return letGo(r) end
+    if r.veh and r.bed == b and DoesEntityExist(r.veh) then return r.veh end
+    letGo(r)
+    if not r.netId or r.netId == 0 or not NetworkDoesNetworkIdExist(r.netId) then return nil end
+    local veh = NetworkGetEntityFromNetworkId(r.netId)
+    if not veh or veh == 0 or not DoesEntityExist(veh) or AutosDrivenCar() == veh then return nil end
+    local held = r.look.held
+    local x, y, z = DynoBed.worldXYZ(b.at, b.heading, held.x, held.y, held.z)
+    r.veh, r.bed, r.wheels = veh, b, DynoWheels.driven(veh)
+    r.hold = DynoHold.at(x, y, z, held.pitch, b.heading)
+    DynoBay.grip(b, false)
+    SetVehicleGravity(veh, false)
+    DynoHold.rideAt(veh, held.ride)
+    return veh
+end
+
+--- A frame of another game's car held in its place. One that wobbles is shaken by the game that runs it: from its first
+--- shake until that run is stopped short, it goes where the network has it.
+local function hold(r, veh)
+    local w = r.wobble
+    local shaking = w ~= nil and not r.cutStep and (GetGameTimer() - r.at) / 1000.0 >= w.from * Dyno.STEP
+    if not shaking then DynoHold.pin(veh, r.hold) end
+    DynoHold.rideKeep(veh)
 end
 
 -- ============================================
@@ -139,6 +165,12 @@ local function show(key, r, b, dt)
             return drawEnd(key, r, b)
         end
     end
+    local veh = carOn(r, b)
+    if veh then
+        local cost = WhipCost.start()   -- /whipcost
+        hold(r, veh)
+        WhipCost.stop('dyno: every run shown, others\' cars held', cost)
+    end
     local run = r.run
     if run.count < 1 then return end
     local now = run.now
@@ -152,12 +184,6 @@ local function show(key, r, b, dt)
     cost = WhipCost.start()
     DynoScreen.live(key, run, wobbling(r, run))
     WhipCost.stop('dyno: every run shown, the screen\'s readings', cost)
-    -- off the rollers: another game's car has its weight back here, and nothing more is set on it
-    if run.crash then
-        if r.veh then letGo(r) end
-        r.noCar = true
-    end
-    local veh = not r.noCar and carOn(r) or nil
     if veh then
         for _, w in ipairs(r.wheels) do DynoWheels.spin(veh, w.index, r.look.spin * speed / w.radius) end
         SetVehicleCurrentRpm(veh, now.r + 0.0)
@@ -342,7 +368,7 @@ DynoBay.onStood(function(key)
     loop()
 end)
 
--- This player left the dynos: every other game's car whose weight this game took is given it back.
+-- This player left the dynos: every other game's car held here is let go of.
 DynoBay.onGone(function()
     for _, r in pairs(runs) do
         if not r.own then letGo(r) end
@@ -367,7 +393,7 @@ end
 ---@param key string
 ---@param run table  the rig's (Dyno.begin's), filled as it goes
 ---@param car table  the model's car (Dyno.carOf)
----@param look table  { tyre, spin, drums, carriage, turns, fan } (DynoBed.checkLook's)
+---@param look table  { tyre, spin, drums, carriage, turns, fan, held } (DynoBed.checkLook's)
 ---@param veh number  the car itself, for its nitrous flames
 function DynoLive.own(key, run, car, look, veh)
     local old = runs[key]
@@ -394,7 +420,7 @@ function DynoLive.ownEnd(key, run, finished)
     if r.final then adopt(key, r) end
 end
 
--- This resource stopping: every other game's car this game took the weight from gets it back. (Nothing here waits.)
+-- This resource stopping: every other game's car held here is let go of. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
     if res ~= GetCurrentResourceName() then return end
     for _, r in pairs(runs) do letGo(r) end
