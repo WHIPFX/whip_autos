@@ -295,7 +295,7 @@ end
 --- (red once it is stopped short or the car came off the rollers).
 ---@param b table
 ---@param run table  Dyno.begin's, with its latest step in run.now
----@param look table  the run's (Dyno.checkLook's)
+---@param look table  the run's (DynoBed.checkLook's)
 ---@param dt number  seconds
 function DynoParts.run(b, run, look, dt)
     b.running = true

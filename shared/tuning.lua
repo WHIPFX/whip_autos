@@ -10,9 +10,9 @@ TUNING_SETUP_KEY  = 'setup'
 TUNING_DRIVE_KEY  = 'drive'
 
 --- The turbo fitted: { psi = its full boost, a whole psi from PowerTurbo.minPsi to maxPsi }, absent for none. Bought on
---- the Performance shelf as mod slot 18 (1 = On, fitted at PowerTurbo.psi; 0 = Off) but kept here, with the tuning, so
---- it is written with the payment and every client reads it (client/power/turbo.lua); an ECU tunes its psi after. The
---- boost stat follows it (server/power/turbo.lua).
+--- the Performance shelf as mod slot PowerTurbo.GTA_SLOT (1 = On, fitted at PowerTurbo.psi; 0 = Off) but kept here,
+--- with the tuning, so it is written with the payment and every client reads it (client/power/turbo.lua); an ECU tunes
+--- its psi after. The boost stat follows it (server/power/turbo.lua).
 TUNING_TURBO_KEY  = 'turbo'
 
 --- The Tuning shelf's basket slots, one per key above. They carry a choice instead of a mod index and
@@ -24,13 +24,6 @@ TUNING_SLOTS = { engine = true, stance = true, setup = true, drive = true }
 ---@return table|nil
 function TuningTurboStage(data)
     return type(data) == 'table' and PowerTurbo.stage(data.psi) or nil
-end
-
---- The shop's index for a car's turbo (slot 18): 1 for On, whatever its psi, 0 for none.
----@param data any  the car's TUNING_TURBO_KEY value
----@return number
-function TuningTurboIndex(data)
-    return TuningTurboStage(data) and 1 or 0
 end
 
 --- Drivetrain layouts: the car's own, front, rear or all-wheel drive.
@@ -71,7 +64,23 @@ TUNING_SETUP_FIELDS = {
     { key = 'handbrake', range = 'Handbrake', fields = { 'fHandBrakeForce' } },
 }
 
-local function finite(n) return type(n) == 'number' and n == n and n ~= math.huge and n ~= -math.huge end
+--- Is `n` a number that is neither NaN nor infinite? What every check of a sent or saved number in whip_autos starts
+--- from (this file loads before the others that use it).
+---@param n any
+---@return boolean
+function TuningFinite(n) return type(n) == 'number' and n == n and n ~= math.huge and n ~= -math.huge end
+local finite = TuningFinite
+
+--- A number (or a numeric string) from another game inside `lo` to `hi`, as a float; nil when it is not one or is outside.
+---@param v any
+---@param lo number
+---@param hi number
+---@return number|nil
+function TuningWithin(v, lo, hi)
+    v = tonumber(v)
+    if not finite(v) or v < lo or v > hi then return nil end
+    return v + 0.0
+end
 
 --- Cleans one saved block: each value clamped to its range and snapped to its step; missing = neutral.
 local function cleanFields(t, fields, ranges, neutral, what)

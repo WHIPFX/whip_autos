@@ -1,6 +1,7 @@
 -- whip_autos test harness (plain Lua 5.4, no game): stand-ins for FiveM, whip_core and whip_rope, enough to run the
--- resource's config, its shared files and server/dyno.lua. H.load() gives a fresh copy of every file with the clock at
--- nought; H.advance(ms) moves the clock on, running threads and timers as they fall due.
+-- resource's config, the shared files the dyno needs and the dyno's server files (server/dyno.lua, server/ecu.lua).
+-- H.load() gives a fresh copy of every file with the clock at nought; H.advance(ms) moves the clock on, running threads
+-- and timers as they fall due; H.setConfig changes a setting as an admin's save does.
 
 local H = { passes = 0, failures = 0 }
 
@@ -136,8 +137,13 @@ end })
 H.handlers, H.dataListeners = {}, {}
 local function capture(_, name, _, fn) H.handlers[name] = fn end
 local registered = {}
+--- [group] = the files' Whip.onConfigChanged listeners for Config[group]
+local configListeners = {}
 G.Whip = {
-    onConfigChanged = function() end,
+    onConfigChanged = function(group, fn)
+        configListeners[group] = configListeners[group] or {}
+        table.insert(configListeners[group], fn)
+    end,
     startProblem = function(fmt, ...) print('    config problem: ' .. fmt:format(...)) end,
     register = function(fn) registered[#registered + 1] = fn end,
     core = setmetatable({
@@ -182,18 +188,20 @@ end
 -- Loading
 -- ============================================================================
 
---- A fresh copy of the config and the shared dyno files; with `server`, server/dyno.lua too (and its registrations
---- run), the three dynos 10 m apart along x, facing north, on a floor at nought, and math.random thrown by H.dice.
+--- A fresh copy of the config and the shared files, in the manifest's order; with `server`, server/dyno.lua and
+--- server/ecu.lua too (and their registrations run), the three dynos 10 m apart along x, facing north, on a floor at
+--- nought, and math.random thrown by H.dice.
 ---@param server boolean|nil
 function H.load(server)
     now, threads, waits, timers = 0, {}, {}, {}
     H.sent, H.handlers, H.dataListeners, H.dice, H.carPos, H.playerPos = {}, {}, {}, {}, vec(0, 0, 0.5), {}
-    registered = {}
+    registered, configListeners = {}, {}
     rawset(math, 'random', server and diceRandom or luaRandom)
     rawset(_G, 'Config', {})
     dofile(H.root .. '/config.lua')
-    dofile(H.root .. '/shared/power.lua')
+    dofile(H.root .. '/shared/shop.lua')
     dofile(H.root .. '/shared/tuning.lua')
+    dofile(H.root .. '/shared/power.lua')
     dofile(H.root .. '/shared/ecu.lua')
     dofile(H.root .. '/shared/dyno.lua')
     dofile(H.root .. '/shared/dyno_bed.lua')
@@ -203,8 +211,18 @@ function H.load(server)
     d.RwdHeading, d.AwdHeading, d.FwdHeading = 0.0, 0.0, 0.0
     dofile(H.root .. '/server/dyno.lua')
     dofile(H.root .. '/server/ecu.lua')
-    assert(#registered > 0, 'server/dyno.lua registered nothing')
+    assert(#registered > 0, 'the server files registered nothing')
     for _, fn in ipairs(registered) do fn() end
+end
+
+--- A setting changed as an admin's save on the settings page changes it: Config[group][name] = value, and every file
+--- listening for the group told (Whip.onConfigChanged).
+---@param group string
+---@param name string
+---@param value any
+function H.setConfig(group, name, value)
+    Config[group][name] = value
+    for _, fn in ipairs(configListeners[group] or {}) do fn() end
 end
 
 -- ============================================================================

@@ -46,8 +46,9 @@ local function psiCross(get)
     return true
 end
 
---- The turbo, sold at Whiplash on or off (Config.Turbo.Price), fitted at Config.Turbo.Psi of full boost; an ECU's boost
---- slider (shared/ecu.lua) moves it anywhere from MinPsi to MaxPsi. A car's turbo is its turbo data { psi }
+--- The turbo, sold at Whiplash on or off (priced by its Config.Toggles row, mod slot GTA_SLOT), fitted at
+--- Config.Turbo.Psi of full boost; an ECU's boost slider (shared/ecu.lua) moves it anywhere from MinPsi to MaxPsi.
+--- A car's turbo is its turbo data { psi }
 --- (TUNING_TURBO_KEY), and every whole psi in the range is a stage of its own (PowerTurbo.stage): a bigger one spools
 --- slower and gives more torque. The 'boost' stat runs IDLE..MAX, which the gauge reads as PSI_LOW..PSI_HIGH
 --- (server/power/turbo.lua registers it with that `display`): a stage's full boost is the level its psi reads at
@@ -62,8 +63,7 @@ PowerTurbo = {
                           -- 0.2 at idle, so about six times slower there than at the limiter
     BLOWOFF_S = 0.3,      -- off the throttle, the blow-off valve dumps it all in this long
     SETTLE_S = 1.0,       -- easing off (still on the throttle), the wastegate trims full boost to none in this long
-    GTA_SLOT = 18,        -- GTA's own turbo part, a mod slot: on with any stage (client/catalogue.lua) ...
-    GTA_PART = 0.1,       -- ... and the drive force it adds on top of the engine upgrades (measured on the dyno)
+    GTA_SLOT = 18,        -- GTA's own turbo part, a mod slot: on with any stage (client/catalogue.lua)
     rows = {
         { key = 'Turbo.Psi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Fitted at', cross = psiCross,
           help = 'The full boost a turbo makes when it is fitted at Whiplash. An ECU tunes it up or down from there.' },
@@ -117,16 +117,22 @@ local ROW = {}
 for _, r in ipairs(PowerTurbo.rows) do ROW[r.key] = r end
 for _, r in ipairs(PowerNitrous.rows) do ROW[r.key] = r end
 
---- A setting's value (config.lua's, or what an admin saved), inside its row's limits; `fallback` when
---- it is not a number.
-local function setting(key, fallback)
+--- A setting's value ('Group.Name': config.lua's, or what an admin saved), inside its row's limits on the settings
+--- page: `row` ({ min, max }), or the key's own row above; `fallback` when it is not a number. shared/ecu.lua reads
+--- Config.Ecu with it too.
+---@param key string
+---@param fallback number
+---@param row { min: number, max: number }|nil
+---@return number
+function PowerSetting(key, fallback, row)
     local group, name = key:match('^(%w+)%.(%w+)$')
     local t = type(Config[group]) == 'table' and Config[group] or {}
     local v = tonumber(t[name])
     if not v or v ~= v then return fallback end
-    local row = ROW[key]
+    row = row or ROW[key]
     return math.max(row.min, math.min(row.max, v))
 end
+local setting = PowerSetting
 
 --- Fills in the values the power files read: the turbo at every psi in its range (PowerTurbo.stage) and the rest. Again
 --- on any change.

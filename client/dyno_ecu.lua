@@ -47,7 +47,7 @@ local function layoutFor(capped)
     return out
 end
 local PAGE_W, PAGE_H = 1280, 720
-local BUTTONS = { 'reset', 'exit', 'run', 'write' }   -- left to right
+local BUTTONS = Ecu.BUTTONS   -- left to right
 local TRACK_GRACE = 14        -- pixels above and below a track that still take it
 
 local FOV = 40.0
@@ -89,7 +89,7 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field cursor number[]        { x, y } in the program's pixels
 ---@field topLeft vector3        the screen's picture in the world: its top left corner ...
 ---@field bottomRight vector3    ... and its bottom right, for where the mouse is on it
----@field points number|false    the draft's points (Ecu.points); false while they are worked out
+---@field points number|false    the draft's points (Dyno.points); false while they are worked out
 ---@field over boolean
 ---@field dirty boolean
 ---@field status string
@@ -143,7 +143,7 @@ end
 --- A model car's pull (Dyno.simulate), as the preview draws it: POINTS of its curve at most, and the run itself.
 ---@return number[] rpm, number[] hp, number[] tq, table run
 local function pullOf(car)
-    local run = Dyno.simulate(car, false, nil)
+    local run = Dyno.simulate(car)
     local curve = run.curve or {}
     local every = math.max(1, math.ceil(#curve / POINTS))
     local rpm, hp, tq = {}, {}, {}
@@ -155,21 +155,19 @@ local function pullOf(car)
 end
 
 --- The preview for a car (its figures, its tune left off) and a tune: its pull without the tune and with it, and the
---- figures of each (Ecu.figures) when `figures` is asked for. What the car's own are is worked out once (`cache`).
+--- figures of each (Dyno.summary) when `figures` is asked for. What the car's own are is worked out once (`cache`).
 ---@return table curves, table|nil own, table|nil tuned
 local function curvesFor(model, tune, cache, figures)
     if not cache.stock then
         local rpm, hp, tq, run = pullOf(model)
         cache.stock = { rpm = rpm, hp = hp, tq = tq, run = run }
     end
-    local car = {}
-    for k, v in pairs(model) do car[k] = v end
-    car.ecu = tune
+    local car = Ecu.withTune(model, tune)
     local _, hp, tq, run = pullOf(car)
     local curves = { rpm = cache.stock.rpm, stockHp = cache.stock.hp, stockTq = cache.stock.tq, tuneHp = hp, tuneTq = tq }
     if not figures then return curves end
-    cache.own = cache.own or Ecu.figures(model, cache.stock.run)
-    return curves, cache.own, Ecu.figures(car, run)
+    cache.own = cache.own or Dyno.summary(model, cache.stock.run)
+    return curves, cache.own, Dyno.summary(car, run)
 end
 
 --- The changes list under the points: each figure the tune moves, worse in red and better in green.
@@ -201,7 +199,8 @@ local function changesOf(me, own, tuned, tune)
     end
     local stage = me.model.turbo
     if stage and tune.boost ~= nil then
-        local tunedStage = PowerTurbo.stage(Ecu.psiOf(tune.boost)) or stage
+        local tunedStage = Ecu.turboOf(tune, stage)
+        ---@cast tunedStage -nil
         local d = tunedStage.spool - stage.spool
         row('Boost spool', ('%+.1f s'):format(d), tone(-d * 10.0))
     end
@@ -498,7 +497,7 @@ local function work(me)
     ---@cast own -nil
     ---@cast tuned -nil
     DynoScreen.tuneCurves(me.key, curves)
-    local points = Ecu.points(own, tuned)
+    local points = Dyno.points(own, tuned)
     me.points, me.over = points, me.maxPoints > 0 and points > me.maxPoints + 1e-6
     local st = { points = math.floor(points * 10 + 0.5) / 10, over = me.over, changes = changesOf(me, own, tuned, tune) }
     if me.over then st.status = 'Over the limit: pull a slider back' end
@@ -691,7 +690,7 @@ RegisterNetEvent('whip_autos:client:ecuState', function(place, st)
         local values = Ecu.checkFigure(st.values)
         if values then
             w.values = valuesOf(values)
-            rest.values = w.values
+            rest.values, rest.labels = w.values, labelsOf(w.values)
             -- worked out once it has been still a moment, as the tuner's is
             local at = GetGameTimer()
             w.workAt = at

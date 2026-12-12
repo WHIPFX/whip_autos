@@ -99,9 +99,9 @@ first:
 | Realistic shifting | On | Stock gear changes take 1.6 to 5 times GTA's time, by class. Each transmission upgrade makes them quicker. |
 | Gearbox computer | On | Shifts like an automatic, from how hard the player drives. Controller only. |
 
-**The turbo** is sold on or off (`Config.Turbo.Price`), fitted at `Config.Turbo.Psi`. An ECU tunes its boost between
-`MinPsi` and `MaxPsi`. A car keeps the psi it has: narrowing the range past it gives that car no boost until it's
-tuned back inside.
+**The turbo** is sold on or off (its price is its row in `Config.Toggles`), fitted at `Config.Turbo.Psi`. An ECU tunes
+its boost between `MinPsi` and `MaxPsi`. A car keeps the psi it has: narrowing the range past it gives that car no boost
+until it's tuned back inside.
 
 **Engine sounds:** an add-on car whose sound is named differently from its model goes in
 `Config.Tuning.EngineSoundOverrides`.

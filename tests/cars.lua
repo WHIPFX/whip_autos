@@ -1,5 +1,7 @@
 -- The cars the road model was fitted to (/whiplashdyno calibrate, client/dyno_calibrate.lua): each one's handling as
 -- the dyno reads it, and the seconds it took in game to 30, 60 and 100 mph (m30, m60, m100; nil: not reached).
+-- n and model name it; torque multiplies its drive force all the way (like a turbo at full boost); nitrous is the
+-- bottle's torque, open from the revs nitrousAt (0: never). tests/run.lua's model test reads every column.
 return {
   { n = 1, model = 'blista', force = 0.23, mass = 1200.0, flat = 177.24529, drag = 8.0, grip = 2.05, lowLoss = 0.7, bias = 1.0, clutchUp = 0.45946, inertia = 1.0, psi = 0.0, torque = 1.0, nitrous = 1.0, nitrousAt = 0.0, ratios = { 3.3333,1.9245,1.358,1.0541,0.9 }, m30 = 2.097, m60 = 7.575, m100 = nil },
   { n = 2, model = 'issi2', force = 0.23, mass = 1200.0, flat = 177.24529, drag = 8.0, grip = 2.05, lowLoss = 0.7, bias = 1.0, clutchUp = 0.48649, inertia = 1.0, psi = 0.0, torque = 1.0, nitrous = 1.0, nitrousAt = 0.0, ratios = { 3.3333,1.9245,1.358,1.0541,0.9 }, m30 = 2.103, m60 = 7.235, m100 = nil },

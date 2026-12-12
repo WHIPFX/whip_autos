@@ -3,37 +3,33 @@
 -- ============================================
 -- A car's ECU (shared/ecu.lua) is fitted at Whiplash and tuned on a dyno's screen (client/dyno_ecu.lua) by anyone at
 -- the dyno its car is on:
---   * One tuner to a dyno (whip_autos:ecuOpen), let go when they close the program, die, log out or drop. While they
---     tune, the dyno's runs are theirs only (server/dyno.lua asks EcuServer.tunerAt).
+--   * One tuner to a dyno (whip_autos:ecuOpen), let go when they close the program, die, log out or drop. The tuner is
+--     kept in the dyno's own record (server/dyno.lua, DynoServer.dyno), so while they tune the dyno's runs are theirs
+--     only, and nothing is opened or written while a run is going (DynoServer.busy).
 --   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean), with the
 --     boost slider as the car's turbo psi in the same write; with Config.Ecu.Points set, its points are worked out with
---     the dyno's model (Ecu.pointsFor) against it. The figures they are worked out from are the tuner's game's reading
---     of the car, as every run's are: whatever they say, a tune is bounded by its sliders.
+--     the dyno's model (Dyno.tunePoints) against it. The figures they are worked out from are the tuner's game's
+--     reading of the car, as every run's are: whatever they say, a tune is bounded by its sliders.
 --   * What the program shows goes to every game near the dyno (whip_autos:client:ecuState), so others watch it: a game
---     that comes near is told how it opened first, then what has changed since.
+--     that comes near is told how it opened first, then what has changed since; one that goes away is told it closed,
+--     and starts over when it comes back.
 --   * What a tune burns is asked of whip_core for every car with an ECU, as a use rate: its fuel (on a server whose
 --     fuel is used up) and its nitrous (the jet). Again as its tune or its turbo changes; OnVehicleDataChanged with
 --     `now` covers those tuned before this resource started. The ECU coming off puts the turbo back to the boost it was
 --     fitted at.
 
-EcuServer = {}
-
 local WATCH_M = 40.0        -- players this near a dyno see its program
 local CURSOR_MAX = { 1280, 720 }
 
---- [place] = { source, vehicleId, figures, can, open = what the program opened with, last = everything sent since,
---- seen = [src] = true for each game shown it }
-local tuners = {}
+-- A dyno's tuner (its record's `tuner`): { source, vehicleId, figures, can, open = what the program opened with,
+-- last = everything sent since, seen = [src] = true for each game near it shown it }
 
---- Who tunes the car on `place`'s dyno, or nil.
----@param place string
----@return number|nil source
-function EcuServer.tunerAt(place)
-    local t = tuners[place]
-    return t and t.source or nil
+--- The tuner at `place`'s dyno, or nil.
+local function tunerAt(place)
+    return DynoServer.dyno(place).tuner
 end
 
---- The players near `place`'s dyno, but its tuner.
+--- The players near `place`'s dyno, but its tuner, as a set.
 local function watchers(place, except)
     local at = DynoServer.placeOf(place)
     local out = {}
@@ -42,16 +38,18 @@ local function watchers(place, except)
         local src = tonumber(s)
         if src and src ~= except then
             local ped = GetPlayerPed(src)
-            if ped and ped ~= 0 and #(GetEntityCoords(ped) - at) <= WATCH_M then out[#out + 1] = src end
+            if ped and ped ~= 0 and #(GetEntityCoords(ped) - at) <= WATCH_M then out[src] = true end
         end
     end
     return out
 end
 
 --- A change to the program (nil: none, only games new to it), passed to every game near the dyno. One that has not
---- seen this tuning yet is told how it opened and everything since first.
+--- seen this tuning yet, or has come back near it, is told how it opened and everything since first. One shown it
+--- that is no longer near is told it closed, so it is shown it whole when it comes back.
 local function relay(place, t, st)
-    for _, src in ipairs(watchers(place, t.source)) do
+    local near = watchers(place, t.source)
+    for src in pairs(near) do
         if not t.seen[src] then
             t.seen[src] = true
             TriggerClientEvent('whip_autos:client:ecuState', src, place, t.open)
@@ -60,13 +58,20 @@ local function relay(place, t, st)
             TriggerClientEvent('whip_autos:client:ecuState', src, place, st)
         end
     end
+    for src in pairs(t.seen) do
+        if not near[src] then
+            t.seen[src] = nil
+            TriggerClientEvent('whip_autos:client:ecuState', src, place, { open = false })
+        end
+    end
 end
 
 --- The tuning on `place` ended: every game shown it is told.
 local function closeAt(place)
-    local t = tuners[place]
+    local d = DynoServer.dyno(place)
+    local t = d.tuner
     if not t then return end
-    tuners[place] = nil
+    d.tuner = nil
     for src in pairs(t.seen) do TriggerClientEvent('whip_autos:client:ecuState', src, place, { open = false }) end
 end
 
@@ -80,7 +85,7 @@ end
 --- The car's tune, cleaned, with the boost slider where its turbo is; nil for no ECU.
 local function tuneOf(vehicleId, can)
     local tune = exports.whip_core:GetVehicleData(vehicleId, ECU_KEY)
-    if type(tune) ~= 'table' then return nil end
+    if not ShopHasEcu(tune) then return nil end
     local clean = Ecu.clean(tune, can)
     local turbo = exports.whip_core:GetVehicleData(vehicleId, TUNING_TURBO_KEY)
     local stage = TuningTurboStage(turbo)
@@ -94,45 +99,46 @@ local function onOpen(source, _, v, place, figures)
     local f = Dyno.checkFigures(figures)
     if not f then return false, 'The dyno could not read this vehicle' end
     f.ecu = nil
-    local t = tuners[place]
+    local t = tunerAt(place)
     if t and t.source ~= source then return false, 'Someone is tuning the car on this dyno' end
-    if DynoServer.running(place) then return false, 'Not while a run is going' end
+    if DynoServer.busy(place) then return false, 'Not while a run is going' end
     if not DynoServer.onDeck(place, v.vehicleId) then return false, 'There is no car on the dyno' end
     local can = canOf(v.vehicleId)
     local tune = tuneOf(v.vehicleId, can)
     if not tune then return false, 'This car has no ECU: fit one at Whiplash' end
     -- a tuner at another dyno lets it go
-    for other, o in pairs(tuners) do
-        if o.source == source and other ~= place then closeAt(other) end
+    for _, other in ipairs(DynoBed.KEYS) do
+        local o = tunerAt(other)
+        if o and o.source == source and other ~= place then closeAt(other) end
     end
     if t then closeAt(place) end      -- opened again: watchers start over
     local def = exports.whip_core:GetVehicle(v.vehicleId)
     t = { source = source, vehicleId = v.vehicleId, figures = f, can = can, last = {}, seen = {} }
     t.open = { open = true, netId = def and def.netId or false, figures = f, can = can, maxPoints = Ecu.mostPoints(),
                values = tune }
-    tuners[place] = t
+    DynoServer.dyno(place).tuner = t
     relay(place, t, nil)
     return { tune = tune, can = can, maxPoints = Ecu.mostPoints() }
 end
 
 --- 'whip_autos:server:ecuClose': the tuner closed the program.
 local function onClose(source, _, place)
-    local t = tuners[place]
+    local t = tunerAt(place)
     if t and t.source == source then closeAt(place) end
 end
 
---- 'whip_autos:ecuSave': the tune written to the car's ECU, or why not. Answers { points }.
+--- 'whip_autos:ecuSave': the tune written to the car's ECU, or why not. Answers true.
 local function onSave(source, _, place, tune)
-    local t = tuners[place]
+    local t = tunerAt(place)
     if not t or t.source ~= source then return false, 'You are not tuning this car' end
-    if DynoServer.running(place) then return false, 'Not while a run is going' end
+    if DynoServer.busy(place) then return false, 'Not while a run is going' end
     if not DynoServer.onDeck(place, t.vehicleId) then return false, 'The car is no longer on the dyno' end
     if not tuneOf(t.vehicleId, t.can) then return false, 'This car has no ECU' end
     local clean, why = Ecu.clean(tune, t.can)
     if not clean then return false, why end
     local most = Ecu.mostPoints()
     if most > 0 then
-        local points = Ecu.pointsFor(Dyno.carOf(t.figures), clean)
+        local points = Dyno.tunePoints(Dyno.carOf(t.figures), clean)
         if points > most + 1e-6 then return false, ('Over the limit: %+.1f of %g points'):format(points, most) end
     end
     -- the tune, and the boost slider as the turbo's own psi, in one write
@@ -158,11 +164,14 @@ local function checkChanges(list)
     return out
 end
 
---- What a state from the tuner may carry, checked: the sliders' values, what is focused, hovered and pressed, the
---- cursor, the points and the changes list, the status line and the view.
-local LAYOUT_BUTTONS = { reset = true, exit = true, run = true, write = true }
-local CONTROLS = { reset = true, exit = true, run = true, write = true }
+--- What can be focused, hovered or pressed: a slider or a button.
+local CONTROLS = {}
 for _, s in ipairs(Ecu.SLIDERS) do CONTROLS[s.key] = true end
+for _, b in ipairs(Ecu.BUTTONS) do CONTROLS[b] = true end
+
+--- What a state from the tuner may carry, checked: the sliders' values, what is focused, hovered and pressed, the
+--- cursor, the points and the changes list, the status line and the view. Anything else is left off (a slider's
+--- words, the boost's psi, each game works out from the values).
 local function checkState(st)
     if type(st) ~= 'table' then return nil end
     local out = {}
@@ -207,21 +216,12 @@ local function checkState(st)
         if st.view ~= 'program' and st.view ~= 'run' then return nil end
         out.view = st.view
     end
-    -- a slider's value as words in place of its number (the boost's psi)
-    if st.labels ~= nil then
-        if type(st.labels) ~= 'table' then return nil end
-        out.labels = {}
-        for k, v in pairs(st.labels) do
-            if not CONTROLS[k] or LAYOUT_BUTTONS[k] or type(v) ~= 'string' then return nil end
-            out.labels[k] = v:sub(1, 12)
-        end
-    end
     return out
 end
 
 --- 'whip_autos:server:ecuState': what the tuner's program shows now, passed on to every game near the dyno.
 local function onState(source, _, place, st)
-    local t = tuners[place]
+    local t = tunerAt(place)
     if not t or t.source ~= source then return end
     st = checkState(st)
     if not st or not next(st) then return end
@@ -231,8 +231,9 @@ end
 
 --- Every tuning this player had, ended.
 local function dropTuner(src)
-    for place, t in pairs(tuners) do
-        if t.source == src then closeAt(place) end
+    for _, place in ipairs(DynoBed.KEYS) do
+        local t = tunerAt(place)
+        if t and t.source == src then closeAt(place) end
     end
 end
 

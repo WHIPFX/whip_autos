@@ -101,7 +101,7 @@ end)
 -- One measured engine, checked before it is kept
 -- ============================================
 
-local function finite(n) return type(n) == 'number' and n == n and n ~= math.huge and n ~= -math.huge end
+local finite = TuningFinite
 
 --- A measured entry from the client, cleaned, or nil when any part is not what the tool produces.
 local function cleanEntry(e)

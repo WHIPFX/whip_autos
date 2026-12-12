@@ -622,7 +622,7 @@ local function testRoad(veh)
     local said
     for _, s in ipairs({ { road = true }, { road = true, buildBoost = true } }) do
         if s.buildBoost and not model.turbo then break end
-        local road = Dyno.simulate(model, false, s).road
+        local road = Dyno.simulate(model, s).road
         local line = ('0-30 %s, 0-60 %s, 0-100 %s'):format(secs(road[30]), secs(road[60]), secs(road[100]))
         say('%s%s, top %.0f mph', s.buildBoost and 'with boost built: ' or '', line, road.top)
         said = said or line

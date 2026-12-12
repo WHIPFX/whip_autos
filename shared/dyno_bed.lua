@@ -144,19 +144,28 @@ end
 --- (the ramps' foot) or deckRear (the deck's back end) to front, and within height of the floor.
 DynoBed.OUTLINE = { halfWidth = 1.6, rear = -4.7, deckRear = -2.6, front = 2.6, height = 3.0 }
 
+--- Where a point `p` is on a bed at `at` facing `heading`, when it is inside the bed's outline as far back as `rear`
+--- (OUTLINE.deckRear: the deck's back end; OUTLINE.rear: the ramps' foot): across the bed and along it, or nil.
+---@param rear number
+---@return number|nil x, number|nil y
+function DynoBed.inOutline(at, heading, p, rear)
+    local x, y, z = DynoBed.toBed(at, heading, p)
+    local o = DynoBed.OUTLINE
+    if math.abs(x) <= o.halfWidth and y >= rear and y <= o.front and math.abs(z) <= o.height then return x, y end
+    return nil
+end
+
 --- Is a vehicle whose origin is at `p` on the deck of a bed at `at` facing `heading` (not on its ramps)?
 ---@return boolean
 function DynoBed.onDeck(at, heading, p)
-    local x, y, z = DynoBed.toBed(at, heading, p)
-    local o = DynoBed.OUTLINE
-    return math.abs(x) <= o.halfWidth and y >= o.deckRear and y <= o.front and math.abs(z) <= o.height
+    return DynoBed.inOutline(at, heading, p, DynoBed.OUTLINE.deckRear) ~= nil
 end
 
 --- A strap on a bed at `at` facing `heading`, in the world: its eye bar's middle, the way its hook hangs (toward the
 --- car, square to the bar), where the strap starts (the hook's strap eye), and the car's end. The server makes the
 --- strap from it, and every game hangs the hook and ratchet on the same line.
----@param s table  a run's strap: { eye, x, y, z = the car's end in the car's own space }
----@param look table  the run's: { along, carZ = the car's origin in the bed's space }
+---@param s table  a tie's strap: { eye, x, y, z = the car's end in the car's own space }
+---@param look table  the tie's (DynoBed.checkTie): { along, carZ = the car's origin in the bed's space }
 ---@return vector3|nil eye, vector3 hookY, vector3 from, vector3 to
 function DynoBed.strapLine(at, heading, s, look)
     local e = DynoBed.STRAP.eyes[s.eye]
@@ -172,6 +181,55 @@ function DynoBed.strapLine(at, heading, s, look)
     local len = #y
     y = len > 0.001 and y / len or vector3(0.0, 0.0, 1.0)
     return eye, y, eye + y * DynoBed.STRAP.hookEye, to
+end
+
+-- ============================================
+-- A bed as another game tells it, checked
+-- ============================================
+-- What a game says of a car on its bed travels through the server (server/dyno.lua), which checks it here and passes
+-- on what it kept.
+
+local within = TuningWithin
+local MAX_STRAPS = 4
+local FAN_HALF_WAY = (DynoBed.FAN.flat + DynoBed.FAN.standing) / 2
+
+--- How a run looks on its bed, from another game, checked: the tyres' speed on the limiter (m/s), which way they turn,
+--- where the drums and the carriage go and which drums turn, and how far the fan goes up (FAN: flat or standing).
+---@return table|nil look  { tyre, spin, drums, carriage, turns, fan }
+function DynoBed.checkLook(t)
+    if type(t) ~= 'table' then return nil end
+    local look = { tyre = within(t.tyre, 0.1, 500), spin = (tonumber(t.spin) or -1) > 0 and 1 or -1, drums = {},
+                   carriage = within(t.carriage, -5, 5), turns = {},
+                   fan = (tonumber(t.fan) or 0) < FAN_HALF_WAY and DynoBed.FAN.flat or DynoBed.FAN.standing }
+    if not look.tyre then return nil end
+    for i = 1, 2 do
+        look.drums[i] = type(t.drums) == 'table' and within(t.drums[i], -5, 5) or nil
+        look.turns[i] = type(t.turns) == 'table' and t.turns[i] == true or false
+    end
+    return look
+end
+
+--- A car's tie-down from another game, checked: its straps (an eye's number each, of STRAP.eyes, and the car's end in
+--- the car's own space), where it sits along its bed and its height there, and the height of the floor the bed stands
+--- on there (the server keeps it near its dyno's place). A strap that does not check out is left off; nil when its
+--- place does not check out or no strap does.
+---@return table|nil tie  { straps, along, carZ, floor }
+function DynoBed.checkTie(t)
+    if type(t) ~= 'table' then return nil end
+    local tie = { straps = {}, along = within(t.along, -3, 3), carZ = within(t.carZ, 0, 3), floor = within(t.floor, -500, 3000) }
+    local eyes = #DynoBed.STRAP.eyes
+    for i = 1, type(t.straps) == 'table' and MAX_STRAPS or 0 do
+        local s = t.straps[i]
+        if type(s) == 'table' then
+            local eye = math.tointeger(tonumber(s.eye) or 0)
+            local x, y, z = within(s.x, -2, 2), within(s.y, -4, 4), within(s.z, -1.5, 2.5)
+            if eye and eye >= 1 and eye <= eyes and x and y and z then
+                tie.straps[#tie.straps + 1] = { eye = eye, x = x, y = y, z = z }
+            end
+        end
+    end
+    if not tie.along or not tie.carZ or not tie.floor or #tie.straps == 0 then return nil end
+    return tie
 end
 
 -- ============================================

@@ -21,7 +21,7 @@ local DELAY = 0.5              -- seconds another game's run is shown behind its
 
 --- [key] = { id, by = the server id of the game running it, car = the model's, look, at = this game's time its clock
 --- started, toggles = { { step, on } }, cutStep = the step it was stopped short before, crashStep = the step its car
---- came off the rollers before, wobble (Dyno.checkWobble's: a car not tied down), endStep, finished, netId;
+--- came off the rollers before, wobble (the server's: a car not tied down), endStep, finished, netId;
 --- while it is worked out here: follow (Dyno.follow's, on this record), sim and run (its), shown = its start told to
 --- the screen, drawn = its end told; veh, wheels, light = another
 --- game's car with its weight taken away here; own = this game's own run, ended = the rig has ended it, final = the
@@ -213,7 +213,7 @@ local function recordOf(info)
         id = info.id, by = info.by, car = Dyno.carOf(info.car), look = info.look,
         settings = type(info.settings) == 'table' and info.settings or nil,     -- the server's, as the run claimed its dyno
         at = GetGameTimer() - (tonumber(info.ago) or 0), toggles = togglesOf(info), cutStep = tonumber(info.cutStep),
-        crashStep = tonumber(info.crashStep), wobble = Dyno.checkWobble(info.wobble),
+        crashStep = tonumber(info.crashStep), wobble = info.wobble,
         endStep = tonumber(info.endStep), finished = info.finished == true, netId = tonumber(info.netId),
     }
 end
@@ -236,7 +236,7 @@ local function set(key, info)
             -- the server's word on this game's own run: whether its car wobbles (the rig asks: DynoLive.wobbleOf),
             -- and kept for when it has ended
             old.id = info.id
-            old.wobble = old.wobble or Dyno.checkWobble(info.wobble)
+            old.wobble = old.wobble or info.wobble
             if info.endStep then
                 old.final = info
                 if old.ended then adopt(key, old) end
@@ -355,8 +355,8 @@ function DynoLive.letGoAll()
     end
 end
 
---- The wobble the server picked for this game's own run on the dyno `key` (a car not tied down), once it has said:
---- Dyno.checkWobble's, or nil.
+--- The wobble the server picked for this game's own run on the dyno `key` (a car not tied down), once it has said,
+--- or nil.
 ---@param key string
 ---@return table|nil
 function DynoLive.wobbleOf(key)

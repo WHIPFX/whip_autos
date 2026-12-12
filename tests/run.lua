@@ -1,10 +1,13 @@
--- whip_autos tests (plain Lua 5.4): lua54 tests/run.lua [model|tie|bill ...]
+-- whip_autos tests (plain Lua 5.4): lua54 tests/run.lua [model|tie|bill|ecu ...]
 --   model  shared/dyno.lua: every run of tests/cars.lua's cars (power and road, build boost, nitrous, a cut) reads as
---          tests/dyno_expected.lua has it; a crash ends a run braked and replays the same; a wobble falls inside the
---          drive; the engine list's power and torque; a run too long is capped
+--          tests/dyno_expected.lua has it; a crash ends a run braked and replays the same; the engine list's power and
+--          torque; a run too long is capped; the road run fits the times measured in game; a wobble (the server's)
+--          falls inside the drive
 --   tie    server/dyno.lua's straps, wobbles and crashes, with whip_core and whip_rope stood in for
 --   bill   server/dyno.lua's auto nitrous billing: the bottle drains as the run goes, ends down exactly what it burned,
 --          and gets back what was billed past a stop heard late
+--   ecu    shared/ecu.lua's sliders and what a tune adds up to on the model (Dyno.summary), and server/ecu.lua: one
+--          tuner to a dyno, the tune checked and written, the points cap, what is passed on to the games near it
 -- lua54 tests/run.lua --record model   writes tests/dyno_expected.lua from the model as it is now: only after a change
 --                                       to the model's readings that is meant
 
@@ -78,7 +81,7 @@ local function summary(car, settings, v)
         local n = sim.run.now
         revs = revs + (n.r or 0) + (n.rpm or 0)
         power = power + (n.hp or 0) + (n.tq or 0) + (n.throttle or 0)
-        rest = rest + (n.roll or 0) + (n.psi or 0) + (n.gear or 0) + (n.nitrous and 1 or 0) + (n.t or 0)
+        rest = rest + (n.roll or 0) + (n.psi or 0) + (n.gear or 0) + (n.nitrous and 1 or 0)
         if not going then break end
     end
     local run = sim.finish()
@@ -134,13 +137,12 @@ test('model', function()
         end
     end
 
-    local draws, picked = 0, 0
     for i, c in ipairs(cars) do
         local car = carOf(c)
         for _, given in ipairs(SETTINGS) do
             local s = given.s
             -- a crash at steps through the run: it ends, braked to a stop within 4 s, and replays the same
-            local whole = Dyno.simulate(car, false, s)
+            local whole = Dyno.simulate(car, s)
             for _, frac in ipairs({ 0.05, 0.3, 0.6, 0.9 }) do
                 local at = math.max(1, math.floor(whole.count * frac))
                 local sim = Dyno.begin(car, s)
@@ -162,33 +164,8 @@ test('model', function()
                 check(again.count == run.count and again.now.roll == run.now.roll and again.crash == run.crash,
                     where .. ': replays the same')
             end
-
-            -- a wobble: from 2 s, a 1-3 s window, inside the drive with the bottle open all the way (each one picked
-            -- runs the drive twice: 40 draws a car and setting)
-            local seed = 12345 + i
-            local function random()
-                seed = (seed * 1103515245 + 12345) % 2147483648
-                return seed / 2147483648
-            end
-            local short = Dyno.begin(car, s)
-            while not short.run.driveTo and short.step(true) do end
-            local shortest = math.floor((short.run.driveTo or short.run.length) / Dyno.STEP)
-            for _ = 1, 40 do
-                draws = draws + 1
-                local w = Dyno.wobbleFor(car, s, random)
-                if w then
-                    picked = picked + 1
-                    local where = ('car %d %s, wobble %d-%d'):format(i, given.name, w.from, w.crash)
-                    check(w.crash <= shortest + 1 or w.from * Dyno.STEP <= 2.01, where .. ': inside the drive')
-                    check(Dyno.checkWobble(w) ~= nil, where .. ': checks')
-                    local window = (w.crash - w.from) * Dyno.STEP
-                    check(window >= 0.99 and window <= 3.01, where .. (': window %.2f s'):format(window))
-                    check(w.from * Dyno.STEP >= 1.99, where .. ': from 2 s')
-                end
-            end
         end
     end
-    check(math.abs(picked / draws - 0.5) < 0.05, ('a wobble half the time: %d of %d'):format(picked, draws))
 
     -- the engine list's power (server/engines.lua): force x weight x g x 0.9 x the top speed, as it always was
     local worst = 0
@@ -203,10 +180,63 @@ test('model', function()
     -- a run that cannot end in time: capped, not ended
     local slow = carOf(cars[1])
     slow.force, slow.rollerKg = 0.02, 20000
-    local capped = Dyno.simulate(slow, false, nil)
+    local capped = Dyno.simulate(slow)
     check(capped.capped == true and capped.length >= 239.9,
         ('a run too long: capped %s at %.1f s'):format(tostring(capped.capped), capped.length))
-    check(Dyno.simulate(carOf(cars[1]), false, nil).capped == nil, 'a run that ends in time is not capped')
+    check(Dyno.simulate(carOf(cars[1])).capped == nil, 'a run that ends in time is not capped')
+
+    -- the road run against the times tests/cars.lua's cars took in game (/whiplashdyno calibrate), the bottle open from
+    -- their nitrousAt revs: every mark a car reached in game reached here too, within FIT_RMS of its time (rms)
+    local FIT_RMS = 0.135
+    local sum, timed = 0.0, 0
+    for _, c in ipairs(dofile(H.root .. '/tests/cars.lua')) do
+        local sim = Dyno.begin(carOf(c), { road = true })
+        while sim.step(c.nitrousAt > 0 and sim.run.now.r >= c.nitrousAt) do end
+        local road = sim.finish().road
+        for _, m in ipairs(Dyno.ROAD_MARKS) do
+            local measured = c['m' .. m]
+            if measured then
+                check(road[m] ~= nil, ('fit: car %d (%s) reaches %d mph, as in game'):format(c.n, c.model, m))
+                local e = ((road[m] or 0.0) - measured) / measured
+                sum, timed = sum + e * e, timed + 1
+            end
+        end
+    end
+    local rms = math.sqrt(sum / math.max(1, timed))
+    check(timed > 60 and rms <= FIT_RMS, ('fit: the road run within %.1f%% (rms) of %d times in game, %.2f%% now'):format(
+        FIT_RMS * 100, timed, rms * 100))
+
+    -- a wobble (the server picks it: DynoServer.wobbleFor): from 2 s, a 1-3 s window, inside the drive with the bottle
+    -- open all the way (each one picked runs the drive twice: 40 draws a car and setting)
+    H.load(true)
+    local draws, picked = 0, 0
+    for i, c in ipairs(cars) do
+        local car = carOf(c)
+        for _, given in ipairs(SETTINGS) do
+            local s = given.s
+            local seed = 12345 + i
+            local function random()
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                return seed / 2147483648
+            end
+            local short = Dyno.begin(car, s)
+            while not short.run.driveTo and short.step(true) do end
+            local shortest = math.floor((short.run.driveTo or short.run.length) / Dyno.STEP)
+            for _ = 1, 40 do
+                draws = draws + 1
+                local w = DynoServer.wobbleFor(car, s, random)
+                if w then
+                    picked = picked + 1
+                    local where = ('car %d %s, wobble %d-%d'):format(i, given.name, w.from, w.crash)
+                    check(w.crash <= shortest + 1 or w.from * Dyno.STEP <= 2.01, where .. ': inside the drive')
+                    local window = (w.crash - w.from) * Dyno.STEP
+                    check(window >= 0.99 and window <= 3.01, where .. (': window %.2f s'):format(window))
+                    check(w.from * Dyno.STEP >= 1.99, where .. ': from 2 s')
+                end
+            end
+        end
+    end
+    check(math.abs(picked / draws - 0.5) < 0.05, ('a wobble half the time: %d of %d'):format(picked, draws))
 end)
 
 -- ============================================================================
@@ -215,7 +245,7 @@ end)
 
 local CAR = { force = 0.3385, mass = 1448, flatVel = 149.8, limiter = 8000, idle = 800, nitrous = 3.0,
               ratios = { 3.333, 1.934, 1.358, 1.054, 0.9 }, rollerKg = 4000, inertia = 1.0 }
-local LOOK = { tyre = 50.0, spin = -1, drums = { -1.6, 1.0 }, turns = { true, true }, along = 0.0, carZ = 0.5 }
+local LOOK = { tyre = 50.0, spin = -1, drums = { -1.6, 1.0 }, turns = { true, true } }
 
 -- ============================================================================
 -- tie
@@ -263,15 +293,13 @@ test('tie', function()
     check(ok == false and why == 'There is no car on the dyno', 'a car on the rwd bed refused at awd: ' .. tostring(why))
     check(lastRope == 0, 'nothing made by the refusals')
 
-    -- tied down: three straps made slack and taken in over 1.6 s, 'tying' then 'held'
+    -- tied down: three straps made slack and taken in over 1.6 s
     ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', tieLook)
     check(ok == true, 'tie taken: ' .. tostring(why))
     check(lastRope == 3, 'three straps made')
     local slack = ropes[1] and ropes[1].length or 0
     check(#lengths == 3 and lengths[1].secs == 1.6 and lengths[1].length < slack, 'each strap taken in, over 1.6 s')
-    check(lastTie() and lastTie().state == 'tying', 'tying first')
-    H.advance(1700)
-    check(lastTie() and lastTie().state == 'held', 'held once taken in')
+    check(lastTie() and lastTie().state == 'tying', 'tied: its state told')
     ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', tieLook)
     check(ok == false, 'refused twice: ' .. tostring(why))
     ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'awd', tieLook)
@@ -435,14 +463,6 @@ end)
 -- ecu
 -- ============================================================================
 
---- A model car with a tune on it (a copy).
-local function tunedCar(car, tune)
-    local out = {}
-    for k, v in pairs(car) do out[k] = v end
-    out.ecu = tune
-    return out
-end
-
 test('ecu', function()
     H.load(false)
 
@@ -488,9 +508,14 @@ test('ecu', function()
         'nitrous jet: a bigger shot or a smaller one')
     local base = carOf(allCars()[12])
     base.turbo, base.nitrous = PowerTurbo.stage(PowerTurbo.psi), 3.0
-    local tuned = Ecu.car(tunedCar(base, { boost = 6, nitrous = 5 }))
+    local tuned = Ecu.car(Ecu.withTune(base, { boost = 6, nitrous = 5 }))
     check(tuned.turbo.psi == Ecu.psiOf(6) and tuned.nitrous > base.nitrous, 'the model car: the draft\'s boost and jet')
-    check(Ecu.car(tunedCar(base, { cam = 3 })).turbo == base.turbo, 'the model car: a tune with no boost leaves its turbo')
+    check(Ecu.car(Ecu.withTune(base, { cam = 3 })).turbo == base.turbo, 'the model car: a tune with no boost leaves its turbo')
+    check(Ecu.turboOf({ boost = 6 }, base.turbo).psi == Ecu.psiOf(6) and Ecu.turboOf({ boost = 6 }, nil) == nil
+        and Ecu.turboOf({}, base.turbo) == base.turbo, 'the boost slider\'s turbo: only on a car with one')
+    local okUse, whyNot = Ecu.usable(Ecu.SLIDERS[4], { turbo = false, fuel = true })
+    check(okUse == false and whyNot == 'No turbo' and Ecu.usable(Ecu.SLIDERS[1], { turbo = false, fuel = false }) == true,
+        'a slider a car cannot use says why')
 
     -- on every test car (with whip's top speed bonus, as in game), on the dyno and the road: the cam's top end is more
     -- peak power for a slower 0-60, its low end more torque and a quicker 0-60 for less power; advancing the ignition
@@ -499,8 +524,8 @@ test('ecu', function()
         local car = carOf(c)
         car.gearFlatVel = car.gearFlatVel + 35 * 1.609344 * 0.9 / 1.2
         if car.turbo then car.turbo = PowerTurbo.stage(PowerTurbo.psi) end     -- as an untuned ECU has it
-        local own = Ecu.figures(car)
-        local function figuresWith(tune) return Ecu.figures(tunedCar(car, tune)) end
+        local own = Dyno.summary(car)
+        local function figuresWith(tune) return Dyno.summary(Ecu.withTune(car, tune)) end
         local camTop, camLow = figuresWith({ cam = 10 }), figuresWith({ cam = -10 })
         local s60, top60, low60 = own.s60 or 0, camTop.s60 or 0, camLow.s60 or 0
         check(camTop.hp > own.hp and top60 > s60, ('car %d cam +10: power %+.1f%%, 0-60 %+.2f s'):format(i,
@@ -515,15 +540,15 @@ test('ecu', function()
             local up = figuresWith({ boost = Ecu.STEPS })
             check(up.hp > own.hp, ('car %d boost +10: power %+.1f%%'):format(i, (up.hp / own.hp - 1) * 100))
         end
-        check(math.abs(Ecu.points(own, own)) < 1e-9, 'no tune: no points')
+        check(math.abs(Dyno.points(own, own)) < 1e-9, 'no tune: no points')
     end
 
     -- the jet on the dyno: auto nitrous empties the same bottle faster with a bigger shot
     local nosCar = carOf(allCars()[5])
     nosCar.nitrous = 3.0
     local settings = { nosRpm = 4000, bottle = 3.0 }
-    local plainRun = Dyno.simulate(nosCar, false, settings)
-    local bigRun = Dyno.simulate(tunedCar(nosCar, { nitrous = 10 }), false, settings)
+    local plainRun = Dyno.simulate(nosCar, settings)
+    local bigRun = Dyno.simulate(Ecu.withTune(nosCar, { nitrous = 10 }), settings)
     check(bigRun.nitrousSeconds < plainRun.nitrousSeconds * 0.8 and math.abs(bigRun.autoNitrous - plainRun.autoNitrous) < 0.05,
         ('nitrous jet: the bottle open %.2f s against %.2f s, the same bottle burned'):format(bigRun.nitrousSeconds,
             plainRun.nitrousSeconds))
@@ -533,12 +558,9 @@ test('ecu', function()
     car.ecu = { ignition = 4, cam = -3, nitrous = 6 }
     local fig = Dyno.figures(car)
     local again = Dyno.carOf(Dyno.checkFigures(fig))
-    local a, b = Dyno.simulate(Dyno.carOf(fig), false, nil), Dyno.simulate(again, false, nil)
+    local a, b = Dyno.simulate(Dyno.carOf(fig)), Dyno.simulate(again)
     check(a.count == b.count and a.peak.hp.hp == b.peak.hp.hp, 'a tuned run: the same from its figures')
-    local plain = {}
-    for k, x in pairs(car) do plain[k] = x end
-    plain.ecu = nil
-    check(Dyno.simulate(plain, false, nil).peak.hp.hp ~= a.peak.hp.hp, 'a tuned run reads differently from the car\'s own')
+    check(Dyno.simulate(Ecu.withTune(car, nil)).peak.hp.hp ~= a.peak.hp.hp, 'a tuned run reads differently from the car\'s own')
     fig.ecu = { ignition = 40 }
     check(Dyno.checkFigures(fig) == nil, 'figures with a tune out of range: refused whole')
 
@@ -592,10 +614,10 @@ test('ecu', function()
         'open: the other player near the dyno is shown it')
 
     -- with a cap on points: over it, refused and nothing written
-    Config.Ecu.Points = 5
+    H.setConfig('Ecu', 'Points', 5)
     ok, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { fuel = 10, boost = 10 })
     check(ok == false and writes == 0, 'save: over the cap, refused (' .. tostring(why) .. ')')
-    Config.Ecu.Points = 0
+    H.setConfig('Ecu', 'Points', 0)
     ok, why = on['whip_autos:ecuSave'](2, nil, 'rwd', { cam = 2 })
     check(ok == false and why == 'You are not tuning this car', 'save: by someone not tuning, refused')
     got, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { ignition = 3, cam = -2, fuel = 10, boost = 10, nitrous = -5 })
@@ -624,8 +646,24 @@ test('ecu', function()
     on['whip_autos:server:ecuState'](2, nil, 'rwd', { focus = 'run' })
     local states = H.sentOf('whip_autos:client:ecuState')
     check(#states == 1 and states[1].args[2].focus == 'write' and states[1].args[2].points == 3.2
-        and states[1].args[2].changes[1].tone == 'good' and states[1].args[2].labels.boost == '20 psi',
-        'state: passed on checked, only from the tuner')
+        and states[1].args[2].changes[1].tone == 'good' and states[1].args[2].labels == nil,
+        'state: passed on checked, only from the tuner (labels are each game\'s own, from the values)')
+
+    -- a watcher who walks out of range is told it closed, then shown nothing; back near, it is shown it whole again
+    H.sent = {}
+    H.playerPos[2] = vec(500, 0, 0.5)
+    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'reset' })
+    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'exit' })
+    states = H.sentOf('whip_autos:client:ecuState')
+    check(#states == 1 and states[1].to == 2 and states[1].args[2].open == false,
+        'out of range: told it closed, then nothing (' .. #states .. ' sent)')
+    H.sent = {}
+    H.playerPos[2] = nil
+    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'run' })
+    states = H.sentOf('whip_autos:client:ecuState')
+    check(#states == 2 and states[1].args[2].open == true and states[2].args[2].focus == 'run'
+        and states[2].args[2].points == 3.2, 'back in range: shown how it opened, then everything since')
+
     on['whip_autos:server:ecuClose'](1, nil, 'rwd')
     states = H.sentOf('whip_autos:client:ecuState')
     check(states[#states] and states[#states].args[2].open == false, 'close: the watchers told')

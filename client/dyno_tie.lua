@@ -23,7 +23,7 @@ local IDLE_R = Dyno.IDLE_R           -- GTA's revs at idle
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
 
 --- [key] = the car tied down on that dyno, as the server says: { id, netId, look = { straps, along, carZ, floor },
---- state = 'tying' | 'held' | 'releasing' }
+--- state = 'tying' | 'releasing' }
 local ties = {}
 --- [veh] = a tied car this player drives: { key, drum = the drums' speed, m/s }
 local holds = {}
@@ -125,7 +125,7 @@ end
 local function tieOf(info)
     if type(info) ~= 'table' or type(info.look) ~= 'table' then return nil end
     return { id = info.id, netId = tonumber(info.netId), look = info.look,
-             state = info.state == 'held' and 'held' or info.state == 'releasing' and 'releasing' or 'tying' }
+             state = info.state == 'releasing' and 'releasing' or 'tying' }
 end
 
 --- A dyno's tie as the server has it now (nil: none): its hooks on the bed, its car held or let go of.

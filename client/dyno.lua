@@ -28,7 +28,7 @@
 DynoRig = {}
 
 local ACCELERATE, BRAKE, HANDBRAKE = 71, 72, 76
-local TURBO_SLOT, TURBO_PART = PowerTurbo.GTA_SLOT, PowerTurbo.GTA_PART     -- GTA's own turbo part, and its push
+local TURBO_SLOT, TURBO_PART = PowerTurbo.GTA_SLOT, Dyno.GTA_TURBO_PART     -- GTA's own turbo part, and its push
 local LIFT = 0.25              -- metres the car hangs off the ground, with no bed under it (the test bench's)
 local FORWARD = DynoWheels.FORWARD
 
