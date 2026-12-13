@@ -13,16 +13,13 @@ local function price(key, label, help)
     return { key = key, type = 'int', min = 0, max = 10000000, unit = '$', label = label, help = help }
 end
 
---- A part list's prices (Config.Cosmetics and the like): each row's name and price, and no more or fewer rows
---- than config.lua has. Its mod slots and ids are config.lua's: a new part needs code anyway.
+--- A part list's prices (Config.Cosmetics and the like), each row named by its part. Its rows, names, mod slots and
+--- ids are config.lua's: a new part needs code anyway.
 local function priceList(key, label, help)
     local n = #(Config[key] or {})
     return {
-        key = key, type = 'records', minItems = n, maxItems = n, label = label, help = help,
-        fields = {
-            { key = 'name', type = 'string', maxLen = 40, label = 'Name' },
-            { key = 'price', type = 'int', min = 0, max = 10000000, unit = '$', label = 'Price' },
-        },
+        key = key, type = 'records', minItems = n, maxItems = n, label = label, help = help, rowName = 'name',
+        fields = { { key = 'price', type = 'int', min = 0, max = 10000000, unit = '$', label = 'Price' } },
     }
 end
 
