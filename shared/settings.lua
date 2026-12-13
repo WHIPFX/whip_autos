@@ -191,9 +191,17 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     } },
     { id = 'dyno', label = 'Dyno', preview = false, settings = {
         { key = 'Dyno.Stands', type = 'bool', label = 'Dynos in the shop' },
-        { key = 'Dyno.Place1', type = 'vec4', here = true, limits = PLACE, label = 'Dyno 1',
-          help = 'Stand in the middle of the bed, facing the way a car on it faces, and press Here.' },
-        { key = 'Dyno.Place2', type = 'vec4', here = true, limits = PLACE, label = 'Dyno 2' },
-        { key = 'Dyno.Place3', type = 'vec4', here = true, limits = PLACE, label = 'Dyno 3' },
+        -- Each dyno placed in the world from a free camera, as the furnisher does: a see-through dyno (its bed, ramps
+        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`).
+        { key = 'Dyno.Places', type = 'records', minItems = 0, maxItems = DynoBed.MOST, rowLabel = 'Dyno',
+          addLabel = 'Add a dyno', addPlaces = true, label = 'Dynos',
+          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Place moves one.',
+          fields = {
+              { key = 'at', type = 'vec4', here = true, limits = PLACE, label = 'Where',
+                place = { model = DynoBed.MODEL, fly = true, parts = {
+                    { model = DynoBed.RAMPS },
+                    { model = DynoBed.SCREEN.model, x = DynoBed.STAND_AT[1], y = DynoBed.STAND_AT[2] },
+                } } },
+          } },
     } },
 } })

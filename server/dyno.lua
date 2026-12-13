@@ -384,6 +384,8 @@ end
 --- 'whip_autos:dynoClaim': this game runs the dyno at `place` on that car, or is told why not. `empty`: nobody sits
 --- at its wheel, and this player started it from the dyno. Answers the run's settings (settingsFor).
 local function onClaim(source, _, v, place, empty)
+    -- one of the ten with no place in Config.Dyno.Places stands nowhere
+    if not placeOf(place) then return false, 'This dyno is not in the shop' end
     -- a car being tuned is run by its tuner only
     local tuner = dynos[place].tuner
     if tuner and tuner.source ~= source then return false, 'Someone is tuning the car on this dyno' end

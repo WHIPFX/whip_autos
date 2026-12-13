@@ -93,6 +93,11 @@ setting shows where it is, and clicking a shelf or part brings its settings up. 
 rest: camera shots, shelves, mod slots, the turbo's boost range and spool, shift times and the gearbox's figures. A value
 saved in game wins over `config.lua`; **Reset** goes back to it.
 
+**Dynos** are a list on the Dyno tab, up to 10. **Add a dyno** puts you in a free camera with a see-through dyno: hold
+the right mouse button to fly (WASD) and look, drag its arrows to move it and its ring to turn it, then **Place**. On a
+controller the sticks fly, X brings it to where you look, the D-pad turns, raises and lowers it, A places it and B
+cancels. **Place** on a row moves that dyno the same way. Apply to keep them.
+
 Three settings change every car on the server, police cars included. If players say cars feel slow, check these
 first:
 

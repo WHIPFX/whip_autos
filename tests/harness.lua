@@ -208,7 +208,7 @@ function H.load(server)
     dofile(H.root .. '/shared/dyno_bed.lua')
     if not server then return end
     local d = Config.Dyno
-    d.Place1, d.Place2, d.Place3 = vector4(0, 0, 0, 0), vector4(10, 0, 0, 0), vector4(20, 0, 0, 0)
+    d.Places = { { at = vector4(0, 0, 0, 0) }, { at = vector4(10, 0, 0, 0) }, { at = vector4(20, 0, 0, 0) } }
     dofile(H.root .. '/server/dyno.lua')
     dofile(H.root .. '/server/ecu.lua')
     assert(#registered > 0, 'the server files registered nothing')

@@ -294,6 +294,13 @@ test('tie', function()
     check(ok == false, 'refused with the floor 2 m off: ' .. tostring(why))
     ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno2', tieLook)
     check(ok == false and why == 'There is no car on the dyno', 'a car on dyno 1 refused at dyno 2: ' .. tostring(why))
+    -- a dyno of the ten with no place in Config.Dyno.Places stands nowhere: a tie or a run there is refused
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno5', tieLook)
+    check(ok == false, 'a tie at a dyno with no place refused: ' .. tostring(why))
+    ok, why = on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno5', false)
+    check(ok == false, 'a run at a dyno with no place refused: ' .. tostring(why))
+    check(DynoBed.placeOf(DynoBed.PLACE.dyno5) == nil and DynoBed.placeOf(DynoBed.PLACE.dyno3) ~= nil,
+          'dynos 1 to 3 have a place, 5 has none')
     check(lastRope == 0, 'nothing made by the refusals')
 
     -- tied down: three straps made slack and taken in over 1.6 s

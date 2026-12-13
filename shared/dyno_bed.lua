@@ -31,19 +31,24 @@ local REAR_AXIS = -1.60                         -- where the rear drum is
 local CARRIAGE = { model = 'whip_dyno_carriage', from = 0.50, to = 2.10 }
 local SLACK = 0.05                              -- a tyre this far off a drum's axis still sits on its top
 
---- The shop's dynos, in the order they stand: each one's key, the Config.Dyno setting that keeps its place and facing
---- (a vector4: the middle of its bed, w the way a car on it faces; DynoBed.placeOf), and its screen's face. A face is a
---- prop over the picture, under the stand's glass, at the stand's origin; its picture is the render target named like
---- it without 'face_' (whip_dyno_1), drawn on each frame (client/dyno_screen.lua). One face to a place, so each screen
---- shows its own. DynoBed.PLACE has the same by key.
-DynoBed.PLACES = {
-    { key = 'dyno1', setting = 'Place1', face = 'whip_dyno_face_1' },
-    { key = 'dyno2', setting = 'Place2', face = 'whip_dyno_face_2' },
-    { key = 'dyno3', setting = 'Place3', face = 'whip_dyno_face_3' },
-}
+--- Where a bed's screen stands, in the bed's space: ahead of the nose, facing the car (made at the bed's heading).
+DynoBed.STAND_AT = { 0.0, 3.45 }
+
+--- The most dynos a shop has: Config.Dyno.Places holds up to this many, and each has a place below.
+DynoBed.MOST = 10
+
+--- The shop's dynos, in the order they stand: each one's key, its row of Config.Dyno.Places (`index`: { at = a
+--- vector4, the middle of its bed and, as w, the way a car on it faces }, read by DynoBed.placeOf), and its screen's
+--- face. A dyno whose row is not there does not stand. A face is a prop over the picture, under the stand's glass, at
+--- the stand's origin; its picture is the render target named like it without 'face_' (whip_dyno_1), drawn on each
+--- frame (client/dyno_screen.lua). One face to a place, so each screen shows its own; a face that is not on the server
+--- leaves its screen without a picture. DynoBed.PLACE has the same by key.
+DynoBed.PLACES = {}
 DynoBed.PLACE = {}
 DynoBed.KEYS = {}
-for i, p in ipairs(DynoBed.PLACES) do
+for i = 1, DynoBed.MOST do
+    local p = { key = 'dyno' .. i, index = i, face = 'whip_dyno_face_' .. i }
+    DynoBed.PLACES[i] = p
     DynoBed.PLACE[p.key] = p
     DynoBed.KEYS[i] = p.key
 end
@@ -57,15 +62,17 @@ function DynoBed.faceOf(where)
     return p and p.face or DynoBed.PLACES[1].face
 end
 
---- A dyno's place as Config.Dyno has it now: the middle of its bed and the way a car on it faces, or nil when its
---- setting is not a place.
+--- A dyno's place as Config.Dyno.Places has it now: the middle of its bed and the way a car on it faces, or nil when
+--- the list has no such row (or its row is not a place).
 ---@param p table  one of DynoBed.PLACES
 ---@return vector3|nil at, number heading
 function DynoBed.placeOf(p)
     local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
-    local v = p and d[p.setting]
-    if type(v) ~= 'vector4' then return nil, 0.0 end
-    return vector3(v.x, v.y, v.z), v.w
+    local row = p and type(d.Places) == 'table' and d.Places[p.index]
+    local v = type(row) == 'table' and row.at or nil
+    local x, y, z, w = v and tonumber(v.x), v and tonumber(v.y), v and tonumber(v.z), v and tonumber(v.w)
+    if not (x and y and z and w) then return nil, 0.0 end
+    return vector3(x, y, z), w
 end
 
 -- ============================================

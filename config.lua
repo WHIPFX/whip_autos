@@ -831,15 +831,17 @@ Config.Dyno = {
     -- strobes: it looks to slow, stop or run backwards. The rollers, the revs and the readings keep the true speed.
     WheelSpinCap = 24,
 
-    -- The three dynos in the shop, each taking any car, with its ramps and a screen on a stand ahead of it, made by
+    -- The shop's dynos, up to 10, each taking any car, with its ramps and a screen on a stand ahead of it, made by
     -- each player's own game near them. Each place is the middle of a bed on the floor (the floor under it is found,
     -- so a little high is fine) and, last, the way a car on it faces. A bed is 3.4 m wide and 4.7 m long, its ramps
-    -- 2.4 m more behind it, its stand 3.5 m ahead of its middle. /whiplashdyno bed tries a place out and prints it to
-    -- F8. Stands = false: none.
+    -- 2.4 m more behind it, its stand 3.5 m ahead of its middle. Placed in game from /whip → Settings → Autos → Dyno;
+    -- /whiplashdyno bed tries a place out and prints it to F8. Stands = false: none.
     Stands = true,
-    Place1 = vector4(-319.548, -92.429, 37.697, 310.09),
-    Place2 = vector4(-315.075, -94.049, 37.697, 310.09),
-    Place3 = vector4(-310.602, -95.669, 37.697, 310.09),
+    Places = {
+        { at = vector4(-319.548, -92.429, 37.697, 310.09) },
+        { at = vector4(-315.075, -94.049, 37.697, 310.09) },
+        { at = vector4(-310.602, -95.669, 37.697, 310.09) },
+    },
 }
 
 -- The engine list tool (/whiplashengines)

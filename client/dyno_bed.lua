@@ -17,7 +17,7 @@
 DynoBay = {}
 
 local LOAD_MS = 5000
-local STAND_AT = { 0.0, 3.45 } -- where a bed's screen stands, in the bed's space: ahead of the nose, facing the car
+local STAND_AT = DynoBed.STAND_AT
 
 --- Every bed standing. A bed: { at = its origin on the floor, heading, place = which of the shop's places it stands
 --- at (nil for /whiplashdyno bed's), key = its place or 'test', props = every prop it was made with, bed, ramps, screen,
@@ -751,7 +751,10 @@ end
 local function placesNow()
     local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
     local parts = { tostring(d.Stands == true) }
-    for _, p in ipairs(PLACES) do parts[#parts + 1] = tostring(d[p.setting]) end
+    for _, p in ipairs(PLACES) do
+        local at, heading = DynoBed.placeOf(p)
+        parts[#parts + 1] = at and ('%.3f,%.3f,%.3f,%.2f'):format(at.x, at.y, at.z, heading) or '-'
+    end
     return table.concat(parts, ';')
 end
 

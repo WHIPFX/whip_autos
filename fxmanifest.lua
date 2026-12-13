@@ -19,7 +19,7 @@ shared_script 'shared/power.lua'      -- the turbo, nitrous and vehicle-class se
 shared_script 'shared/ecu.lua'        -- the ECU's tune: its sliders and what each trades; after tuning.lua and power.lua
 shared_script 'shared/dyno.lua'       -- the dyno's model: a run worked out from a car's figures; after tuning.lua and power.lua
 shared_script 'shared/dyno_bed.lua'   -- the dyno bed's measurements, where a car sits on it, and what a game says of it; after tuning.lua
-shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config.lua, power.lua and ecu.lua
+shared_script 'shared/settings.lua'   -- config.lua as a page in /whip → Settings; after config, power, ecu, dyno_bed
 shared_script 'shared/goals.lua'      -- the Director's Customise Vehicle goal
 shared_script 'shared/director.lua'   -- the Director's Force Open Whiplash task
 
