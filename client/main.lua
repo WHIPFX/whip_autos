@@ -7,8 +7,8 @@
 -- The shop floor
 -- ============================================
 
---- The lift marked on the ground (Config.Shop.marker): whip_core's bay outline with a wrench in it, shown to drivers
---- coming in and lit once the car is on the lift. whip_core draws it; being on the floor is Session.canEnter's to say.
+--- The lift marked on the ground (Config.Shop.marker): whip_core's bay with a wrench, lit once a car is on it. Being on
+--- the floor is Session.canEnter's to say.
 local function markFloor()
     local shop = Config.Shop
     if shop.marker == false then

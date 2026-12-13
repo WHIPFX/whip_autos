@@ -1,13 +1,10 @@
 -- ============================================
 -- whip_autos — the settings page in /whip
 -- ============================================
--- What an owner changes, on a page in /whip → Settings → Autos (Whip.configPage, whip_core's helper):
--- config.lua is the default, what an admin saves there wins, and it is written into Config on both
--- sides, so the rest of autos keeps reading Config. The groups follow the shop's shelves, and the shop
--- shows beside them as players see it, each edit in it before it is applied (html/settings.html,
--- html/js/preview.js). Everything else (the camera, the shelves, the parts' mod slots, the turbo's and
--- the gearbox's figures) is config.lua's alone. What autos works out from Config at load is rebuilt
--- beside it, with Whip.onConfigChanged.
+-- /whip → Settings → Autos (Whip.configPage): config.lua is the default, what an admin saves wins, and it is written
+-- into Config on both sides, so autos keeps reading Config (and rebuilds what it works out from it with
+-- Whip.onConfigChanged). The groups follow the shop's shelves, with the shop shown beside them (html/settings.html).
+-- Anything not here is config.lua's alone.
 
 local WORLD = { x = { -5000, 5000 }, y = { -7000, 8000 }, z = { -200, 2000 } }
 local PLACE = { x = WORLD.x, y = WORLD.y, z = WORLD.z, w = { 0, 360 } }
@@ -52,10 +49,8 @@ local function onStep(x, step)
     return math.abs(q - math.floor(q + 0.5)) < 1e-6
 end
 
---- How far one of Whiplash's sliders goes (Config.Tuning.Stance.Height = { min, max, step }), as its two ends: two
---- fields of the record at `base`, which the panel draws as one line (their `pair`). shared/tuning.lua clamps a value
---- then snaps it to a whole step (config.lua's), so both ends must be whole steps, and `neutral` (no change: 0, or
---- 100 %) one inside them, or every car would be moved off it.
+--- A slider's range (Config.Tuning.Stance.Height = { min, max, step }) as two fields drawn as one line (`pair`).
+--- shared/tuning.lua snaps values to whole steps, so both ends must be whole steps with `neutral` (no change) inside.
 local function ends(base, sub, label, unit, lo, hi, neutral)
     local path = base .. '.' .. sub
     local step = (configAt(path) or {}).step or 1
@@ -87,8 +82,7 @@ local function fields(...)
     return out
 end
 
---- A dyno's stand placed on its own stays within STAND_MOST metres of its dyno: one across the hall still works its
---- dyno (server/dyno.lua's reach takes the nearer of the two), but one further than its screen is drawn from would not.
+--- A dyno's stand stays within STAND_MOST metres of its dyno, nearer than its screen is drawn from.
 local STAND_MOST = 20.0
 local function standsNear(get)
     for i, row in ipairs(get('Dyno.Places') or {}) do

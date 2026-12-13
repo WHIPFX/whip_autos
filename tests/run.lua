@@ -797,8 +797,8 @@ test('faces', function()
         return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec((e - 200) * 2, 0, 0)
     end)
     local worn, asked = {}, {}
-    --- A stand whose face is made (`takes` true), refused at once (false: as the game does a model it throws on) or
-    --- refused after a while ('slow': not loaded in time).
+    --- A stand whose face is made (`takes` true), refused at once (false, as the game refuses one) or after a while
+    --- ('slow', a time-out).
     local function stand(i, takes)
         local e = 200 + i
         asked[e] = 0

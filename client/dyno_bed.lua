@@ -591,8 +591,7 @@ function DynoBay.remove(b)
     unfit(b)
 end
 
---- The face on a bed's screen (DynoBed.FACES, READY_FACE: a prop over its picture, under the glass), `model` made in
---- place of the one it wears, or none with nil. Which one is client/dyno_screen.lua's to say. Waits for the model.
+--- Swaps the face on a bed's screen for `model`, or takes it off (nil). client/dyno_screen.lua chooses which.
 ---@async
 ---@param b table
 ---@param model string|nil

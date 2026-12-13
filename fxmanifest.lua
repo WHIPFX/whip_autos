@@ -78,8 +78,7 @@ data_file 'DLC_ITYP_REQUEST' 'stream/whip_nitro_bottle.ytyp'
 -- the dyno's props (whip_dyno_*, 22 models): the bed (whip_dyno_awd) with its drums, brake rotors, sliding carriage,
 -- lead screw, ramps and pop-up fan, the straps with their hooks and ratchets, and the screen stand with its faces,
 -- gauge needles, stack light and readout. One type file and one texture dictionary for them all.
--- restarting this resource with players in game leaves their dyno screens dark until they rejoin: the game throws
--- loading a screen face again (its type file goes before the scripts can let go of the face)
+-- restarting this resource with players in game leaves their dyno screens dark until they rejoin
 data_file 'DLC_ITYP_REQUEST' 'stream/whip_dyno.ytyp'
 
 ui_page 'html/index.html'

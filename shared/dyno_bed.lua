@@ -51,10 +51,9 @@ for i = 1, DynoBed.MOST do
 end
 DynoBed.CARRIAGE = CARRIAGE.model
 
---- A screen's face: a prop over its picture, under the stand's glass, at the stand's origin, whose texture is a render
---- target named like it without 'face_' (whip_dyno_1). Every prop of one face model shows the same picture, so faces
---- are handed out (client/dyno_screen.lua): FACES[n] to the stand with the page's cell n (a run or its result, live),
---- and READY_FACE, one target for them all, to every stand showing the page as it stands ready.
+--- A screen's face: a prop under the stand's glass whose texture is a render target, named as the model without
+--- 'face_' (whip_dyno_1). Every prop of a face model shows one picture, so FACES[n] goes to the stand with the screen
+--- page's cell n and READY_FACE to every other stand (client/dyno_screen.lua).
 DynoBed.FACES = { 'whip_dyno_face_1', 'whip_dyno_face_2', 'whip_dyno_face_3' }
 DynoBed.READY_FACE = 'whip_dyno_face_ready'
 

@@ -155,9 +155,8 @@ local function cb(name, fn)
     end)
 end
 
---- The /whip settings page's preview of the shop (html/settings.html, html/js/preview.js): what it needs that the
---- page's own values do not carry, the paint palette and each tuning slider's step. Answered on every path; it asks
---- nothing of a visit, so any of this resource's frames may.
+--- The settings preview (html/settings.html) asks for what the page's values do not carry: the paint palette and each
+--- tuning slider's step. Answered on every path.
 RegisterNUICallback('settingsPreview', function(_, done)
     local ok, out = pcall(function()
         local t = Config.Tuning

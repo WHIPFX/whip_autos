@@ -12,8 +12,7 @@ Config.Shop = {
     heading = 272.0,    -- the way a car on the lift faces (driven in from the roller door), either way round
     radius  = 3.0,
 
-    -- The lift marked on the ground for drivers coming in: whip_core's bay outline with a wrench in it, lit once the
-    -- car is on the lift. false: no mark.
+    -- The lift marked on the ground with a wrench, lit once a car is on it. false: no mark.
     marker = true,
 }
 

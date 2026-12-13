@@ -3,11 +3,9 @@
 -- ============================================
 -- The picture on each dyno's screen stand. Every dyno's run is shown on its own stand, whoever drives it
 -- (client/dyno_live.lua says what each one shows):
---   * Each stand's picture is drawn each frame onto its screen's face, a prop whose texture is a render target, the
---     way Rockstar's TVs are: the face is part of the world, so the stand's glass is drawn over it. Every prop of one
---     face model shows one picture, so faces are handed out (DynoBed.FACES, READY_FACE): a stand with a cell of the
---     atlas wears that cell's face, every other stand the ready face, all drawn once. A live picture on a stand that
---     cannot wear its face is drawn over its panel instead (WorldQuad, whip_core's), which draws over the glass.
+--   * Each stand's picture is drawn onto its face, a prop whose texture is a render target (as GTA's TVs are), so the
+--     stand's glass is drawn over it. Every prop of a face model shows one picture, so faces are handed out: a stand
+--     with a cell of the atlas wears that cell's (DynoBed.FACES), every other stand the shared READY_FACE.
 --   * One browser for every stand: a page of this resource (html/dyno/screen.html) laid out as an atlas of cells.
 --     The nearest stand with a run, or a run's result, takes the full-size cell, the others half-size ones.
 --   * A stand with nothing to show, or none of the cells, shows the page as it stands ready, from a picture of it
@@ -59,11 +57,10 @@ local still = nil
 local stands = {}
 --- The render targets in use: [name] = { id, users }. Stands of one face model share one (the ready face's).
 local targets = {}
-local REFUSED_MS = 30000   -- a face model that did not load in time is not asked for again, by any stand, for this long
-local QUICK_MS = 1000      -- a face refused sooner than this was refused by the game, not by time: never asked again
---- The face models that could not be made: [model] = when (math.huge: refused by the game, never asked again). The
---- game may throw asking for one, so a model not yet made is asked for by one stand (facesAsking), the others
---- waiting for its answer.
+local REFUSED_MS = 30000   -- a face model that timed out is asked for again after this long
+local QUICK_MS = 1000      -- refused sooner than this: the game refused it, and it is not asked for again
+--- [model] = when it could not be made (math.huge: never again). The game may throw on one, so a model not yet made
+--- is asked for by one stand (facesAsking) while the others wait.
 local facesRefused, facesMade, facesAsking = {}, {}, {}
 local lookNow = false      -- a stand just came up: hand out its face at the next frame, not the next look round
 --- What each dyno's screen was told: [key] = { start, finish = its run's start and end (JSON), told again to a browser
@@ -216,10 +213,8 @@ local function untarget(name)
     ReleaseNamedRendertarget(name)
 end
 
---- One stand's picture, a frame's worth: a cell of the atlas or the ready picture, onto its face. A live picture on the
---- stand tuned up close, or on one that cannot wear its face, is drawn over its panel instead, which draws over the
---- glass; while its face is on its way, nothing is. `frame`: this frame's number; a target is painted once a frame
---- (all the ready stands share one).
+--- One stand's picture for a frame, onto its face, each target once a frame (`frame`). A live picture on the stand
+--- tuned up close, or one whose face failed, goes over its panel (over the glass); one waiting for its face shows none.
 local function paint(s, w, h, frame)
     local cellNo = cellOf[s.key]
     local cell = up and CELLS[cellNo or 0]
@@ -232,8 +227,7 @@ local function paint(s, w, h, frame)
     else
         return
     end
-    -- onto its face if it wears the right one yet: its cell's, or the ready face. The stand tuned up close: from the
-    -- browser itself, not its face's smaller render target.
+    -- the stand tuned up close draws from the browser itself, sharper than its face's render target
     local fits = s.face == (cell and DynoBed.FACES[cellNo] or DynoBed.READY_FACE)
     local t = fits and s.rt and s.key ~= sharpKey and targets[s.rt]
     if t then
@@ -260,12 +254,11 @@ local function swap(entity, s, model)
         local gone = stands[entity] ~= s          -- the stand went meanwhile, its face with its bed
         if first then
             facesAsking[model] = nil
-            if made then lookNow = true end      -- the stands waiting for it put it on at the next frame
+            if made then lookNow = true end      -- the stands waiting for it get it next frame
         end
         if model and made then facesMade[model] = true end
         if model and not made and not gone then
-            -- At once: the game has no such model or threw asking for it, which holds until it joins again (a
-            -- restart of this resource with the player in game leaves the faces so). Slowly: not loaded in time.
+            -- at once: the game refused it, until the player rejoins (fxmanifest.lua); slowly: it timed out
             facesRefused[model] = GetGameTimer() - began < QUICK_MS and math.huge or GetGameTimer()
         end
         if gone then return end

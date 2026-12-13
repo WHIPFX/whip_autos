@@ -1,14 +1,9 @@
 /* Whiplash as the /whip settings page previews it (html/settings.html): a stand-in for the game behind the shop page.
 
-   whip_core's panel shows this page beside the Autos settings (Whip.configPage `preview`, docs.html#settings-preview)
-   and hands it one end of a MessageChannel. Over it come every setting of the page as it stands, unsaved edits
-   included ('values'), and the setting being pointed at ('at'). This file plays client/ui.lua's and
-   client/catalogue.lua's part for one car, a stock Calico GTF: it builds the shelves from those values, answers the
-   page's callbacks (nothing reaches the game: no part is tried on a real car, nothing is bought), and keeps a basket
-   so the admin can try things. Where the shop is goes back as words ('place'); a part clicked in it brings its
-   setting up ('show').
-
-   Loaded before js/app.js, so the page's fetch calls to this resource come here. */
+   whip_core's panel hands this page a MessageChannel (docs.html#settings-preview) and sends every value as it stands
+   ('values') and the setting pointed at ('at'). This file plays client/ui.lua's and client/catalogue.lua's part for a
+   stock Calico GTF, and nothing reaches the game. It answers with where the shop is ('place') and a clicked part's
+   setting ('show'). Loaded before js/app.js, so the page's fetches to this resource come here. */
 
 (function () {
     const RES = 'whip_autos';
