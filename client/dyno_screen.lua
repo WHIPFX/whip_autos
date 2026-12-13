@@ -59,10 +59,11 @@ local still = nil
 local stands = {}
 --- The render targets in use: [name] = { id, users }. Stands of one face model share one (the ready face's).
 local targets = {}
-local REFUSED_MS = 30000   -- a face model that could not be made is not asked for again, by any stand, for this long
---- The face models that could not be made: [model] = when. The game may throw asking for one (a model whose
---- archetype it does not have), so it is asked for once a while, not once a stand: a model not yet made is asked for
---- by one stand (facesAsking), the others waiting for its answer.
+local REFUSED_MS = 30000   -- a face model that did not load in time is not asked for again, by any stand, for this long
+local QUICK_MS = 1000      -- a face refused sooner than this was refused by the game, not by time: never asked again
+--- The face models that could not be made: [model] = when (math.huge: refused by the game, never asked again). The
+--- game may throw asking for one, so a model not yet made is asked for by one stand (facesAsking), the others
+--- waiting for its answer.
 local facesRefused, facesMade, facesAsking = {}, {}, {}
 local lookNow = false      -- a stand just came up: hand out its face at the next frame, not the next look round
 --- What each dyno's screen was told: [key] = { start, finish = its run's start and end (JSON), told again to a browser
@@ -254,14 +255,20 @@ local function swap(entity, s, model)
     local first = model ~= nil and not facesMade[model]
     if first then facesAsking[model] = true end
     CreateThread(function()
+        local began = GetGameTimer()
         local made = s.setFace(model)
+        local gone = stands[entity] ~= s          -- the stand went meanwhile, its face with its bed
         if first then
             facesAsking[model] = nil
             if made then lookNow = true end      -- the stands waiting for it put it on at the next frame
         end
         if model and made then facesMade[model] = true end
-        if model and not made then facesRefused[model] = GetGameTimer() end
-        if stands[entity] ~= s then return end    -- the stand went meanwhile, its face with its bed
+        if model and not made and not gone then
+            -- At once: the game has no such model or threw asking for it, which holds until it joins again (a
+            -- restart of this resource with the player in game leaves the faces so). Slowly: not loaded in time.
+            facesRefused[model] = GetGameTimer() - began < QUICK_MS and math.huge or GetGameTimer()
+        end
+        if gone then return end
         if s.rt then untarget(s.rt) end
         s.rt = nil
         s.face = made and model or nil

@@ -797,13 +797,17 @@ test('faces', function()
         return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec((e - 200) * 2, 0, 0)
     end)
     local worn, asked = {}, {}
+    --- A stand whose face is made (`takes` true), refused at once (false: as the game does a model it throws on) or
+    --- refused after a while ('slow': not loaded in time).
     local function stand(i, takes)
         local e = 200 + i
         asked[e] = 0
         DynoScreen.put(e, 'dyno' .. i, function(model)
             asked[e] = asked[e] + 1
-            worn[e] = takes and model or nil
-            return takes and model ~= nil
+            if takes == 'slow' then Wait(6000) end
+            local ok = takes == true
+            worn[e] = ok and model or nil
+            return ok and model ~= nil
         end)
     end
     for i = 1, 5 do stand(i, true) end
@@ -842,11 +846,11 @@ test('faces', function()
     by = frame()
     check(not by.world, 'faces: no picture over a panel once the faces are on')
 
-    -- a stand that cannot wear the ready face is not asked again for a while, and shows nothing over its panel
+    -- a stand whose ready face did not load in time is not asked again for a while, and shows nothing over its panel
     DynoScreen.take(205)
-    stand(5, false)
-    H.advance(5000)
-    check(asked[205] == 1, ('faces: a face not made is not asked for again at once (%d)'):format(asked[205]))
+    stand(5, 'slow')
+    H.advance(8000)
+    check(asked[205] == 1, ('faces: a face not loaded in time is not asked for again at once (%d)'):format(asked[205]))
     H.advance(30000)
     check(asked[205] == 2, 'faces: ... but is asked for again later')
     check(not frame().world, 'faces: a stand with no face and nothing live draws nothing')
@@ -854,7 +858,7 @@ test('faces', function()
     for e = 201, 205 do DynoScreen.take(e) end
     check(next(H.targets) == nil, 'faces: every render target given back with the last stand')
 
-    -- a face the game will not make (it may throw asking for it): asked for by one stand, not by each
+    -- a face the game will not make (it throws asking for it after a restart): asked for by one stand, once
     H.loadScreen()
     rawset(_G, 'CreateRuntimeTextureFromImage', function() return 1 end)
     for i = 1, 5 do stand(i, false) end
@@ -864,9 +868,10 @@ test('faces', function()
         return n
     end
     H.advance(5000)
-    check(asks() == 1, ('faces: five stands, one ask for a face that cannot be made (%d)'):format(asks()))
-    H.advance(30000)
-    check(asks() == 2, ('faces: ... and one more a while later (%d)'):format(asks()))
+    check(asks() == 1, ('faces: five stands, one ask for a face the game refuses (%d)'):format(asks()))
+    H.advance(60000)
+    check(asks() == 1, ('faces: ... and never again (%d)'):format(asks()))
+    check(not frame().world, 'faces: ... the screens dark, none drawn over its panel')
 end)
 
 -- ============================================================================

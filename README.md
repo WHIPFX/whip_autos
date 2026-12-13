@@ -146,6 +146,7 @@ lists each free order as `whiplash_free`, with what it would have cost.
 | Chameleon paints come out black | `chameleon_paint` isn't started, or another resource streams `vehicle_paint_ramps.ytd` too. |
 | A turbo does nothing | Its psi is outside `Config.Turbo.MinPsi` to `MaxPsi`, or **Turbo strength** is 0. |
 | The engine list is missing add-on cars | Run `/whiplashengines`. |
+| Dyno screens dark after `restart whip_autos` | The game can't load a screen's face again after a restart with players in it. Players rejoin, or restart the whole server. |
 
 ## For developers
 
