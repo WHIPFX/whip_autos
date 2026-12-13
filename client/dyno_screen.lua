@@ -3,9 +3,11 @@
 -- ============================================
 -- The picture on each dyno's screen stand. Every dyno's run is shown on its own stand, whoever drives it
 -- (client/dyno_live.lua says what each one shows):
---   * Each stand's picture is drawn onto its face, a prop whose texture is a render target (as GTA's TVs are), so the
---     stand's glass is drawn over it. Every prop of a face model shows one picture, so faces are handed out: a stand
---     with a cell of the atlas wears that cell's (DynoBed.FACES), every other stand the shared READY_FACE.
+--   * Each stand's picture is its face's texture, a prop under the stand's glass: the faces' dictionary
+--     (whip_dyno_screens) has two textures swapped at run time (AddReplaceTexture, as whip_fuel's dials), the browser's
+--     page for the live faces and the still for the ready one. Each live face's UVs take its own cell of the page, so
+--     a stand with a cell wears that cell's face (DynoBed.FACES), every other stand READY_FACE. Nothing is drawn each
+--     frame, and a swap belongs to no model, so a restart of this resource leaves the faces working.
 --   * One browser for every stand: a page of this resource (html/dyno/screen.html) laid out as an atlas of cells.
 --     The nearest stand with a run, or a run's result, takes the full-size cell, the others half-size ones.
 --   * A stand with nothing to show, or none of the cells, shows the page as it stands ready, from a picture of it
@@ -15,19 +17,18 @@
 --     dyno's screen was told is kept, and told again to a browser made later.
 --   * The page is told only what changed: a run starting, its reading LIVE_MS apart with what its trace has gained
 --     since the last, its end, which dyno is in which cell. It draws what it is told and works nothing out.
---   * Drawn only on the stands this player is within RANGE of.
+--   * Cells go only to the stands this player is within RANGE of.
 
 DynoScreen = {}
 
 local TXD, TEX = 'whip_dyno_dui', 'screen'
 local STILL_TXD, STILL_TEX, STILL_FILE = 'whip_dyno_still', 'ready', 'html/dyno/ready.png'
---- The atlas (pixels), and its cells { x, y, w, h }: the first full size, the others half.
+--- The faces' dictionary and the two textures in it that are swapped (the header).
+local SCREENS_TXD, LIVE_TEX, READY_TEX = 'whip_dyno_screens', 'whip_dyno_live', 'whip_dyno_ready'
+--- The atlas (pixels), and its cells { x, y, w, h }: the first full size, the others half. Face n's UVs are cell n's.
 local PAGE_W, PAGE_H = 1280, 1080
 local CELLS = { { 0, 0, 1280, 720 }, { 0, 720, 640, 360 }, { 640, 720, 640, 360 } }
-for _, c in ipairs(CELLS) do
-    c.u0, c.v0, c.u1, c.v1 = c[1] / PAGE_W, c[2] / PAGE_H, (c[1] + c[3]) / PAGE_W, (c[2] + c[4]) / PAGE_H
-end
-local RANGE = 30.0         -- metres a stand's picture is drawn from
+local RANGE = 30.0         -- metres a stand is given a cell from
 local FAR_MS = 500         -- how often the player's distance is taken, and the cells handed out
 local IDLE_MS = 15000      -- the browser is given back this long after the last cell went
 local RETRY_MS = 30000     -- a browser that would not come up is not asked for again for this long
@@ -40,8 +41,7 @@ local PHASE = { [Dyno.SPIN] = 'spin', [Dyno.HOLD] = 'hold', [Dyno.BUILD] = 'buil
                 [Dyno.COAST] = 'coast', [Dyno.ROAD] = 'road', [Dyno.CRASH] = 'crash' }
 
 -- Up close: while this player tunes a dyno's car (client/dyno_ecu.lua: the camera on its screen), the browser is made
--- SHARP times as big (the page draws at that scale), and that stand's picture is drawn straight from it in the world
--- (WorldQuad) instead of onto its face, whose render target is 960 × 540.
+-- SHARP times as big (the page draws at that scale), so its face is sharper.
 local SHARP = 1.5
 local sharpKey = nil       -- the dyno this player tunes, or nil
 local scale = 1.0          -- the size the browser is made at
@@ -52,11 +52,12 @@ local wantedAt = 0
 --- The ready picture: true once made, false when this game could not make it, nil before the first stand.
 local still = nil
 --- The stands up: [prop] = { quad = its picture in the world (centre, right and up, nine numbers), key = its dyno,
---- setFace = its bed's DynoBay.face (nil: a stand that wears none), face = the face model it wears, rt = that face's
---- render target, swapping = a face on its way }.
+--- setFace = its bed's DynoBay.face (nil: a stand that wears none), face = the face model it wears, swapping = a face
+--- on its way }.
 local stands = {}
---- The render targets in use: [name] = { id, users }. Stands of one face model share one (the ready face's).
-local targets = {}
+--- The faces' dictionary held in memory (a swap finds its texture only in a loaded one), and the swaps made.
+local screensHeld, liveSwapped, readySwapped = false, false, false
+local screensRefusedAt = -RETRY_MS
 local REFUSED_MS = 30000   -- a face model that timed out is asked for again after this long
 local QUICK_MS = 1000      -- refused sooner than this: the game refused it, and it is not asked for again
 --- [model] = when it could not be made (math.huge: never again). The game may throw on one, so a model not yet made
@@ -76,9 +77,7 @@ local tunes = {}
 local runs = 0          -- runs numbered as they start here
 --- Which dyno is in which cell: [key] = cell, and the cells' dynos as the page was last told.
 local cellOf, sentCells = {}, nil
-local drawing = false
---- The game's own screen as a render target: drawing goes back to it after the stands' faces. It never changes.
-local screenId = GetDefaultScriptRendertargetRenderId()
+local watching = false
 
 local tenth = Dyno.tenth
 local function hundredth(v) return math.floor(v * 100 + 0.5) / 100 end
@@ -90,8 +89,12 @@ local function message(kind, key, fields)
     return json.encode(msg)
 end
 
---- The browser given back.
+--- The browser given back, its swap first (the texture it swapped in goes with it).
 local function release()
+    if liveSwapped then
+        RemoveReplaceTexture(SCREENS_TXD, LIVE_TEX)
+        liveSwapped = false
+    end
     up = false
     if dui then DestroyDui(dui) end
     dui = nil
@@ -136,6 +139,7 @@ local function ensure()
         -- the texture is made once the page is up, or the screen is blank
         CreateRuntimeTextureFromDuiHandle(CreateRuntimeTxd(TXD), TEX, GetDuiHandle(made))
         up = true
+        lookNow = true   -- swapped onto the live faces at the next look round
         local function tellAll()
             for _, t in pairs(told) do
                 SendDuiMessage(made, t.start)
@@ -179,71 +183,41 @@ local function quadOf(entity)
     return { p.x + cx, p.y + cy, p.z + cz, rx, ry, rz, ux, uy, uz }
 end
 
---- The render target a face model's texture is (its name without 'face_'), registered and linked to the model. nil
---- when the game gives it no render id.
----@param faceModel string
----@return string|nil name
-local function target(faceModel)
-    local name = faceModel:gsub('^whip_dyno_face_', 'whip_dyno_')
-    local t = targets[name]
-    if not t then
-        if not IsNamedRendertargetRegistered(name) then RegisterNamedRendertarget(name, false) end
-        local hash = GetHashKey(faceModel)
-        if not IsNamedRendertargetLinked(hash) then LinkNamedRendertarget(hash) end
-        local id = GetNamedRendertargetRenderId(name)
-        if not id or id == 0 then
-            ReleaseNamedRendertarget(name)
-            return nil
+--- The faces' dictionary held, and its textures swapped for the browser's page once it is up and for the still.
+---@async
+local function swapTextures()
+    if not screensHeld then
+        if GetGameTimer() - screensRefusedAt < RETRY_MS then return end
+        screensHeld = Whip.core:LoadTextureDict(SCREENS_TXD, 2000) == true
+        if not screensHeld then
+            screensRefusedAt = GetGameTimer()
+            return
         end
-        t = { id = id, users = 0 }
-        targets[name] = t
     end
-    t.users = t.users + 1
-    return name
-end
-
---- A stand no longer shows a render target: the last one to go gives it back.
----@param name string
-local function untarget(name)
-    local t = targets[name]
-    if not t then return end
-    t.users = t.users - 1
-    if t.users > 0 then return end
-    targets[name] = nil
-    ReleaseNamedRendertarget(name)
-end
-
---- One stand's picture for a frame, onto its face, each target once a frame (`frame`). A live picture on the stand
---- tuned up close, or one whose face failed, goes over its panel (over the glass); one waiting for its face shows none.
-local function paint(s, w, h, frame)
-    local cellNo = cellOf[s.key]
-    local cell = up and CELLS[cellNo or 0]
-    local txd, tex = TXD, TEX
-    local u0, v0, u1, v1
-    if cell then
-        u0, v0, u1, v1 = cell.u0, cell.v0, cell.u1, cell.v1
-    elseif still then
-        txd, tex, u0, v0, u1, v1 = STILL_TXD, STILL_TEX, 0.0, 0.0, 1.0, 1.0
-    else
-        return
+    if up and not liveSwapped then
+        AddReplaceTexture(SCREENS_TXD, LIVE_TEX, TXD, TEX)
+        liveSwapped = true
     end
-    -- the stand tuned up close draws from the browser itself, sharper than its face's render target
-    local fits = s.face == (cell and DynoBed.FACES[cellNo] or DynoBed.READY_FACE)
-    local t = fits and s.rt and s.key ~= sharpKey and targets[s.rt]
-    if t then
-        if t.paintedIn == frame then return end
-        t.paintedIn = frame
-        -- the draw order and the screen's own target back are set once a frame (draw)
-        SetTextRenderId(t.id)
-        DrawSpriteUv(txd, tex, 0.5, 0.5, 1.0, 1.0, u0, v0, u1, v1, 0.0, 255, 255, 255, 255)
-    elseif cell and (s.key == sharpKey or not s.setFace or facesRefused[DynoBed.FACES[cellNo]]) then
-        SetTextRenderId(screenId)      -- a stand drawn before this one may have left its face's target set
-        local q = s.quad
-        WorldQuad.draw(txd, tex, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h, u0, v0, u1, v1, 255, 255, 255, 255)
+    if still and not readySwapped then
+        AddReplaceTexture(SCREENS_TXD, READY_TEX, STILL_TXD, STILL_TEX)
+        readySwapped = true
     end
 end
 
---- A stand put in `model`'s face (nil: none), in a thread: the model loads. Its target follows its face.
+--- Every swap taken back and the dictionary let go: the last stand went, or this resource stops. Never waits.
+local function unswap()
+    release()
+    if readySwapped then
+        RemoveReplaceTexture(SCREENS_TXD, READY_TEX)
+        readySwapped = false
+    end
+    if screensHeld then
+        SetStreamedTextureDictAsNoLongerNeeded(SCREENS_TXD)
+        screensHeld = false
+    end
+end
+
+--- A stand put in `model`'s face (nil: none), in a thread: the model loads.
 local function swap(entity, s, model)
     s.swapping = true
     local first = model ~= nil and not facesMade[model]
@@ -258,14 +232,11 @@ local function swap(entity, s, model)
         end
         if model and made then facesMade[model] = true end
         if model and not made and not gone then
-            -- at once: the game refused it, until the player rejoins (fxmanifest.lua); slowly: it timed out
+            -- at once: the game has no such model, or threw asking for it; slowly: it timed out
             facesRefused[model] = GetGameTimer() - began < QUICK_MS and math.huge or GetGameTimer()
         end
         if gone then return end
-        if s.rt then untarget(s.rt) end
-        s.rt = nil
         s.face = made and model or nil
-        if made and model then s.rt = target(model) end
         s.swapping = false
     end)
 end
@@ -342,38 +313,27 @@ local function lookAround()
     return near
 end
 
---- Each frame while a stand is up and this player is near it: its picture over its panel.
-local function draw()
-    if drawing then return end
-    drawing = true
+--- While a stand is up: a look round every FAR_MS (sooner when a stand comes up, a face is made or the browser is up).
+--- Nothing is drawn each frame: the faces show the swapped textures by themselves.
+local function watch()
+    if watching then return end
+    watching = true
     CreateThread(function()
-        local near, lookAt, frame = {}, 0, 0
+        local lookAt = 0
         while next(stands) do
             local now = GetGameTimer()
             if now >= lookAt or lookNow then
                 lookAt, lookNow = now + FAR_MS, false
-                near = lookAround()
-            end
-            if #near > 0 and (up or still) then
                 local cost = WhipCost.start()   -- /whipcost
-                local w, h = DynoBed.SCREEN.width, DynoBed.SCREEN.height
-                SetScriptGfxDrawOrder(4)
-                SetScriptGfxDrawBehindPausemenu(true)
-                frame = frame + 1
-                for n = 1, #near do
-                    local s = stands[near[n].entity]
-                    if s then paint(s, w, h, frame) end
-                end
-                SetTextRenderId(screenId)
-                WhipCost.stop('dyno: the screens drawn on their stands', cost)
-                Wait(0)
-            else
-                Wait(#near > 0 and 50 or FAR_MS)
+                lookAround()
+                WhipCost.stop('dyno: the screens looked round', cost)
+                swapTextures()   -- may wait for the dictionary the first time: outside the timing
             end
+            Wait(100)
         end
-        drawing = false
+        watching = false
         cellOf = {}
-        release()
+        unswap()
     end)
 end
 
@@ -383,20 +343,16 @@ end
 ---@param key string
 ---@param setFace (fun(model: string|nil): boolean)|nil  nil: a stand that wears no face
 function DynoScreen.put(entity, key, setFace)
-    local old = stands[entity]
-    if old and old.rt then untarget(old.rt) end
     stands[entity] = { quad = quadOf(entity), key = key, setFace = setFace }
     lookNow = true
     makeStill()
-    draw()
+    watch()
 end
 
---- A stand is gone, its face with its bed. With the last one the browser goes too.
+--- A stand is gone, its face with its bed. With the last one the browser and the swaps go too.
 ---@param entity number
 function DynoScreen.take(entity)
-    local s = stands[entity]
     stands[entity] = nil
-    if s and s.rt then untarget(s.rt) end
 end
 
 --- A run begins on the dyno `key`. `id`: the server's, for a run that may be shown again (the beds stood again): a
@@ -604,12 +560,10 @@ function DynoScreen.where(key)
     return nil, vector3(0, 0, 0), vector3(0, 0, 1), 0.0, 0.0, vector3(1, 0, 0)
 end
 
--- This resource stopping: the browser goes with it. (Nothing here waits.)
+-- This resource stopping: the browser and the swaps go with it. (Nothing here waits.)
 AddEventHandler('onResourceStop', function(res)
     if res == GetCurrentResourceName() then
         stands = {}
-        for name in pairs(targets) do ReleaseNamedRendertarget(name) end
-        targets = {}
-        release()
+        unswap()
     end
 end)

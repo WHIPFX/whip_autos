@@ -812,21 +812,13 @@ test('faces', function()
     end
     for i = 1, 5 do stand(i, true) end
     local FACE, READY = DynoBed.FACES, DynoBed.READY_FACE
-    --- One frame's draws: { [render id or 'world'] = how many }.
-    local function frame()
-        H.draws = {}
-        H.advance(50)
-        local by = {}
-        for _, d in ipairs(H.draws) do by[d.target] = (by[d.target] or 0) + 1 end
-        return by
-    end
 
     H.advance(300)
     local all = true
     for e = 201, 205 do all = all and worn[e] == READY end
     check(all, 'faces: every stand with nothing to show wears the ready face')
-    local by = frame()
-    check(by[H.targets.whip_dyno_ready] == 1 and #H.draws == 1, 'faces: the ready face is drawn once a frame, for all')
+    check(H.dictHeld and H.swaps.whip_dyno_ready == 'whip_dyno_still' and H.swaps.whip_dyno_live == nil,
+        'faces: the ready texture is the still; no browser, no live swap')
 
     -- runs on dyno2 and dyno4: the nearer takes the full-size cell's face, the other a half-size one's
     local car = carOf(allCars()[5])
@@ -835,30 +827,34 @@ test('faces', function()
     H.advance(600)
     check(worn[202] == FACE[1] and worn[204] == FACE[2] and worn[201] == READY and worn[203] == READY
         and worn[205] == READY, 'faces: a stand with a run wears its cell\'s face, the rest the ready face')
-    by = frame()
-    check(by[H.targets.whip_dyno_1] == 1 and by[H.targets.whip_dyno_2] == 1 and by[H.targets.whip_dyno_ready] == 1
-        and #H.draws == 3, 'faces: each face drawn once, none over a panel')
+    check(H.swaps.whip_dyno_live == 'whip_dyno_dui', 'faces: the live texture is the browser once it is up')
 
     -- the player walks to dyno4: it takes the full-size cell, and the faces change hands
     H.playerPos[1] = vec(8, 0, 0)
     H.advance(600)
     check(worn[204] == FACE[1] and worn[202] == FACE[2], 'faces: the faces follow the cells')
-    by = frame()
-    check(not by.world, 'faces: no picture over a panel once the faces are on')
 
-    -- a stand whose ready face did not load in time is not asked again for a while, and shows nothing over its panel
+    -- up close the browser is made again, bigger: its swap goes with the old one and comes back with the new
+    DynoScreen.sharp('dyno4')
+    check(H.swaps.whip_dyno_live == nil, 'faces: the live swap taken back before its browser goes')
+    H.advance(300)
+    check(H.swaps.whip_dyno_live == 'whip_dyno_dui', 'faces: ... and made again on the new one')
+    DynoScreen.sharp(nil)
+    H.advance(300)
+
+    -- a stand whose ready face did not load in time is not asked again for a while
     DynoScreen.take(205)
     stand(5, 'slow')
     H.advance(8000)
     check(asked[205] == 1, ('faces: a face not loaded in time is not asked for again at once (%d)'):format(asked[205]))
     H.advance(30000)
     check(asked[205] == 2, 'faces: ... but is asked for again later')
-    check(not frame().world, 'faces: a stand with no face and nothing live draws nothing')
 
     for e = 201, 205 do DynoScreen.take(e) end
-    check(next(H.targets) == nil, 'faces: every render target given back with the last stand')
+    H.advance(300)
+    check(next(H.swaps) == nil and not H.dictHeld, 'faces: every swap taken back, the dictionary let go')
 
-    -- a face the game will not make (it throws asking for it after a restart): asked for by one stand, once
+    -- a face the game will not make (it may throw asking for one): asked for by one stand, once
     H.loadScreen()
     rawset(_G, 'CreateRuntimeTextureFromImage', function() return 1 end)
     for i = 1, 5 do stand(i, false) end
@@ -871,7 +867,6 @@ test('faces', function()
     check(asks() == 1, ('faces: five stands, one ask for a face the game refuses (%d)'):format(asks()))
     H.advance(60000)
     check(asks() == 1, ('faces: ... and never again (%d)'):format(asks()))
-    check(not frame().world, 'faces: ... the screens dark, none drawn over its panel')
 end)
 
 -- ============================================================================

@@ -238,40 +238,33 @@ end
 --- What the screens' page has been told, each message as a table. A test may empty it.
 H.page = {}
 
---- The screens' drawing as the game was asked for it: render targets registered by name ([name] = its id, nil once
---- released), and each frame's draws ({ target = the render id drawn into, or 'world' for one over a panel }).
-H.targets, H.draws = {}, {}
+--- The faces' textures as the game was asked to swap them ([texture] = the runtime dictionary swapped in, nil once
+--- taken back), and whether the faces' dictionary is held.
+H.swaps, H.dictHeld = {}, false
 
 --- The game as client/dyno_screen.lua asks it: one browser, up at once.
-local screenRt, drawingInto = 1, nil
 local screenGame = {
     json = { encode = encode },
     GetCurrentResourceName = function() return 'whip_autos' end,
-    GetDefaultScriptRendertargetRenderId = function() return 1 end,
     CreateDui = function() return 1 end, IsDuiAvailable = function() return true end,
     SendDuiMessage = function(_, s) H.page[#H.page + 1] = decode(s) end,
     GetEntityMatrix = function() return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec(0, 0, 0) end,
     PlayerPedId = function() return 1 end,
     WhipCost = { start = function() end, stop = function() end },
-    WorldQuad = { draw = function() H.draws[#H.draws + 1] = { target = 'world' } end },
-    IsNamedRendertargetRegistered = function(name) return H.targets[name] ~= nil end,
-    RegisterNamedRendertarget = function(name) screenRt = screenRt + 1; H.targets[name] = screenRt end,
-    IsNamedRendertargetLinked = function() return false end,
-    GetNamedRendertargetRenderId = function(name) return H.targets[name] or 0 end,
-    ReleaseNamedRendertarget = function(name) H.targets[name] = nil end,
-    SetTextRenderId = function(id) drawingInto = id end,
-    DrawSpriteUv = function() H.draws[#H.draws + 1] = { target = drawingInto } end,
+    AddReplaceTexture = function(_, tex, runtime) H.swaps[tex] = runtime end,
+    RemoveReplaceTexture = function(_, tex) H.swaps[tex] = nil end,
+    SetStreamedTextureDictAsNoLongerNeeded = function() H.dictHeld = false end,
 }
 for _, name in ipairs({ 'DestroyDui', 'GetDuiHandle', 'CreateRuntimeTxd', 'CreateRuntimeTextureFromDuiHandle',
-                        'CreateRuntimeTextureFromImage', 'SetScriptGfxDrawOrder', 'SetScriptGfxDrawBehindPausemenu',
-                        'LinkNamedRendertarget' }) do
+                        'CreateRuntimeTextureFromImage' }) do
     screenGame[name] = function() end
 end
 
 --- A fresh copy of client/dyno_screen.lua, after H.load. Player 1 looks at its stands.
 function H.loadScreen()
     for k, v in pairs(screenGame) do rawset(_G, k, v) end
-    H.page, H.targets, H.draws = {}, {}, {}
+    H.page, H.swaps, H.dictHeld = {}, {}, false
+    H.core.LoadTextureDict = function() H.dictHeld = true return true end   -- the faces' dictionary
     dofile(H.root .. '/client/dyno_screen.lua')
 end
 
