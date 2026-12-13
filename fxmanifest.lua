@@ -74,9 +74,9 @@ client_scripts {
 -- the Nitrous Bottle item's prop: stream/ for Legacy, stream_enhanced/ for Enhanced
 -- no stream/ files in files below
 data_file 'DLC_ITYP_REQUEST' 'stream/whip_nitro_bottle.ytyp'
--- the dyno's props (whip_dyno_*, 22 models): the bed (whip_dyno_awd) with its drums, brake rotors, sliding carriage,
+-- the dyno's props (whip_dyno_*, 23 models): the bed (whip_dyno_awd) with its drums, brake rotors, sliding carriage,
 -- lead screw, ramps and pop-up fan, the straps with their hooks and ratchets, and the screen stand with its faces,
--- gauge needles, stack light and readout. One type file and one texture dictionary for them all.
+-- gauge needles, stack light and readout. One type file; the screens' faces have a texture dictionary of their own.
 -- restarting this resource while a car is strapped to a dyno crashes players' games (the straps are whip_rope's,
 -- drawn in these models): let the car go first, or restart the whole server
 data_file 'DLC_ITYP_REQUEST' 'stream/whip_dyno.ytyp'
