@@ -1546,5 +1546,23 @@ window.addEventListener('message', (event) => {
         case 'purchaseFailed':
             unlatchPay();
             break;
+
+        // The /whip settings page's preview (html/js/preview.js): new prices, names, lists and ranges drawn where the
+        // shop is, without the reset 'open' does, and with `go` a move to a place: ['customise', 'tuning', 'engine'].
+        case 'preview':
+            if (!isOpen) break;
+            if (d.catalogue) catalogue = d.catalogue;
+            if (d.sections) sections = d.sections;
+            if (d.services) services = d.services;
+            if (d.engines) {
+                engines = d.engines.slice().sort((a, b) => String(a.label).localeCompare(String(b.label)));
+                maxHp = Math.max(1, ...engines.map((e) => e.hp || 0));
+            }
+            if (Array.isArray(d.go) && d.go.join('/') !== path.join('/')) {
+                path = d.go.map(String);
+                syncFocus();
+            }
+            render();
+            break;
     }
 });

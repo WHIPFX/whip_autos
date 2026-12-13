@@ -735,6 +735,7 @@ end
 --- after the hidden or sound-only classes change in /whip. The server works out hp; torque is added here.
 local _engineList = nil
 Whip.onConfigChanged('Tuning.HiddenEngineClasses', function() _engineList = nil end)
+Whip.onConfigChanged('Tuning.HiddenEngines', function() _engineList = nil end)
 Whip.onConfigChanged('Tuning.SoundOnlyEngineClasses', function() _engineList = nil end)
 
 -- An engine's torque as the dyno reads it (Dyno.peakTorque): lb-ft at its power's peak (server/engines.lua), by the

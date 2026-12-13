@@ -634,6 +634,9 @@ Config.Tuning = {
     -- 18 emergency, 19 military, 20 commercial, 22 open wheel.
     HiddenEngineClasses = {},
 
+    -- Single engines left out of the engine list, by model name: { 'oppressor2', 'adder' }.
+    HiddenEngines = {},
+
     -- Engine sound by model name. For add-on cars whose sound is named differently:
     -- ['model'] = 'soundname'.
     EngineSoundOverrides = {},
@@ -694,9 +697,9 @@ Config.Tuning = {
 }
 
 -- Power: the turbo, nitrous, every car's top speed, and how long a gear change takes
--- What an admin saves in /whip → Settings → Autos (Power and Driving groups) wins over these; a number outside its
--- limits (shared/power.lua) is kept inside them, with a console line. Top speed, shift times and the gearbox computer
--- change every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
+-- What an admin saves in /whip → Settings → Autos (Performance, Tuning and Driving) wins over these; a number outside
+-- its limits (shared/power.lua) is kept inside them, with a console line. Top speed, shift times and the gearbox
+-- computer change every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
 -- Gearbox.Enabled = false.
 
 -- Turbo: sold at Whiplash (Performance → Turbo), on or off, at its Config.Toggles price. More boost is more power,

@@ -9,7 +9,7 @@
 --     only moves torque: it burns none); the fuel mixture's lean side burns less (where fuel is used up: whip_fuel).
 -- The nitrous jet trades the other way: a bigger shot empties the bottle faster.
 -- How far each slider goes is in config.lua (Config.Ecu), read within its row's limits (Ecu.rows). Config.Ecu.Points,
--- also on /whip → Settings → Autos → Power, can cap what a tune adds up to (each % of peak power, peak torque, 0-60
+-- also on /whip → Settings → Autos → Tuning, can cap what a tune adds up to (each % of peak power, peak torque, 0-60
 -- and top speed: worked out with the dyno's model, shared/dyno.lua Dyno.tunePoints); 0 is no cap.
 --
 -- The tune is the car's ECU_KEY data (whip_core VehicleData, written by server/ecu.lua): { v, ignition, cam, fuel,

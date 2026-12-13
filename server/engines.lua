@@ -10,24 +10,37 @@ local SCHEMA = 1
 
 local store = { schema = SCHEMA, engines = {} }
 
---- The shop's list (model, label, class, hp), built once per change (of engines.json, or of the hidden or
---- sound-only classes in /whip).
+--- The shop's list (model, label, class, hp), built once per change (of engines.json, or of the hidden engines or
+--- classes or the sound-only classes in /whip).
 local listCache = nil
 Whip.onConfigChanged('Tuning.HiddenEngineClasses', function() listCache = nil end)
+Whip.onConfigChanged('Tuning.HiddenEngines', function() listCache = nil end)
 Whip.onConfigChanged('Tuning.SoundOnlyEngineClasses', function() listCache = nil end)
 
 Engines = {}
 
---- One engine by model name, or nil (also nil for a hidden class).
+--- Is this engine left out: its model (Config.Tuning.HiddenEngines) or its class (HiddenEngineClasses)?
+---@param model string  lower case
+---@param e table  its engines.json entry
+---@return boolean
+local function hidden(model, e)
+    for _, c in ipairs(Config.Tuning.HiddenEngineClasses or {}) do
+        if e.class == c then return true end
+    end
+    for _, m in ipairs(Config.Tuning.HiddenEngines or {}) do
+        if type(m) == 'string' and m:lower() == model then return true end
+    end
+    return false
+end
+
+--- One engine by model name, or nil (also nil for one left out).
 ---@param model string
 ---@return table|nil  { label, class, mass, drive = { field = value }, topSpeed, accel }
 function Engines.get(model)
     if type(model) ~= 'string' then return nil end
-    local e = store.engines[model:lower()]
-    if not e then return nil end
-    for _, c in ipairs(Config.Tuning.HiddenEngineClasses or {}) do
-        if e.class == c then return nil end
-    end
+    model = model:lower()
+    local e = store.engines[model]
+    if not e or hidden(model, e) then return nil end
     return e
 end
 
@@ -53,11 +66,9 @@ end
 --- Every engine the shop lists, sorted by label.
 function Engines.list()
     if listCache then return listCache end
-    local hidden = {}
-    for _, c in ipairs(Config.Tuning.HiddenEngineClasses or {}) do hidden[c] = true end
     local out = {}
     for model, e in pairs(store.engines) do
-        if not hidden[e.class] then
+        if not hidden(model, e) then
             out[#out + 1] = { model = model, label = e.label, class = e.class, hp = power(e),
                               soundOnly = TuningSoundOnlyClass(e.class) or nil }
         end
@@ -67,6 +78,27 @@ function Engines.list()
         return a.model < b.model
     end)
     listCache = out
+    return out
+end
+
+--- Every engine engines.json holds, left out or not, for the settings page's engine list (shared/settings.lua, its
+--- choices): what to tick, grouped by class, with its power. Torque here is at Dyno.LIMITER_RPM; the shop's own
+--- (client/tuning.lua) reads each engine's rev range, so it can differ a little.
+---@return table[]  { value = model, label, group = class, note, hp, torque }
+function Engines.choices()
+    local out = {}
+    for model, e in pairs(store.engines) do
+        local hp = power(e)
+        out[#out + 1] = {
+            value = model, label = e.label or model, group = e.class, hp = hp,
+            note = hp and (hp .. ' hp') or nil,
+            torque = hp and math.floor(Dyno.peakTorque(hp, Dyno.LIMITER_RPM) + 0.5) or nil,
+        }
+    end
+    table.sort(out, function(a, b)
+        if a.label ~= b.label then return tostring(a.label) < tostring(b.label) end
+        return a.value < b.value
+    end)
     return out
 end
 

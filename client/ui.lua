@@ -55,7 +55,8 @@ end
 --- The palette and engine list go to the page once; the page keeps them for later visits. A change to
 --- either in /whip sends them again on the next visit.
 local listsSent = false
-for _, path in ipairs({ 'Colours', 'PaintFamilies', 'Tuning.HiddenEngineClasses', 'Tuning.SoundOnlyEngineClasses' }) do
+for _, path in ipairs({ 'Colours', 'PaintFamilies', 'Tuning.HiddenEngineClasses', 'Tuning.HiddenEngines',
+                        'Tuning.SoundOnlyEngineClasses' }) do
     Whip.onConfigChanged(path, function() listsSent = false end)
 end
 
@@ -153,6 +154,18 @@ local function cb(name, fn)
         done({})
     end)
 end
+
+--- The /whip settings page's preview of the shop (html/settings.html, html/js/preview.js): what it needs that the
+--- page's own values do not carry, the paint palette and each tuning slider's step. Answered on every path; it asks
+--- nothing of a visit, so any of this resource's frames may.
+RegisterNUICallback('settingsPreview', function(_, done)
+    local ok, out = pcall(function()
+        local t = Config.Tuning
+        return { palette = Catalogue.palette(), tuning = { Stance = t.Stance, Setup = t.Setup, Drive = t.Drive } }
+    end)
+    if not ok then print('[whip_autos] settings preview: ' .. tostring(out)) end
+    done(ok and out or {})
+end)
 
 --- The shelf and category on screen, for the camera and the bonnet (Session.setFocus).
 cb('focus', function(data)

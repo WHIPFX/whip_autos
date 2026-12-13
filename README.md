@@ -85,11 +85,13 @@ the dyno and **Write to ECU** to keep it. **C** or **Esc** (**B**) leaves. Anyon
 
 ## Configuration
 
-The settings an owner usually changes are on **/whip > Settings > Autos**: the shop's name, floor and map blip, who can
-modify a car, every price, how strong turbos and nitrous are, the ECU power cap, top speed, shifting, and where the
-dynos stand. `config.lua` holds their defaults and the rest: camera shots, shelves, mod slots, the turbo's boost range
-and spool, how far the tuning sliders go, shift times and the gearbox's figures. A value saved in game wins over
-`config.lua`; **Reset** goes back to it.
+The settings an owner usually changes are on **/whip > Settings > Autos**, in tabs that follow the shop's shelves: the
+shop's name, floor and map blip, who can modify a car, every price, which engines a swap offers, how far the tuning
+sliders go, how strong turbos and nitrous are, the ECU power cap, top speed, shifting, and where the dynos stand. Beside
+them is the shop itself as players see it, on a stock car: a change shows there before you apply it, pointing at a
+setting shows where it is, and clicking a shelf or part brings its settings up. `config.lua` holds the defaults and the
+rest: camera shots, shelves, mod slots, the turbo's boost range and spool, shift times and the gearbox's figures. A value
+saved in game wins over `config.lua`; **Reset** goes back to it.
 
 Three settings change every car on the server, police cars included. If players say cars feel slow, check these
 first:

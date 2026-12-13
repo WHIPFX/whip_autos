@@ -88,6 +88,7 @@ nui_callback_strict_mode 'true'
 -- the shop's page; one line per folder, no * in a folder name
 files {
     'html/index.html',
+    'html/settings.html',   -- the shop as /whip → Settings → Autos previews it (js/preview.js in the game's place)
     'html/js/*.js',
     'html/img/wheels/*.webp',
     'html/img/mods/*.webp',
