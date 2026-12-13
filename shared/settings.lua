@@ -191,7 +191,6 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
         { key = 'Gearbox.Enabled', type = 'bool', label = 'Gearbox computer', help = 'Controller only.' },
     } },
     { id = 'dyno', label = 'Dyno', preview = false, settings = {
-        { key = 'Dyno.Stands', type = 'bool', label = 'Dynos in the shop' },
         -- Each dyno placed from a free camera (PlacePoint `fly`), its stand placed apart and kept in `stand`
         -- (DynoBed.standOf; empty: in front of the bed).
         { key = 'Dyno.Places', type = 'records', minItems = 0, maxItems = DynoBed.MOST, rowLabel = 'Dyno',

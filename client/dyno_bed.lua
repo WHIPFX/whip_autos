@@ -788,10 +788,9 @@ local function arrive()
     end)
 end
 
---- The places as Config.Dyno has them now, as one string: whether they stand, and each one's place and facing.
+--- The places as Config.Dyno has them now, as one string: each one's place and facing.
 local function placesNow()
-    local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
-    local parts = { tostring(d.Stands == true) }
+    local parts = {}
     for _, p in ipairs(PLACES) do
         local at, heading = DynoBed.placeOf(p)
         local sa, sh = DynoBed.standOf(p)
@@ -810,7 +809,7 @@ local function setPlaces()
     end
     leave()
     local d = Config.Dyno
-    if type(d) ~= 'table' or d.Stands ~= true then return end
+    if type(d) ~= 'table' then return end
     -- the middle of the places, for one zone round them all
     local sum, n = vector3(0.0, 0.0, 0.0), 0
     for _, p in ipairs(PLACES) do
