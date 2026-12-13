@@ -113,7 +113,12 @@ local function load()
         Whip.startProblem('engines.json cannot be read, so engine swaps have nothing to offer: run /whiplashengines in game to build it again')
         return
     end
-    store.engines = data.engines
+    -- a list measured before boats and aircraft were left out (TuningNoEngineClass) loses them here
+    local engines = {}
+    for model, e in pairs(data.engines) do
+        if type(e) == 'table' and not TuningNoEngineClass[e.class] then engines[model] = e end
+    end
+    store.engines = engines
     store.builtAt, store.builtBy = data.builtAt, data.builtBy
     listCache = nil
 end
@@ -147,9 +152,11 @@ local function cleanEntry(e)
         drive[field] = e.drive[field]
     end
     if drive.fInitialDriveForce <= 0 then return nil end     -- no engine (a trailer)
+    local class = math.floor(tonumber(e.class) or -1)
+    if TuningNoEngineClass[class] then return nil end
     return model, {
         label = type(e.label) == 'string' and e.label:sub(1, 60) or model,
-        class = math.floor(tonumber(e.class) or -1),
+        class = class,
         mass = e.mass,
         drive = drive,
         topSpeed = finite(e.topSpeed) and math.floor(e.topSpeed + 0.5) or nil,

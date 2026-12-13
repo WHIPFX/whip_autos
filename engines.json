@@ -106,21 +106,6 @@
             "label": "Stallion",
             "class": 4
         },
-        "dinghy4": {
-            "topSpeed": 150,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 125.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Dinghy",
-            "class": 14
-        },
         "vigero3": {
             "topSpeed": 176,
             "accel": 0.36449998617172,
@@ -165,21 +150,6 @@
             "mass": 1420.0,
             "label": "Entity MT",
             "class": 7
-        },
-        "rogue": {
-            "topSpeed": 360,
-            "accel": 9.80000019073486,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 4200.0,
-            "label": "Rogue",
-            "class": 16
         },
         "stinger": {
             "topSpeed": 163,
@@ -511,21 +481,6 @@
             "label": "Sentinel Classic Widebody",
             "class": 6
         },
-        "valkyrie": {
-            "topSpeed": 197,
-            "accel": 5.19399976730346,
-            "drive": {
-                "fInitialDriveForce": 0.33000001311302,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 165.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Valkyrie",
-            "class": 15
-        },
         "gburrito": {
             "topSpeed": 133,
             "accel": 0.15999999642372,
@@ -751,21 +706,6 @@
             "label": "Zion",
             "class": 3
         },
-        "cargobob2": {
-            "topSpeed": 180,
-            "accel": 4.99800014495849,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 15000.0,
-            "label": "Cargobob",
-            "class": 15
-        },
         "tenf": {
             "topSpeed": 177,
             "accel": 0.35449999570846,
@@ -795,21 +735,6 @@
             "mass": 2100.0,
             "label": "Sadler",
             "class": 11
-        },
-        "jetmax": {
-            "topSpeed": 162,
-            "accel": 17.0,
-            "drive": {
-                "fInitialDriveForce": 17.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 135.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Jetmax",
-            "class": 14
         },
         "airtug": {
             "topSpeed": 39,
@@ -885,21 +810,6 @@
             "mass": 1550.0,
             "label": "Schlagen GT",
             "class": 6
-        },
-        "alkonost": {
-            "topSpeed": 297,
-            "accel": 13.52400016784668,
-            "drive": {
-                "fInitialDriveForce": 0.10000000149011,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 281.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 55500.0,
-            "label": "RO-86 Alkonost",
-            "class": 16
         },
         "policeold2": {
             "topSpeed": 154,
@@ -1035,21 +945,6 @@
             "mass": 2500.0,
             "label": "Ambulance",
             "class": 18
-        },
-        "microlight": {
-            "topSpeed": 109,
-            "accel": 13.7200002670288,
-            "drive": {
-                "fInitialDriveForce": 0.00300000002607,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 78.5999984741211,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 250.0,
-            "label": "Ultralight",
-            "class": 16
         },
         "peyote2": {
             "topSpeed": 168,
@@ -1366,21 +1261,6 @@
             "label": "Rat-Loader",
             "class": 4
         },
-        "blimp": {
-            "topSpeed": 252,
-            "accel": 5.68400001525878,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 12000.0,
-            "label": "Atomic Blimp",
-            "class": 16
-        },
         "hauler": {
             "topSpeed": 103,
             "accel": 0.15999999642372,
@@ -1440,36 +1320,6 @@
             "mass": 1200.0,
             "label": "Blista",
             "class": 0
-        },
-        "duster": {
-            "topSpeed": 250,
-            "accel": 4.90000009536743,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 249.8000030517578,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Duster",
-            "class": 16
-        },
-        "cuban800": {
-            "topSpeed": 276,
-            "accel": 5.88000011444091,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 276.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 5000.0,
-            "label": "Cuban 800",
-            "class": 16
         },
         "gauntlet4": {
             "topSpeed": 175,
@@ -1681,21 +1531,6 @@
             "label": "Stinger GT",
             "class": 5
         },
-        "tropic": {
-            "topSpeed": 138,
-            "accel": 13.0,
-            "drive": {
-                "fInitialDriveForce": 13.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 115.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Tropic",
-            "class": 14
-        },
         "stockade": {
             "topSpeed": 124,
             "accel": 0.11999999731779,
@@ -1800,21 +1635,6 @@
             "mass": 1380.0,
             "label": "Tahoma Coupe",
             "class": 4
-        },
-        "submersible": {
-            "topSpeed": 90,
-            "accel": 8.0,
-            "drive": {
-                "fInitialDriveForce": 8.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 75.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3000.0,
-            "label": "Submersible",
-            "class": 14
         },
         "visione": {
             "topSpeed": 185,
@@ -1951,21 +1771,6 @@
             "label": "Rocket Voltic",
             "class": 7
         },
-        "conada": {
-            "topSpeed": 224,
-            "accel": 5.664400100708,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 1550.0,
-            "label": "Conada",
-            "class": 15
-        },
         "btype": {
             "topSpeed": 150,
             "accel": 0.27000001072883,
@@ -2041,21 +1846,6 @@
             "label": "Virtue",
             "class": 7
         },
-        "avenger4": {
-            "topSpeed": 346,
-            "accel": 8.81999969482421,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 18250.0,
-            "label": "Avenger",
-            "class": 16
-        },
         "neon": {
             "topSpeed": 140,
             "accel": 0.25049999356269,
@@ -2100,21 +1890,6 @@
             "mass": 7000.0,
             "label": "Wastelander",
             "class": 17
-        },
-        "speeder": {
-            "topSpeed": 160,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 133.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2400.0,
-            "label": "Speeder",
-            "class": 14
         },
         "monster": {
             "topSpeed": 122,
@@ -2161,21 +1936,6 @@
             "label": "Buffalo S",
             "class": 6
         },
-        "swift": {
-            "topSpeed": 210,
-            "accel": 5.4390001296997,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Swift",
-            "class": 15
-        },
         "fcr": {
             "topSpeed": 167,
             "accel": 0.30500000715255,
@@ -2205,21 +1965,6 @@
             "mass": 1600.0,
             "label": "Buccaneer",
             "class": 4
-        },
-        "avenger2": {
-            "topSpeed": 346,
-            "accel": 8.81999969482421,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 18000.0,
-            "label": "Avenger",
-            "class": 16
         },
         "technical": {
             "topSpeed": 138,
@@ -2536,21 +2281,6 @@
             "label": "Raiden",
             "class": 6
         },
-        "hunter": {
-            "topSpeed": 211,
-            "accel": 5.48799991607666,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6000.0,
-            "label": "FH-1 Hunter",
-            "class": 15
-        },
         "contender": {
             "topSpeed": 149,
             "accel": 0.25999999046325,
@@ -2641,51 +2371,6 @@
             "label": "Toreador",
             "class": 5
         },
-        "swift2": {
-            "topSpeed": 212,
-            "accel": 5.53700017929077,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Swift Deluxe",
-            "class": 15
-        },
-        "avenger": {
-            "topSpeed": 346,
-            "accel": 8.81999969482421,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 18000.0,
-            "label": "Avenger",
-            "class": 16
-        },
-        "besra": {
-            "topSpeed": 316,
-            "accel": 21.07000160217285,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 8000.0,
-            "label": "Besra",
-            "class": 16
-        },
         "police5": {
             "topSpeed": 154,
             "accel": 0.20000000298023,
@@ -2746,36 +2431,6 @@
             "label": "Elegy RH8",
             "class": 6
         },
-        "mammatus": {
-            "topSpeed": 250,
-            "accel": 4.90000009536743,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Mammatus",
-            "class": 16
-        },
-        "cargoplane": {
-            "topSpeed": 284,
-            "accel": 6.17400026321411,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 284.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 38000.0,
-            "label": "Cargo Plane",
-            "class": 16
-        },
         "police2": {
             "topSpeed": 166,
             "accel": 0.28000000119209,
@@ -2806,21 +2461,6 @@
             "label": "Comet S2 Cabrio",
             "class": 6
         },
-        "dinghy3": {
-            "topSpeed": 150,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 125.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Dinghy",
-            "class": 14
-        },
         "deathbike3": {
             "topSpeed": 174,
             "accel": 0.3125,
@@ -2850,51 +2490,6 @@
             "mass": 2600.0,
             "label": "Bobcat XL",
             "class": 12
-        },
-        "frogger2": {
-            "topSpeed": 204,
-            "accel": 5.48799991607666,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 7000.0,
-            "label": "Frogger",
-            "class": 15
-        },
-        "marquis": {
-            "topSpeed": 36,
-            "accel": 2.5,
-            "drive": {
-                "fInitialDriveForce": 2.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 30.00000190734863,
-                "fDriveInertia": 2.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 12200.0,
-            "label": "Marquis",
-            "class": 14
-        },
-        "dinghy2": {
-            "topSpeed": 150,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 125.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Dinghy",
-            "class": 14
         },
         "baller8": {
             "topSpeed": 168,
@@ -3016,21 +2611,6 @@
             "label": "Infernus",
             "class": 7
         },
-        "conada2": {
-            "topSpeed": 221,
-            "accel": 5.68400001525878,
-            "drive": {
-                "fInitialDriveForce": 0.31499999761581,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 159.20001220703126,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 1700.0,
-            "label": "Weaponized Conada",
-            "class": 15
-        },
         "hellion": {
             "topSpeed": 145,
             "accel": 0.25,
@@ -3091,21 +2671,6 @@
             "label": "FR36",
             "class": 3
         },
-        "squalo": {
-            "topSpeed": 132,
-            "accel": 11.5,
-            "drive": {
-                "fInitialDriveForce": 11.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 110.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3000.0,
-            "label": "Squalo",
-            "class": 14
-        },
         "policeb": {
             "topSpeed": 159,
             "accel": 0.27000001072883,
@@ -3151,21 +2716,6 @@
             "label": "Boxville",
             "class": 12
         },
-        "streamer216": {
-            "topSpeed": 276,
-            "accel": 7.84000015258789,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 276.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3400.0,
-            "label": "Streamer216",
-            "class": 16
-        },
         "cyclone": {
             "topSpeed": 147,
             "accel": 0.27250000834465,
@@ -3195,21 +2745,6 @@
             "mass": 1400.0,
             "label": "Coquette Classic",
             "class": 5
-        },
-        "cargobob": {
-            "topSpeed": 180,
-            "accel": 4.99800014495849,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 15000.0,
-            "label": "Cargobob",
-            "class": 15
         },
         "rebla": {
             "topSpeed": 168,
@@ -3330,21 +2865,6 @@
             "mass": 2500.0,
             "label": "Burrito",
             "class": 12
-        },
-        "seashark": {
-            "topSpeed": 156,
-            "accel": 12.5,
-            "drive": {
-                "fInitialDriveForce": 12.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 130.00001525878907,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 400.0,
-            "label": "Seashark",
-            "class": 14
         },
         "zombiea": {
             "topSpeed": 161,
@@ -3676,21 +3196,6 @@
             "label": "Enduro",
             "class": 8
         },
-        "supervolito": {
-            "topSpeed": 223,
-            "accel": 5.63500022888183,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "SuperVolito",
-            "class": 15
-        },
         "imperator2": {
             "topSpeed": 175,
             "accel": 0.36500000953674,
@@ -3721,21 +3226,6 @@
             "label": "Asterope GZ",
             "class": 1
         },
-        "seashark2": {
-            "topSpeed": 156,
-            "accel": 12.5,
-            "drive": {
-                "fInitialDriveForce": 12.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 130.00001525878907,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 400.0,
-            "label": "Seashark",
-            "class": 14
-        },
         "specter2": {
             "topSpeed": 178,
             "accel": 0.33000001311302,
@@ -3750,21 +3240,6 @@
             "mass": 1450.0,
             "label": "Specter Custom",
             "class": 6
-        },
-        "velum": {
-            "topSpeed": 269,
-            "accel": 5.58599996566772,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 268.70001220703127,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 5000.0,
-            "label": "Velum",
-            "class": 16
         },
         "btype2": {
             "topSpeed": 162,
@@ -3885,21 +3360,6 @@
             "mass": 190.0,
             "label": "Manchez",
             "class": 8
-        },
-        "longfin": {
-            "topSpeed": 168,
-            "accel": 18.0,
-            "drive": {
-                "fInitialDriveForce": 18.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 140.0,
-                "fDriveInertia": 1.39999997615814,
-                "nInitialDriveGears": 1
-            },
-            "mass": 7000.0,
-            "label": "Longfin",
-            "class": 14
         },
         "pounder": {
             "topSpeed": 122,
@@ -4036,21 +3496,6 @@
             "label": "V-STR",
             "class": 6
         },
-        "avisa": {
-            "topSpeed": 90,
-            "accel": 10.5,
-            "drive": {
-                "fInitialDriveForce": 10.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 75.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Avisa",
-            "class": 14
-        },
         "utillitruck3": {
             "topSpeed": 110,
             "accel": 0.11999999731779,
@@ -4080,21 +3525,6 @@
             "mass": 1600.0,
             "label": "Dukes",
             "class": 4
-        },
-        "submersible2": {
-            "topSpeed": 90,
-            "accel": 10.0,
-            "drive": {
-                "fInitialDriveForce": 10.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 75.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2800.0,
-            "label": "Kraken",
-            "class": 14
         },
         "casco": {
             "topSpeed": 181,
@@ -4155,21 +3585,6 @@
             "mass": 1660.0,
             "label": "Coquette D10 Pursuit",
             "class": 18
-        },
-        "duster2": {
-            "topSpeed": 324,
-            "accel": 6.56600046157836,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 249.8000030517578,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2060.0,
-            "label": "Duster 300-H",
-            "class": 16
         },
         "firebolt": {
             "topSpeed": 168,
@@ -4426,21 +3841,6 @@
             "label": "Euros X32",
             "class": 3
         },
-        "annihilator": {
-            "topSpeed": 170,
-            "accel": 4.60599994659423,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 13000.0,
-            "label": "Annihilator",
-            "class": 15
-        },
         "blazer5": {
             "topSpeed": 147,
             "accel": 0.27200001478195,
@@ -4530,21 +3930,6 @@
             "mass": 1200.0,
             "label": "Dominator FX Interceptor",
             "class": 18
-        },
-        "bombushka": {
-            "topSpeed": 131,
-            "accel": 5.39000034332275,
-            "drive": {
-                "fInitialDriveForce": 0.10000000149011,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 281.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 30100.0,
-            "label": "RM-10 Bombushka",
-            "class": 16
         },
         "fcr2": {
             "topSpeed": 168,
@@ -4906,21 +4291,6 @@
             "label": "Futo GTX",
             "class": 6
         },
-        "hydra": {
-            "topSpeed": 395,
-            "accel": 8.81999969482421,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 10.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 8000.0,
-            "label": "Hydra",
-            "class": 16
-        },
         "emerus": {
             "topSpeed": 183,
             "accel": 0.37799999117851,
@@ -5131,21 +4501,6 @@
             "label": "Elegy Retro Custom",
             "class": 6
         },
-        "avenger3": {
-            "topSpeed": 346,
-            "accel": 8.81999969482421,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 18250.0,
-            "label": "Avenger",
-            "class": 16
-        },
         "xa21": {
             "topSpeed": 179,
             "accel": 0.36399999260902,
@@ -5206,21 +4561,6 @@
             "label": "Chino",
             "class": 4
         },
-        "raiju": {
-            "topSpeed": 374,
-            "accel": 21.56000137329101,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 10.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 11000.0,
-            "label": "F-160 Raiju",
-            "class": 16
-        },
         "regina": {
             "topSpeed": 110,
             "accel": 0.14000000059604,
@@ -5250,21 +4590,6 @@
             "mass": 1900.0,
             "label": "Emperor",
             "class": 1
-        },
-        "cargoplane2": {
-            "topSpeed": 284,
-            "accel": 6.17400026321411,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 284.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 38000.0,
-            "label": "Cargo Plane",
-            "class": 16
         },
         "mower": {
             "topSpeed": 24,
@@ -5356,21 +4681,6 @@
             "label": "Deviant",
             "class": 4
         },
-        "dinghy5": {
-            "topSpeed": 150,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 125.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2100.0,
-            "label": "Weaponized Dinghy",
-            "class": 14
-        },
         "dominator7": {
             "topSpeed": 180,
             "accel": 0.34200000762939,
@@ -5415,21 +4725,6 @@
             "mass": 2115.0,
             "label": "Eudora",
             "class": 4
-        },
-        "buzzard": {
-            "topSpeed": 208,
-            "accel": 5.39000034332275,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3800.0,
-            "label": "Buzzard Attack Chopper",
-            "class": 15
         },
         "verlierer2": {
             "topSpeed": 180,
@@ -5551,21 +4846,6 @@
             "label": "Surano",
             "class": 6
         },
-        "supervolito2": {
-            "topSpeed": 223,
-            "accel": 5.63500022888183,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "SuperVolito Carbon",
-            "class": 15
-        },
         "insurgent": {
             "topSpeed": 128,
             "accel": 0.23999999463558,
@@ -5610,21 +4890,6 @@
             "mass": 1160.0,
             "label": "Mamba",
             "class": 5
-        },
-        "kosatka": {
-            "topSpeed": 90,
-            "accel": 5.25,
-            "drive": {
-                "fInitialDriveForce": 5.25,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 75.0,
-                "fDriveInertia": 2.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 20000.0,
-            "label": "Kosatka",
-            "class": 14
         },
         "sandking2": {
             "topSpeed": 138,
@@ -5821,36 +5086,6 @@
             "label": "Ruiner ZZ-8",
             "class": 4
         },
-        "blimp2": {
-            "topSpeed": 252,
-            "accel": 6.07600021362304,
-            "drive": {
-                "fInitialDriveForce": 0.33000001311302,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 12000.0,
-            "label": "Xero Blimp",
-            "class": 16
-        },
-        "tula": {
-            "topSpeed": 250,
-            "accel": 4.90000009536743,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Tula",
-            "class": 16
-        },
         "lynx": {
             "topSpeed": 177,
             "accel": 0.31499999761581,
@@ -5925,21 +5160,6 @@
             "mass": 2445.0,
             "label": "I-Wagen",
             "class": 2
-        },
-        "cargobob3": {
-            "topSpeed": 180,
-            "accel": 4.99800014495849,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 15000.0,
-            "label": "Cargobob",
-            "class": 15
         },
         "primo2": {
             "topSpeed": 138,
@@ -6211,21 +5431,6 @@
             "label": "Oracle XS",
             "class": 3
         },
-        "skylift": {
-            "topSpeed": 173,
-            "accel": 4.7039999961853,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 10000.0,
-            "label": "Skylift",
-            "class": 15
-        },
         "handler": {
             "topSpeed": 30,
             "accel": 0.14000000059604,
@@ -6240,21 +5445,6 @@
             "mass": 6000.0,
             "label": "Dock Handler",
             "class": 10
-        },
-        "seasparrow2": {
-            "topSpeed": 250,
-            "accel": 6.22300004959106,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 800.0,
-            "label": "Sparrow",
-            "class": 15
         },
         "picador": {
             "topSpeed": 147,
@@ -6376,21 +5566,6 @@
             "label": "Beater Dukes",
             "class": 4
         },
-        "vestra": {
-            "topSpeed": 350,
-            "accel": 9.01600074768066,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 141.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 5000.0,
-            "label": "Vestra",
-            "class": 16
-        },
         "coquette4": {
             "topSpeed": 176,
             "accel": 0.31999999284744,
@@ -6405,21 +5580,6 @@
             "mass": 1600.0,
             "label": "Coquette D10",
             "class": 6
-        },
-        "seabreeze": {
-            "topSpeed": 294,
-            "accel": 20.09000015258789,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3000.0,
-            "label": "Seabreeze",
-            "class": 16
         },
         "zion3": {
             "topSpeed": 161,
@@ -6556,21 +5716,6 @@
             "label": "Ignus",
             "class": 7
         },
-        "speeder2": {
-            "topSpeed": 160,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 133.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2400.0,
-            "label": "Speeder",
-            "class": 14
-        },
         "furia": {
             "topSpeed": 179,
             "accel": 0.36500000953674,
@@ -6660,21 +5805,6 @@
             "mass": 1245.0,
             "label": "Nightmare Slamvan",
             "class": 4
-        },
-        "polmav": {
-            "topSpeed": 204,
-            "accel": 5.19399976730346,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Police Maverick",
-            "class": 15
         },
         "oracle2": {
             "topSpeed": 166,
@@ -6810,21 +5940,6 @@
             "mass": 1320.0,
             "label": "Nebula Turbo",
             "class": 5
-        },
-        "luxor2": {
-            "topSpeed": 328,
-            "accel": 8.03600025177002,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 326.2000427246094,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Luxor Deluxe",
-            "class": 16
         },
         "tractor3": {
             "topSpeed": 52,
@@ -7336,21 +6451,6 @@
             "label": "Tornado",
             "class": 5
         },
-        "toro": {
-            "topSpeed": 160,
-            "accel": 18.0,
-            "drive": {
-                "fInitialDriveForce": 18.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 133.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 1100.0,
-            "label": "Toro",
-            "class": 14
-        },
         "mule5": {
             "topSpeed": 115,
             "accel": 0.17000000178813,
@@ -7471,21 +6571,6 @@
             "label": "Nightmare Impaler",
             "class": 4
         },
-        "akula": {
-            "topSpeed": 220,
-            "accel": 5.88000011444091,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 8000.0,
-            "label": "Akula",
-            "class": 15
-        },
         "baller5": {
             "topSpeed": 162,
             "accel": 0.27000001072883,
@@ -7515,21 +6600,6 @@
             "mass": 1300.0,
             "label": "9F Cabrio",
             "class": 6
-        },
-        "nokota": {
-            "topSpeed": 316,
-            "accel": 14.70000076293945,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3200.0,
-            "label": "P-45 Nokota",
-            "class": 16
         },
         "patriot2": {
             "topSpeed": 129,
@@ -7635,21 +6705,6 @@
             "mass": 1500.0,
             "label": "Corsita",
             "class": 6
-        },
-        "blimp3": {
-            "topSpeed": 252,
-            "accel": 5.68400001525878,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 12000.0,
-            "label": "Blimp",
-            "class": 16
         },
         "issi4": {
             "topSpeed": 162,
@@ -7771,36 +6826,6 @@
             "label": "Specter",
             "class": 6
         },
-        "alphaz1": {
-            "topSpeed": 360,
-            "accel": 20.57999992370605,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 184.39999389648438,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 450.0,
-            "label": "Alpha-Z1",
-            "class": 16
-        },
-        "frogger": {
-            "topSpeed": 204,
-            "accel": 5.48799991607666,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 7000.0,
-            "label": "Frogger",
-            "class": 15
-        },
         "sadler": {
             "topSpeed": 135,
             "accel": 0.20000000298023,
@@ -7846,21 +6871,6 @@
             "label": "APC",
             "class": 19
         },
-        "havok": {
-            "topSpeed": 208,
-            "accel": 5.39000034332275,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 1000.0,
-            "label": "Havok",
-            "class": 15
-        },
         "pbus2": {
             "topSpeed": 83,
             "accel": 0.12999999523162,
@@ -7875,21 +6885,6 @@
             "mass": 8000.0,
             "label": "Festival Bus",
             "class": 17
-        },
-        "strikeforce": {
-            "topSpeed": 255,
-            "accel": 15.68000030517578,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 14000.0,
-            "label": "B-11 Strikeforce",
-            "class": 16
         },
         "scramjet": {
             "topSpeed": 178,
@@ -8356,36 +7351,6 @@
             "label": "Streiter",
             "class": 6
         },
-        "volatol": {
-            "topSpeed": 289,
-            "accel": 6.36999988555908,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 40000.0,
-            "label": "Volatol",
-            "class": 16
-        },
-        "savage": {
-            "topSpeed": 235,
-            "accel": 4.58640003204345,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 155.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 14000.0,
-            "label": "Savage",
-            "class": 15
-        },
         "gb200": {
             "topSpeed": 160,
             "accel": 0.31499999761581,
@@ -8686,21 +7651,6 @@
             "label": "Penumbra FF",
             "class": 6
         },
-        "molotok": {
-            "topSpeed": 329,
-            "accel": 14.70000076293945,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3200.0,
-            "label": "V-65 Molotok",
-            "class": 16
-        },
         "deathbike2": {
             "topSpeed": 174,
             "accel": 0.3125,
@@ -8715,21 +7665,6 @@
             "mass": 135.0,
             "label": "Future Shock Deathbike",
             "class": 8
-        },
-        "starling": {
-            "topSpeed": 315,
-            "accel": 12.25,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 284.3999938964844,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "LF-22 Starling",
-            "class": 16
         },
         "insurgent3": {
             "topSpeed": 128,
@@ -8806,21 +7741,6 @@
             "label": "Barrage",
             "class": 19
         },
-        "toro2": {
-            "topSpeed": 160,
-            "accel": 18.0,
-            "drive": {
-                "fInitialDriveForce": 18.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 133.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 1100.0,
-            "label": "Toro",
-            "class": 14
-        },
         "sm722": {
             "topSpeed": 174,
             "accel": 0.35800001025199,
@@ -8836,36 +7756,6 @@
             "label": "SM722",
             "class": 6
         },
-        "lazer": {
-            "topSpeed": 329,
-            "accel": 19.60000038146972,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 8000.0,
-            "label": "P-996 LAZER",
-            "class": 16
-        },
-        "pyro": {
-            "topSpeed": 360,
-            "accel": 11.27000045776367,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.60003662109377,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 4000.0,
-            "label": "Pyro",
-            "class": 16
-        },
         "openwheel1": {
             "topSpeed": 189,
             "accel": 0.75999999046325,
@@ -8880,21 +7770,6 @@
             "mass": 550.0,
             "label": "BR8",
             "class": 22
-        },
-        "cargobob5": {
-            "topSpeed": 216,
-            "accel": 5.88000011444091,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 19000.0,
-            "label": "DH-7 Iron Mule",
-            "class": 15
         },
         "scarab3": {
             "topSpeed": 85,
@@ -9256,21 +8131,6 @@
             "label": "Youga Custom",
             "class": 12
         },
-        "seasparrow": {
-            "topSpeed": 204,
-            "accel": 5.19399976730346,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3500.0,
-            "label": "Sea Sparrow",
-            "class": 15
-        },
         "champion": {
             "topSpeed": 187,
             "accel": 0.35899999737739,
@@ -9421,36 +8281,6 @@
             "label": "Niobe",
             "class": 6
         },
-        "tug": {
-            "topSpeed": 22,
-            "accel": 2.20000004768371,
-            "drive": {
-                "fInitialDriveForce": 2.20000004768371,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 18.0,
-                "fDriveInertia": 2.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 12200.0,
-            "label": "Tug",
-            "class": 14
-        },
-        "volatus": {
-            "topSpeed": 213,
-            "accel": 5.39000034332275,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 8000.0,
-            "label": "Volatus",
-            "class": 15
-        },
         "coquette3": {
             "topSpeed": 162,
             "accel": 0.28999999165534,
@@ -9571,21 +8401,6 @@
             "label": "Cognoscenti 55 (Armored)",
             "class": 1
         },
-        "luxor": {
-            "topSpeed": 326,
-            "accel": 7.93800020217895,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 326.2000427246094,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6400.0,
-            "label": "Luxor",
-            "class": 16
-        },
         "fugitive": {
             "topSpeed": 145,
             "accel": 0.20000000298023,
@@ -9660,21 +8475,6 @@
             "mass": 2100.0,
             "label": "Peyote",
             "class": 5
-        },
-        "dodo": {
-            "topSpeed": 250,
-            "accel": 4.90000009536743,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 250.00001525878907,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Dodo",
-            "class": 16
         },
         "packer": {
             "topSpeed": 131,
@@ -9766,21 +8566,6 @@
             "label": "Banshee 900R",
             "class": 7
         },
-        "valkyrie2": {
-            "topSpeed": 197,
-            "accel": 5.19399976730346,
-            "drive": {
-                "fInitialDriveForce": 0.33000001311302,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 165.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Valkyrie MOD.0",
-            "class": 15
-        },
         "brutus3": {
             "topSpeed": 152,
             "accel": 0.27000001072883,
@@ -9810,21 +8595,6 @@
             "mass": 1700.0,
             "label": "Massacro",
             "class": 6
-        },
-        "tropic2": {
-            "topSpeed": 138,
-            "accel": 13.0,
-            "drive": {
-                "fInitialDriveForce": 13.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 115.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Tropic",
-            "class": 14
         },
         "ruston": {
             "topSpeed": 168,
@@ -10126,21 +8896,6 @@
             "label": "Police Transporter",
             "class": 18
         },
-        "titan": {
-            "topSpeed": 282,
-            "accel": 6.07600021362304,
-            "drive": {
-                "fInitialDriveForce": 0.10000000149011,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 281.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 38000.0,
-            "label": "Titan",
-            "class": 16
-        },
         "zombieb": {
             "topSpeed": 161,
             "accel": 0.28999999165534,
@@ -10185,21 +8940,6 @@
             "mass": 1800.0,
             "label": "Dune Buggy",
             "class": 9
-        },
-        "maverick": {
-            "topSpeed": 195,
-            "accel": 5.0959997177124,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Maverick",
-            "class": 15
         },
         "jester4": {
             "topSpeed": 173,
@@ -10666,36 +9406,6 @@
             "label": "Tow Truck",
             "class": 11
         },
-        "miljet": {
-            "topSpeed": 331,
-            "accel": 8.13399982452392,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 140.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6400.0,
-            "label": "Miljet",
-            "class": 16
-        },
-        "howard": {
-            "topSpeed": 360,
-            "accel": 20.57999992370605,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 184.39999389648438,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 450.0,
-            "label": "Howard NX-25",
-            "class": 16
-        },
         "banshee": {
             "topSpeed": 171,
             "accel": 0.34000000357627,
@@ -10710,21 +9420,6 @@
             "mass": 1200.0,
             "label": "Banshee",
             "class": 6
-        },
-        "cargobob4": {
-            "topSpeed": 180,
-            "accel": 4.99800014495849,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 15000.0,
-            "label": "Cargobob",
-            "class": 15
         },
         "burrito3": {
             "topSpeed": 133,
@@ -10785,21 +9480,6 @@
             "mass": 1570.0,
             "label": "Rapid GT Classic",
             "class": 5
-        },
-        "nimbus": {
-            "topSpeed": 340,
-            "accel": 8.13399982452392,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 328.20001220703127,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6500.0,
-            "label": "Nimbus",
-            "class": 16
         },
         "rebel": {
             "topSpeed": 138,
@@ -11116,21 +9796,6 @@
             "label": "Felon GT",
             "class": 3
         },
-        "patrolboat": {
-            "topSpeed": 144,
-            "accel": 15.5,
-            "drive": {
-                "fInitialDriveForce": 15.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 120.00000762939453,
-                "fDriveInertia": 1.45000004768371,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2500.0,
-            "label": "Kurtz 31 Patrol Boat",
-            "class": 14
-        },
         "glendale": {
             "topSpeed": 143,
             "accel": 0.23499999940395,
@@ -11401,21 +10066,6 @@
             "label": "Technical Custom",
             "class": 9
         },
-        "velum2": {
-            "topSpeed": 269,
-            "accel": 5.58599996566772,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 268.70001220703127,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 5000.0,
-            "label": "Velum 5-Seater",
-            "class": 16
-        },
         "ellie": {
             "topSpeed": 165,
             "accel": 0.32499998807907,
@@ -11430,36 +10080,6 @@
             "mass": 1370.0,
             "label": "Ellie",
             "class": 4
-        },
-        "titan2": {
-            "topSpeed": 288,
-            "accel": 6.125,
-            "drive": {
-                "fInitialDriveForce": 0.10000000149011,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 281.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 40000.0,
-            "label": "Titan 250 D",
-            "class": 16
-        },
-        "jet": {
-            "topSpeed": 284,
-            "accel": 6.17400026321411,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 284.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 38000.0,
-            "label": "Jet",
-            "class": 16
         },
         "pbus": {
             "topSpeed": 102,
@@ -11596,21 +10216,6 @@
             "label": "Revolter",
             "class": 6
         },
-        "mogul": {
-            "topSpeed": 276,
-            "accel": 5.88000011444091,
-            "drive": {
-                "fInitialDriveForce": 0.00999999977648,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 276.5,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 5000.0,
-            "label": "Mogul",
-            "class": 16
-        },
         "coquette5": {
             "topSpeed": 170,
             "accel": 0.27799999713897,
@@ -11686,21 +10291,6 @@
             "label": "FMJ",
             "class": 7
         },
-        "predator": {
-            "topSpeed": 144,
-            "accel": 14.0,
-            "drive": {
-                "fInitialDriveForce": 14.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 120.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2500.0,
-            "label": "Police Predator",
-            "class": 14
-        },
         "sultan": {
             "topSpeed": 163,
             "accel": 0.25999999046325,
@@ -11715,36 +10305,6 @@
             "mass": 1400.0,
             "label": "Sultan",
             "class": 6
-        },
-        "shamal": {
-            "topSpeed": 326,
-            "accel": 7.93800020217895,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 326.2000427246094,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 6400.0,
-            "label": "Shamal",
-            "class": 16
-        },
-        "stunt": {
-            "topSpeed": 285,
-            "accel": 9.80000019073486,
-            "drive": {
-                "fInitialDriveForce": 0.00100000004749,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 284.3999938964844,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Mallard",
-            "class": 16
         },
         "bus": {
             "topSpeed": 92,
@@ -11806,21 +10366,6 @@
             "label": "Apocalypse Slamvan",
             "class": 4
         },
-        "seasparrow3": {
-            "topSpeed": 250,
-            "accel": 6.22300004959106,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 800.0,
-            "label": "Sparrow",
-            "class": 15
-        },
         "deity": {
             "topSpeed": 160,
             "accel": 0.29249998927116,
@@ -11865,21 +10410,6 @@
             "mass": 2100.0,
             "label": "Duneloader",
             "class": 9
-        },
-        "suntrap": {
-            "topSpeed": 132,
-            "accel": 11.5,
-            "drive": {
-                "fInitialDriveForce": 11.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 110.0,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2500.0,
-            "label": "Suntrap",
-            "class": 14
         },
         "habanero": {
             "topSpeed": 144,
@@ -12001,21 +10531,6 @@
             "label": "Mule",
             "class": 20
         },
-        "annihilator2": {
-            "topSpeed": 190,
-            "accel": 5.29200029373168,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 13000.0,
-            "label": "Annihilator Stealth",
-            "class": 15
-        },
         "phantom2": {
             "topSpeed": 156,
             "accel": 0.30000001192092,
@@ -12045,36 +10560,6 @@
             "mass": 7500.0,
             "label": "Armored Boxville",
             "class": 12
-        },
-        "buzzard2": {
-            "topSpeed": 208,
-            "accel": 5.39000034332275,
-            "drive": {
-                "fInitialDriveForce": 0.30000001192092,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 160.0,
-                "fDriveInertia": 1.0,
-                "nInitialDriveGears": 1
-            },
-            "mass": 3800.0,
-            "label": "Buzzard",
-            "class": 15
-        },
-        "seashark3": {
-            "topSpeed": 156,
-            "accel": 12.5,
-            "drive": {
-                "fInitialDriveForce": 12.5,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 130.00001525878907,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 400.0,
-            "label": "Seashark",
-            "class": 14
         },
         "rallytruck": {
             "topSpeed": 147,
@@ -12465,21 +10950,6 @@
             "mass": 20000.0,
             "label": "Dozer",
             "class": 10
-        },
-        "dinghy": {
-            "topSpeed": 150,
-            "accel": 16.0,
-            "drive": {
-                "fInitialDriveForce": 16.0,
-                "fClutchChangeRateScaleDownShift": 1.29999995231628,
-                "fClutchChangeRateScaleUpShift": 1.29999995231628,
-                "fInitialDriveMaxFlatVel": 125.00000762939453,
-                "fDriveInertia": 1.5,
-                "nInitialDriveGears": 1
-            },
-            "mass": 2000.0,
-            "label": "Dinghy",
-            "class": 14
         },
         "moonbeam2": {
             "topSpeed": 150,

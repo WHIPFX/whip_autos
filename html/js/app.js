@@ -434,13 +434,12 @@ function paintKey(cat, k) {
 const CLASS_NAMES = {
     0: 'Compacts', 1: 'Sedans', 2: 'SUVs', 3: 'Coupes', 4: 'Muscle', 5: 'Sports Classics',
     6: 'Sports', 7: 'Super', 8: 'Motorcycles', 9: 'Off-road', 10: 'Industrial', 11: 'Utility',
-    12: 'Vans', 14: 'Boats', 15: 'Helicopters', 16: 'Planes', 17: 'Service', 18: 'Emergency',
-    19: 'Military', 20: 'Commercial', 22: 'Open Wheel',
+    12: 'Vans', 17: 'Service', 18: 'Emergency', 19: 'Military', 20: 'Commercial', 22: 'Open Wheel',
 };
 const className = (c) => CLASS_NAMES[c] || 'Other';
 
-// Type order: fast cars first, sound-only classes last; unlisted classes go on the end.
-const CLASS_ORDER = [7, 6, 5, 4, 3, 1, 0, 2, 9, 8, 22, 12, 11, 10, 20, 17, 18, 19, 14, 15, 16];
+// Type order: fast cars first; unlisted classes go on the end.
+const CLASS_ORDER = [7, 6, 5, 4, 3, 1, 0, 2, 9, 8, 22, 12, 11, 10, 20, 17, 18, 19];
 
 let engineView  = 'types';   // 'types', or 'list' (one type's engines)
 let engineClass = null;      // the type on show

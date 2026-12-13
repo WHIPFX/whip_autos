@@ -86,13 +86,13 @@ the dyno and **Write to ECU** to keep it. **C** or **Esc** (**B**) leaves. Anyon
 
 ## Configuration
 
-The settings an owner usually changes are on **/whip > Settings > Autos**, in tabs that follow the shop's shelves: the
-shop's name, floor and map blip, who can modify a car, every price, which engines a swap offers, how far the tuning
-sliders go, how strong turbos and nitrous are, the ECU power cap, top speed, shifting, and where the dynos stand. Beside
-them is the shop itself as players see it, on a stock car: a change shows there before you apply it, pointing at a
-setting shows where it is, and clicking a shelf or part brings its settings up. `config.lua` holds the defaults and the
-rest: camera shots, shelves, mod slots, the turbo's boost range and spool, shift times and the gearbox's figures. A value
-saved in game wins over `config.lua`; **Reset** goes back to it.
+The settings an owner usually changes are on **/whip > Settings > Autos**, in tabs that follow the shop's shelves:
+the shop's name, entry location and map blip, who can modify a car, every price, which engines a swap offers, how
+far the tuning sliders go, how strong turbos and nitrous are, the ECU power cap, top speed, shifting, and where
+the dynos stand. Beside them is the shop itself as players see it, on a stock car: a change shows there before you
+apply it, pointing at a setting shows where it is, and clicking a shelf or part brings its settings up. `config.lua`
+holds the defaults and the rest: camera shots, shelves, mod slots, the turbo's boost range and spool, shift times
+and the gearbox's figures. A value saved in game wins over `config.lua`; **Reset** goes back to it.
 
 **Dynos** are a list on the Dyno tab, up to 10. **Add a dyno** puts you in a free camera with a see-through dyno: hold
 the right mouse button to fly (WASD) and look, drag its arrows to move it and its ring to turn it, then **Place**. On a
@@ -141,7 +141,7 @@ lists each free order as `whiplash_free`, with what it would have cost.
 
 | Problem | Check |
 | --- | --- |
-| The shop won't open | The car is on the lift (**Floor**, and `Config.Shop.radius`) and the player is driving it. Someone else may be working on it. |
+| The shop won't open | The car is on the lift (**Shop entry location**, and `Config.Shop.radius`) and the player is driving it. Someone else may be working on it. |
 | Only Repair, or no Performance and Tuning | **Who can modify a car**: the player doesn't own it. |
 | Paid, but the part isn't on | The server console prints `refunded` or `COULD NOT REFUND`. The activity log lists each sale as "Whiplash customisation". |
 | Chameleon paints come out black | `chameleon_paint` isn't started, or another resource streams `vehicle_paint_ramps.ytd` too. |

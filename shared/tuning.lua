@@ -164,6 +164,10 @@ function TuningEngineSound(model)
     return overrides[model] or model
 end
 
+--- GTA's vehicle classes with no engine a car can take: bicycles, boats, helicopters, planes and trains. Never measured
+--- (/whiplashengines) or offered.
+TuningNoEngineClass = { [13] = true, [14] = true, [15] = true, [16] = true, [21] = true }
+
 --- Is this vehicle class's engine sound-only (Config.Tuning.SoundOnlyEngineClasses)?
 function TuningSoundOnlyClass(class)
     for _, c in ipairs(Config.Tuning.SoundOnlyEngineClasses or {}) do

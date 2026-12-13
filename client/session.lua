@@ -37,6 +37,12 @@ local CONTROL_TICK_MS = 1000
 
 -- Calls into whip_core go through Whip.core (see fxmanifest.lua); opening waits on the server.
 
+--- How far a car is from the shop entry (Config.Shop.coords, whose w is a heading).
+local function fromEntry(veh)
+    local c = Config.Shop.coords
+    return #(GetEntityCoords(veh) - vector3(c.x, c.y, c.z))
+end
+
 --- Tells the player why their visit ended.
 local function notify(msg)
     Whip.core:Notify(msg, 'error')
@@ -94,7 +100,7 @@ function Session.canEnter(anyPlace)
     if GetPedInVehicleSeat(veh, -1) ~= ped then return false, 'Only the driver can use Whiplash' end
 
     local shop = Config.Shop
-    if not anyPlace and #(GetEntityCoords(veh) - shop.coords) > shop.radius then
+    if not anyPlace and fromEntry(veh) > shop.radius then
         return false, 'Drive onto the shop floor first'
     end
 
@@ -737,7 +743,7 @@ local function watchSession(turn)
         end
 
         -- Pushed or towed off the floor, with 8 m of margin. A /whiplash visit has no floor.
-        if not anywhere and #(GetEntityCoords(vehicle) - Config.Shop.coords) > Config.Shop.radius + 8.0 then
+        if not anywhere and fromEntry(vehicle) > Config.Shop.radius + 8.0 then
             notify('The vehicle left the shop floor')
             Session.close(false)
             return

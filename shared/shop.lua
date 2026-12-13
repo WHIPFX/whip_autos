@@ -11,7 +11,14 @@ SHOP_PAINT_PROP = {}
 
 --- The services (Repair): work done to the car rather than a part fitted to it. They sit in the
 --- basket like anything else, but there is nothing to preview, nothing to revert and no mod slot.
-SHOP_SERVICES = {}
+SHOP_SERVICES = { repair = true }
+
+--- The services on the counter, at their prices now (Config.RepairPrice): { { id, name, desc, price } }.
+---@return table[]
+function ShopServices()
+    return { { id = 'repair', name = 'Repair', desc = 'Panels, engine, tyres, and a wash with it.',
+               price = Config.RepairPrice or 0 } }
+end
 
 --- Xenon Lights (slot 22) is a list: 0 is Off, and 1.. is on in Config.XenonColours.options[n]'s colour
 --- (GTA's colour number, 255 stock). 1 is Stock, so "on" from before the colours (1) still reads right.
@@ -31,7 +38,6 @@ SHOP_SMOKE_COLOUR = {}
 SHOP_NEON_COLOUR = {}
 
 local function buildPaintProps() refill(SHOP_PAINT_PROP, Config.PaintTargets, function(t, _, x) t[x.id] = x.prop end) end
-local function buildServices() refill(SHOP_SERVICES, Config.Services, function(t, _, x) t[x.id] = true end) end
 local function buildXenons() refill(SHOP_XENON_COLOUR, Config.XenonColours.options, function(t, i, x) t[i] = x.index end) end
 local function buildSmokes()
     refill(SHOP_SMOKE_COLOUR, Config.TyreSmokeColours.options, function(t, i, x) t[i] = { r = x.r, g = x.g, b = x.b } end)
@@ -40,12 +46,10 @@ local function buildNeons()
     refill(SHOP_NEON_COLOUR, Config.Neon.colours, function(t, i, x) t[i] = { r = x.r, g = x.g, b = x.b } end)
 end
 buildPaintProps()
-buildServices()
 buildXenons()
 buildSmokes()
 buildNeons()
 Whip.onConfigChanged('PaintTargets', buildPaintProps)
-Whip.onConfigChanged('Services', buildServices)
 Whip.onConfigChanged('XenonColours.options', buildXenons)
 Whip.onConfigChanged('TyreSmokeColours.options', buildSmokes)
 Whip.onConfigChanged('Neon.colours', buildNeons)

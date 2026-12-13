@@ -71,7 +71,7 @@ local function show()
         catalogue = Session.catalogue() or {},
         sections  = Config.Sections,
         basket    = Goals.dress(Session.basket()),
-        services  = Config.Services,   -- Repair: the same for every car
+        services  = ShopServices(),   -- Repair: the same for every car
         job       = Goals.model(),      -- a Director goal's checklist (client/director.lua), or none
         builder   = Session.isBuilder(),   -- setting how a Director car spawns (client/look.lua): Save, not pay
         standardCam = Session.standardCamera(),   -- the Standard camera button's state

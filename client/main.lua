@@ -15,8 +15,8 @@ local function markFloor()
         Whip.core:HideGroundBay('floor')
         return
     end
-    Whip.core:ShowGroundBay('floor', { coords = shop.coords, heading = shop.heading, icon = 'wrench',
-                                       radius = shop.radius })
+    -- its heading is the entry's w
+    Whip.core:ShowGroundBay('floor', { coords = shop.coords, icon = 'wrench', radius = shop.radius })
 end
 
 Whip.register(markFloor)

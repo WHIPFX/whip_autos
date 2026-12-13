@@ -113,7 +113,7 @@ local VALID_TINT = {}
 local function buildLookups()
     priceBySlot, VALID_COLOUR, VALID_TINT = {}, {}, {}
     for _, list in ipairs({ Config.Cosmetics, Config.Wheels, Config.Performance, Config.Toggles,
-                            Config.PaintTargets, Config.PaintExtras, Config.Services }) do
+                            Config.PaintTargets, Config.PaintExtras, ShopServices() }) do
         for _, def in ipairs(list) do priceBySlot[def.id] = def.price end
     end
     -- The parts kept as the car's data (shared/shop.lua ShopDataParts) at their rows' prices: the turbo's is its
@@ -131,7 +131,7 @@ local function buildLookups()
 end
 buildLookups()
 for _, path in ipairs({ 'Cosmetics', 'Wheels', 'Performance', 'Toggles', 'PaintTargets', 'PaintExtras',
-                        'Services', 'WindowTints', 'Colours', 'Extras', 'Neon', 'Ecu.Price' }) do
+                        'RepairPrice', 'WindowTints', 'Colours', 'Extras', 'Neon', 'Ecu.Price' }) do
     Whip.onConfigChanged(path, buildLookups)
 end
 

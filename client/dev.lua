@@ -81,9 +81,6 @@ local CHUNK_SIZE  = 40      -- engines per upload
 local CHUNK_GAP   = 150     -- ms between uploads (under the server's rate limit)
 local LOAD_WAIT   = 5000    -- ms to wait for a model before counting it failed
 
--- Vehicle classes with no engine to take: bicycles, and trains (CreateVehicle cannot make them).
-local NO_ENGINE_CLASS = { [13] = true, [21] = true }
-
 local dumping = false
 
 --- One model's engine, or nil and 'skip' / 'failed'.
@@ -91,7 +88,7 @@ local function measure(name, x, y, z)
     local hash = GetHashKey(name)
     if not IsModelInCdimage(hash) or not IsModelAVehicle(hash) then return nil, 'skip' end
     local class = GetVehicleClassFromName(hash)
-    if NO_ENGINE_CLASS[class] then return nil, 'skip' end
+    if TuningNoEngineClass[class] then return nil, 'skip' end   -- shared/tuning.lua
 
     -- whip_core's loader (Whip.core: our own command's thread), not a per-frame loop.
     -- The second pair of brackets matters: a model that did not load answers with no value at all, not even nil, and

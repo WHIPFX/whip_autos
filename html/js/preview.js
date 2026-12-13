@@ -171,7 +171,7 @@
     /** Where a setting shows: a path in the shop (js/app.js `path`), or null to stay. */
     function placeOf(path, row, v) {
         const r = (list) => atRow(list, row);
-        if (path.startsWith('Shop.') || path === 'Blip.show' || path === 'WhoCanModify' || path === 'Services') return [];
+        if (path.startsWith('Shop.') || path === 'Blip.show' || path === 'WhoCanModify' || path === 'RepairPrice') return [];
         if (path === 'Cosmetics') return r(v.Cosmetics) ? C('cosmetics', String(r(v.Cosmetics).id)) : C('cosmetics');
         if (path === 'WindowTints.price') return C('cosmetics', 'tint');
         if (path === 'Neon.price') return C('cosmetics', 'neon');
@@ -207,7 +207,7 @@
             return { cosmetics: { path: 'Cosmetics' }, wheels: { path: 'Wheels' }, performance: { path: 'Performance' },
                      paints: { path: 'PaintTargets' }, tuning: { path: 'Tuning.EngineSwapPrice' } }[section] || null;
         }
-        const fixed = { tint: 'WindowTints.price', neon: 'Neon.price', neoncolor: 'Neon.colourPrice', engine: 'Tuning.HiddenEngines',
+        const fixed = { repair: 'RepairPrice', tint: 'WindowTints.price', neon: 'Neon.price', neoncolor: 'Neon.colourPrice', engine: 'Tuning.HiddenEngines',
                         stance: 'Tuning.StancePrice', setup: 'Tuning.SetupPrice', drive: 'Tuning.DrivetrainPrice', ecu: 'Ecu.Price' }[slot];
         if (fixed) return { path: fixed };
         if (Number(slot) === 23 || Number(slot) === 24) return { path: 'Wheels', row: indexIn(v.Wheels) };
@@ -258,7 +258,8 @@
         }
         state.v = v;
         state.catalogue = catalogueOf(v);
-        const msg = { catalogue: state.catalogue, engines: enginesOf(v), services: rows(v.Services), sections: SECTIONS };
+        const repair = { id: 'repair', name: 'Repair', desc: 'Panels, engine, tyres, and a wash with it.', price: v.RepairPrice };
+        const msg = { catalogue: state.catalogue, engines: enginesOf(v), services: [repair], sections: SECTIONS };
         if (!state.open) {
             state.open = true;
             state.basket = [];

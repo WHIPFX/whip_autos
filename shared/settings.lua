@@ -105,16 +105,14 @@ local ENGINE_CLASSES = {
     { value = 8, label = 'Motorcycles' }, { value = 22, label = 'Open Wheel' }, { value = 12, label = 'Vans' },
     { value = 11, label = 'Utility' }, { value = 10, label = 'Industrial' }, { value = 20, label = 'Commercial' },
     { value = 17, label = 'Service' }, { value = 18, label = 'Emergency' }, { value = 19, label = 'Military' },
-    { value = 14, label = 'Boats' }, { value = 15, label = 'Helicopters' }, { value = 16, label = 'Planes' },
 }
 local CLASS = { type = 'int', min = 0, max = 22 }
 
 Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     { id = 'shop', label = 'The shop', settings = {
         { key = 'Shop.label', type = 'string', maxLen = 30, label = 'Name' },
-        { key = 'Shop.coords', type = 'vec3', here = true, limits = WORLD, label = 'Floor',
-          help = 'The middle of the car lift.' },
-        { key = 'Shop.heading', type = 'number', min = 0, max = 360, step = 1, label = 'Floor heading' },
+        { key = 'Shop.coords', type = 'vec4', here = true, limits = PLACE, label = 'Shop entry location',
+          help = 'The middle of the car lift, facing the way a car on it does.' },
         { key = 'Blip.show', type = 'bool', label = 'Shop on the map' },
         { key = 'WhoCanModify', type = 'enum', label = 'Who can modify a car',
           options = {
@@ -123,7 +121,7 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
               { value = 'owner', label = 'Owners only' },
           },
           help = 'Anyone can still repair.' },
-        priceList('Services', 'Services'),
+        price('RepairPrice', 'Repair price'),
     } },
     { id = 'cosmetics', label = 'Cosmetics', settings = {
         priceList('Cosmetics', 'Body parts'),

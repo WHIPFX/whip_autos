@@ -8,8 +8,8 @@ Config = {}
 --- the F1 wheel. Keep the radius small: a car still driving in through the doorway (about 6 m away) should not count.
 Config.Shop = {
     label   = 'Whiplash',
-    coords  = vector3(-336.23, -116.73, 38.70),
-    heading = 272.0,    -- the way a car on the lift faces (driven in from the roller door), either way round
+    -- the shop entry: the middle of the lift, and as w the way a car on it faces (in from the roller door)
+    coords  = vector4(-336.23, -116.73, 38.70, 272.0),
     radius  = 3.0,
 
     -- The lift marked on the ground with a wrench, lit once a car is on it. false: no mark.
@@ -588,17 +588,8 @@ Config.Colours = {
     { index = 222, name = 'Light Holographic',           hex = '#C8CBD2', hex2 = '#98BED2', family = 'Chameleon' },
 }
 
--- Services: work on the car, never previewed, applied only once paid.
-
---- Repair is the only service. A new entry is listed and priced; what it does to the car needs code.
-Config.Services = {
-    {
-        id    = 'repair',
-        name  = 'Repair',
-        desc  = 'Panels, engine, tyres, and a wash with it.',
-        price = 1000,
-    },
-}
+-- Repair, on the shop's counter: panels, engine, tyres and a wash, applied once paid.
+Config.RepairPrice = 1000
 
 --- The top-level shelves, in the order shown. `framing` names a shot in Config.Camera.framings;
 --- false leaves the camera where it is.
@@ -625,14 +616,13 @@ Config.Tuning = {
     MinDriveForce = 0.10,
     MaxDriveForce = false,
 
-    -- These classes swap the engine sound only (14 boats, 15 helicopters, 16 planes), as their power figures would
-    -- make a car a rocket or a brick. Remove a class to transplant its figures anyway.
-    SoundOnlyEngineClasses = { 14, 15, 16 },
+    -- GTA classes whose engines swap the sound only, not the power (same numbers as below). Boats and aircraft are never
+    -- in the engine list.
+    SoundOnlyEngineClasses = {},
 
     -- GTA classes left out of the engine list (empty = show all). 0 compacts, 1 sedans, 2 SUVs,
     -- 3 coupes, 4 muscle, 5 sports classics, 6 sports, 7 super, 8 motorcycles, 9 off-road,
-    -- 10 industrial, 11 utility, 12 vans, 14 boats, 15 helicopters, 16 planes, 17 service,
-    -- 18 emergency, 19 military, 20 commercial, 22 open wheel.
+    -- 10 industrial, 11 utility, 12 vans, 17 service, 18 emergency, 19 military, 20 commercial, 22 open wheel.
     HiddenEngineClasses = {},
 
     -- Single engines left out of the engine list, by model name: { 'oppressor2', 'adder' }.
