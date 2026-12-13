@@ -3,10 +3,11 @@
 -- ============================================
 -- The picture on each dyno's screen stand. Every dyno's run is shown on its own stand, whoever drives it
 -- (client/dyno_live.lua says what each one shows):
---   * Each stand's picture is drawn each frame onto its screen's face (its place's, DynoBed.PLACES), a prop whose texture is a
---     render target, the way Rockstar's TVs are: the face is part of the world, so the stand's glass is drawn over
---     it. A stand whose face could not be made or linked has its picture drawn over its panel instead (WorldQuad,
---     whip_core's), which draws over the glass.
+--   * Each stand's picture is drawn each frame onto its screen's face, a prop whose texture is a render target, the
+--     way Rockstar's TVs are: the face is part of the world, so the stand's glass is drawn over it. Every prop of one
+--     face model shows one picture, so faces are handed out (DynoBed.FACES, READY_FACE): a stand with a cell of the
+--     atlas wears that cell's face, every other stand the ready face, all drawn once. A live picture on a stand that
+--     cannot wear its face is drawn over its panel instead (WorldQuad, whip_core's), which draws over the glass.
 --   * One browser for every stand: a page of this resource (html/dyno/screen.html) laid out as an atlas of cells.
 --     The nearest stand with a run, or a run's result, takes the full-size cell, the others half-size ones.
 --   * A stand with nothing to show, or none of the cells, shows the page as it stands ready, from a picture of it
@@ -53,10 +54,13 @@ local wantedAt = 0
 --- The ready picture: true once made, false when this game could not make it, nil before the first stand.
 local still = nil
 --- The stands up: [prop] = { quad = its picture in the world (centre, right and up, nine numbers), key = its dyno,
---- rt = the render target its face shows, or nil }.
+--- setFace = its bed's DynoBay.face (nil: a stand that wears none), face = the face model it wears, rt = that face's
+--- render target, swapping = a face on its way, refused = [model] = when that face could not be made }.
 local stands = {}
---- The render targets in use: [name] = { id, users }. Two stands of one face model share one.
+--- The render targets in use: [name] = { id, users }. Stands of one face model share one (the ready face's).
 local targets = {}
+local REFUSED_MS = 30000   -- a face that could not be made is not asked for again on that stand for this long
+local lookNow = false      -- a stand just came up: hand out its face at the next frame, not the next look round
 --- What each dyno's screen was told: [key] = { start, finish = its run's start and end (JSON), told again to a browser
 --- made later; n = the run's number on the page, id = its server id (nil: this game's own, not yet known); run = the
 --- run whose readings it is being told, sent = how many of that run's trace the page has, liveAt = when it was last
@@ -207,9 +211,13 @@ local function untarget(name)
     ReleaseNamedRendertarget(name)
 end
 
---- One stand's picture, a frame's worth: a cell of the atlas or the ready picture, onto its face, or over its panel.
-local function paint(s, w, h)
-    local cell = up and CELLS[cellOf[s.key] or 0]
+--- One stand's picture, a frame's worth: a cell of the atlas or the ready picture, onto its face. A live picture on the
+--- stand tuned up close, or on one that cannot wear its face, is drawn over its panel instead, which draws over the
+--- glass; while its face is on its way, nothing is. `frame`: this frame's number; a target is painted once a frame
+--- (all the ready stands share one).
+local function paint(s, w, h, frame)
+    local cellNo = cellOf[s.key]
+    local cell = up and CELLS[cellNo or 0]
     local txd, tex = TXD, TEX
     local u0, v0, u1, v1
     if cell then
@@ -219,16 +227,54 @@ local function paint(s, w, h)
     else
         return
     end
-    -- the stand this player tunes at, up close: from the browser itself, not its face's smaller render target
-    local t = s.rt and s.key ~= sharpKey and targets[s.rt]
+    -- onto its face if it wears the right one yet: its cell's, or the ready face. The stand tuned up close: from the
+    -- browser itself, not its face's smaller render target.
+    local fits = s.face == (cell and DynoBed.FACES[cellNo] or DynoBed.READY_FACE)
+    local t = fits and s.rt and s.key ~= sharpKey and targets[s.rt]
     if t then
+        if t.paintedIn == frame then return end
+        t.paintedIn = frame
         -- the draw order and the screen's own target back are set once a frame (draw)
         SetTextRenderId(t.id)
         DrawSpriteUv(txd, tex, 0.5, 0.5, 1.0, 1.0, u0, v0, u1, v1, 0.0, 255, 255, 255, 255)
-    else
+    elseif cell and (s.key == sharpKey or not s.setFace or s.refused[DynoBed.FACES[cellNo]]) then
         SetTextRenderId(screenId)      -- a stand drawn before this one may have left its face's target set
         local q = s.quad
         WorldQuad.draw(txd, tex, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h, u0, v0, u1, v1, 255, 255, 255, 255)
+    end
+end
+
+--- A stand put in `model`'s face (nil: none), in a thread: the model loads. Its target follows its face.
+local function swap(entity, s, model)
+    s.swapping = true
+    CreateThread(function()
+        local made = s.setFace(model)
+        if stands[entity] ~= s then return end    -- the stand went meanwhile, its face with its bed
+        if s.rt then untarget(s.rt) end
+        s.rt = nil
+        s.face = made and model or nil
+        if made and model then s.rt = target(model) end
+        if model and not made then s.refused[model] = GetGameTimer() end
+        s.swapping = false
+    end)
+end
+
+--- Which face each stand wears: the face of its cell (DynoBed.FACES) for a stand with one, READY_FACE for every other.
+--- Two stands of one dyno (one cell) never both wear its face: the nearer does.
+---@param near table  lookAround's
+local function handOutFaces(near)
+    local live, used = {}, {}
+    for _, n in ipairs(near) do
+        local face = DynoBed.FACES[cellOf[n.key] or 0]
+        if face and not used[face] then live[n.entity], used[face] = face, true end
+    end
+    local now = GetGameTimer()
+    for entity, s in pairs(stands) do
+        local model = live[entity] or DynoBed.READY_FACE
+        local refused = s.refused[model]
+        if s.setFace and not s.swapping and s.face ~= model and not (refused and now - refused < REFUSED_MS) then
+            swap(entity, s, model)
+        end
     end
 end
 
@@ -280,6 +326,7 @@ local function lookAround()
         release()
     end
     sendCells()
+    handOutFaces(near)
     return near
 end
 
@@ -288,11 +335,11 @@ local function draw()
     if drawing then return end
     drawing = true
     CreateThread(function()
-        local near, lookAt = {}, 0
+        local near, lookAt, frame = {}, 0, 0
         while next(stands) do
             local now = GetGameTimer()
-            if now >= lookAt then
-                lookAt = now + FAR_MS
+            if now >= lookAt or lookNow then
+                lookAt, lookNow = now + FAR_MS, false
                 near = lookAround()
             end
             if #near > 0 and (up or still) then
@@ -300,9 +347,10 @@ local function draw()
                 local w, h = DynoBed.SCREEN.width, DynoBed.SCREEN.height
                 SetScriptGfxDrawOrder(4)
                 SetScriptGfxDrawBehindPausemenu(true)
+                frame = frame + 1
                 for n = 1, #near do
                     local s = stands[near[n].entity]
-                    if s then paint(s, w, h) end
+                    if s then paint(s, w, h, frame) end
                 end
                 SetTextRenderId(screenId)
                 WhipCost.stop('dyno: the screens drawn on their stands', cost)
@@ -317,17 +365,21 @@ local function draw()
     end)
 end
 
---- A stand (a whip_dyno_screen prop) is up for the dyno `key`, with its screen's face (DynoBed.faceOf) if it has one.
+--- A stand (a whip_dyno_screen prop) is up for the dyno `key`. Its face is handed out here (handOutFaces) and put on
+--- by `setFace`: its bed's DynoBay.face, which takes a face model or nil and waits.
 ---@param entity number
 ---@param key string
----@param faceModel string|nil  the face standing with it
-function DynoScreen.put(entity, key, faceModel)
-    stands[entity] = { quad = quadOf(entity), key = key, rt = faceModel and target(faceModel) or nil }
+---@param setFace (fun(model: string|nil): boolean)|nil  nil: a stand that wears no face
+function DynoScreen.put(entity, key, setFace)
+    local old = stands[entity]
+    if old and old.rt then untarget(old.rt) end
+    stands[entity] = { quad = quadOf(entity), key = key, setFace = setFace, refused = {} }
+    lookNow = true
     makeStill()
     draw()
 end
 
---- A stand is gone. With the last one the browser goes too.
+--- A stand is gone, its face with its bed. With the last one the browser goes too.
 ---@param entity number
 function DynoScreen.take(entity)
     local s = stands[entity]

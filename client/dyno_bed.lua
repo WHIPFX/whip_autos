@@ -591,6 +591,27 @@ function DynoBay.remove(b)
     unfit(b)
 end
 
+--- The face on a bed's screen (DynoBed.FACES, READY_FACE: a prop over its picture, under the glass), `model` made in
+--- place of the one it wears, or none with nil. Which one is client/dyno_screen.lua's to say. Waits for the model.
+---@async
+---@param b table
+---@param model string|nil
+---@return boolean made  false: none, the model is not on this server, or the bed went meanwhile
+function DynoBay.face(b, model)
+    if b.face then
+        drop(b.face)
+        for i, obj in ipairs(b.props) do
+            if obj == b.face then table.remove(b.props, i) break end
+        end
+        b.face = nil
+    end
+    if not model or b.gone then return false end
+    local obj = part(b, model, 0.0, 0.0, 0.0, b.standAt, b.standHeading)
+    if obj and b.gone then drop(obj) return false end
+    b.face = obj
+    return obj ~= nil
+end
+
 --- Stands a bed. Waits for its models: call it from a thread.
 ---@async
 ---@param at vector3      its origin: on the floor, at its middle
@@ -614,16 +635,14 @@ function DynoBay.stand(at, heading, where, stand)
     local sa, sh = b.standAt, b.standHeading
     b.screen = makeIn(b, sa, sh, DynoBed.SCREEN.model, 0.0, 0.0, 0.0)
     if b.screen then
-        -- the screen's face, which its picture is drawn on: one to a place, so each screen shows its own picture
-        local face = DynoBed.faceOf(where)
-        local faced = part(b, face, 0.0, 0.0, 0.0, sa, sh)
         -- the stand's gauge needles (their pivots in the stand's space), its stack light's lit shells and its readout
         for _, g in ipairs(DynoBed.NEEDLE.gauges) do
             b.needles[g.key] = part(b, DynoBed.NEEDLE.model, g.at.x, g.at.y, g.at.z, sa, sh)
         end
         for state, model in pairs(DynoBed.LAMP) do b.lamps[state] = part(b, model, 0.0, 0.0, 0.0, sa, sh) end
         for state, model in pairs(DynoBed.LCD) do b.lcds[state] = part(b, model, 0.0, 0.0, 0.0, sa, sh) end
-        DynoScreen.put(b.screen, b.key, faced and face or nil)
+        -- its face, which its picture is drawn on, is the screens' to hand out (DynoBay.face)
+        DynoScreen.put(b.screen, b.key, function(model) return DynoBay.face(b, model) end)
     end
     DynoParts.rest(b)
     bays[#bays + 1] = b

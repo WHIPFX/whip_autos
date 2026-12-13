@@ -788,6 +788,73 @@ test('screen', function()
         'a road run over: its readings and its times')
 end)
 
+test('faces', function()
+    H.load(false)
+    H.loadScreen()
+    rawset(_G, 'CreateRuntimeTextureFromImage', function() return 1 end)     -- the ready picture is made
+    -- five stands 2 m apart along x, the player at their start; each wears what it is handed
+    rawset(_G, 'GetEntityMatrix', function(e)
+        return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec((e - 200) * 2, 0, 0)
+    end)
+    local worn, asked = {}, {}
+    local function stand(i, takes)
+        local e = 200 + i
+        asked[e] = 0
+        DynoScreen.put(e, 'dyno' .. i, function(model)
+            asked[e] = asked[e] + 1
+            worn[e] = takes and model or nil
+            return takes and model ~= nil
+        end)
+    end
+    for i = 1, 5 do stand(i, true) end
+    local FACE, READY = DynoBed.FACES, DynoBed.READY_FACE
+    --- One frame's draws: { [render id or 'world'] = how many }.
+    local function frame()
+        H.draws = {}
+        H.advance(50)
+        local by = {}
+        for _, d in ipairs(H.draws) do by[d.target] = (by[d.target] or 0) + 1 end
+        return by
+    end
+
+    H.advance(100)
+    local all = true
+    for e = 201, 205 do all = all and worn[e] == READY end
+    check(all, 'faces: every stand with nothing to show wears the ready face')
+    local by = frame()
+    check(by[H.targets.whip_dyno_ready] == 1 and #H.draws == 1, 'faces: the ready face is drawn once a frame, for all')
+
+    -- runs on dyno2 and dyno4: the nearer takes the full-size cell's face, the other a half-size one's
+    local car = carOf(allCars()[5])
+    DynoScreen.start('dyno2', Dyno.begin(car).run, car)
+    DynoScreen.start('dyno4', Dyno.begin(car).run, car)
+    H.advance(600)
+    check(worn[202] == FACE[1] and worn[204] == FACE[2] and worn[201] == READY and worn[203] == READY
+        and worn[205] == READY, 'faces: a stand with a run wears its cell\'s face, the rest the ready face')
+    by = frame()
+    check(by[H.targets.whip_dyno_1] == 1 and by[H.targets.whip_dyno_2] == 1 and by[H.targets.whip_dyno_ready] == 1
+        and #H.draws == 3, 'faces: each face drawn once, none over a panel')
+
+    -- the player walks to dyno4: it takes the full-size cell, and the faces change hands
+    H.playerPos[1] = vec(8, 0, 0)
+    H.advance(600)
+    check(worn[204] == FACE[1] and worn[202] == FACE[2], 'faces: the faces follow the cells')
+    by = frame()
+    check(not by.world, 'faces: no picture over a panel once the faces are on')
+
+    -- a stand that cannot wear the ready face is not asked again for a while, and shows nothing over its panel
+    DynoScreen.take(205)
+    stand(5, false)
+    H.advance(5000)
+    check(asked[205] == 1, ('faces: a face not made is not asked for again at once (%d)'):format(asked[205]))
+    H.advance(30000)
+    check(asked[205] == 2, 'faces: ... but is asked for again later')
+    check(not frame().world, 'faces: a stand with no face and nothing live draws nothing')
+
+    for e = 201, 205 do DynoScreen.take(e) end
+    check(next(H.targets) == nil, 'faces: every render target given back with the last stand')
+end)
+
 -- ============================================================================
 
 local ran = 0

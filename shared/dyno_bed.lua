@@ -37,30 +37,26 @@ DynoBed.STAND_AT = { 0.0, 3.45 }
 --- The most dynos a shop has: Config.Dyno.Places holds up to this many, and each has a place below.
 DynoBed.MOST = 10
 
---- The shop's dynos, in the order they stand: each one's key, its row of Config.Dyno.Places (`index`: { at = a
---- vector4, the middle of its bed and, as w, the way a car on it faces }, read by DynoBed.placeOf), and its screen's
---- face. A dyno whose row is not there does not stand. A face is a prop over the picture, under the stand's glass, at
---- the stand's origin; its picture is the render target named like it without 'face_' (whip_dyno_1), drawn on each
---- frame (client/dyno_screen.lua). One face to a place, so each screen shows its own; a face that is not on the server
---- leaves its screen without a picture. DynoBed.PLACE has the same by key.
+--- The shop's dynos, in the order they stand: each one's key, and its row of Config.Dyno.Places (`index`: { at = a
+--- vector4, the middle of its bed and, as w, the way a car on it faces }, read by DynoBed.placeOf). A dyno whose row is
+--- not there does not stand. DynoBed.PLACE has the same by key.
 DynoBed.PLACES = {}
 DynoBed.PLACE = {}
 DynoBed.KEYS = {}
 for i = 1, DynoBed.MOST do
-    local p = { key = 'dyno' .. i, index = i, face = 'whip_dyno_face_' .. i }
+    local p = { key = 'dyno' .. i, index = i }
     DynoBed.PLACES[i] = p
     DynoBed.PLACE[p.key] = p
     DynoBed.KEYS[i] = p.key
 end
 DynoBed.CARRIAGE = CARRIAGE.model
 
---- The screen face a bed stands with: its place's, or the first place's for a bed stood anywhere (the test bench's).
----@param where string|nil
----@return string
-function DynoBed.faceOf(where)
-    local p = where and DynoBed.PLACE[where]
-    return p and p.face or DynoBed.PLACES[1].face
-end
+--- A screen's face: a prop over its picture, under the stand's glass, at the stand's origin, whose texture is a render
+--- target named like it without 'face_' (whip_dyno_1). Every prop of one face model shows the same picture, so faces
+--- are handed out (client/dyno_screen.lua): FACES[n] to the stand with the page's cell n (a run or its result, live),
+--- and READY_FACE, one target for them all, to every stand showing the page as it stands ready.
+DynoBed.FACES = { 'whip_dyno_face_1', 'whip_dyno_face_2', 'whip_dyno_face_3' }
+DynoBed.READY_FACE = 'whip_dyno_face_ready'
 
 --- A dyno's place as Config.Dyno.Places has it now: the middle of its bed and the way a car on it faces, or nil when
 --- the list has no such row (or its row is not a place).
