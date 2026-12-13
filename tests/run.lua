@@ -301,6 +301,15 @@ test('tie', function()
     check(ok == false, 'a run at a dyno with no place refused: ' .. tostring(why))
     check(DynoBed.placeOf(DynoBed.PLACE.dyno5) == nil and DynoBed.placeOf(DynoBed.PLACE.dyno3) ~= nil,
           'dynos 1 to 3 have a place, 5 has none')
+    -- a stand stands in front of its dyno, facing as it does, unless its row places it on its own
+    local s1, h1, own1 = DynoBed.standOf(DynoBed.PLACE.dyno1)
+    check(s1 ~= nil and math.abs(s1.x) < 1e-6 and math.abs(s1.y - DynoBed.STAND_AT[2]) < 1e-6 and h1 == 0.0
+          and not own1, 'dyno 1\'s stand in front of it')
+    Config.Dyno.Places[2].stand = vector4(12, 5, 0, 90)
+    local s2, h2, own2 = DynoBed.standOf(DynoBed.PLACE.dyno2)
+    check(own2 and s2 ~= nil and s2.x == 12 and s2.y == 5 and h2 == 90, 'dyno 2\'s stand where its row puts it')
+    Config.Dyno.Places[2].stand = nil
+    check(DynoBed.standOf(DynoBed.PLACE.dyno5) == nil, 'a dyno with no place has no stand')
     check(lastRope == 0, 'nothing made by the refusals')
 
     -- tied down: three straps made slack and taken in over 1.6 s

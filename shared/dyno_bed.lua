@@ -75,6 +75,21 @@ function DynoBed.placeOf(p)
     return vector3(x, y, z), w
 end
 
+--- Where a dyno's screen stand is: its own place in its row (`stand`: a vector4, where it stands and which way it
+--- faces), else where it belongs, ahead of its bed (STAND_AT) and facing as the bed does. Nil when the dyno itself has
+--- no place.
+---@param p table  one of DynoBed.PLACES
+---@return vector3|nil at, number heading, boolean own  own: it has a place of its own
+function DynoBed.standOf(p)
+    local at, heading = DynoBed.placeOf(p)
+    if not at then return nil, 0.0, false end
+    local row = Config.Dyno.Places[p.index]
+    local v = row.stand
+    local x, y, z, w = v and tonumber(v.x), v and tonumber(v.y), v and tonumber(v.z), v and tonumber(v.w)
+    if x and y and z and w then return vector3(x, y, z), w, true end
+    return vector3(DynoBed.worldXYZ(at, heading, DynoBed.STAND_AT[1], DynoBed.STAND_AT[2], 0.0)), heading, false
+end
+
 -- ============================================
 -- The moving parts (client/dyno_parts.lua)
 -- ============================================

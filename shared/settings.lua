@@ -87,6 +87,22 @@ local function fields(...)
     return out
 end
 
+--- A dyno's stand placed on its own stays within STAND_MOST metres of its dyno: one across the hall still works its
+--- dyno (server/dyno.lua's reach takes the nearer of the two), but one further than its screen is drawn from would not.
+local STAND_MOST = 20.0
+local function standsNear(get)
+    for i, row in ipairs(get('Dyno.Places') or {}) do
+        local a, s = type(row) == 'table' and row.at, type(row) == 'table' and row.stand
+        if a and s then
+            local dx, dy, dz = s.x - a.x, s.y - a.y, s.z - a.z
+            if math.sqrt(dx * dx + dy * dy + dz * dz) > STAND_MOST then
+                return false, ('Dyno %d: its stand is more than %d m from it'):format(i, STAND_MOST)
+            end
+        end
+    end
+    return true
+end
+
 --- GTA's vehicle classes as the shop's engine list groups them, in its order (html/js/app.js CLASS_ORDER).
 local ENGINE_CLASSES = {
     { value = 7, label = 'Super' }, { value = 6, label = 'Sports' }, { value = 5, label = 'Sports Classics' },
@@ -192,16 +208,21 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     { id = 'dyno', label = 'Dyno', preview = false, settings = {
         { key = 'Dyno.Stands', type = 'bool', label = 'Dynos in the shop' },
         -- Each dyno placed in the world from a free camera, as the furnisher does: a see-through dyno (its bed, ramps
-        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`).
+        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`). Its stand goes with it, or
+        -- is placed on its own (Tab), kept then in the row's `stand` (DynoBed.standOf).
         { key = 'Dyno.Places', type = 'records', minItems = 0, maxItems = DynoBed.MOST, rowLabel = 'Dyno',
-          addLabel = 'Add a dyno', addPlaces = true, label = 'Dynos',
-          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Place moves one.',
+          addLabel = 'Add a dyno', addPlaces = true, label = 'Dynos', cross = standsNear,
+          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Tab places its '
+              .. 'stand on its own, G puts it back. Stand empty: in front of its dyno.',
           fields = {
               { key = 'at', type = 'vec4', here = true, limits = PLACE, label = 'Where',
                 place = { model = DynoBed.MODEL, fly = true, parts = {
                     { model = DynoBed.RAMPS },
-                    { model = DynoBed.SCREEN.model, x = DynoBed.STAND_AT[1], y = DynoBed.STAND_AT[2] },
+                    { model = DynoBed.SCREEN.model, x = DynoBed.STAND_AT[1], y = DynoBed.STAND_AT[2],
+                      id = 'stand', own = true, label = 'Stand', field = 'stand' },
                 } } },
+              { key = 'stand', type = 'vec4', nullable = true, here = true, limits = PLACE, label = 'Stand',
+                place = { model = DynoBed.SCREEN.model, fly = true } },
           } },
     } },
 } })

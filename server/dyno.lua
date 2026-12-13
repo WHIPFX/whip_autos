@@ -657,9 +657,17 @@ end
 --- At the dyno: within reach of its place as /whip has it now, the place being the `n`th of the message's values.
 local function atDyno(n)
     return {
-        at = function(_, _, ...)
-            local at = placeOf((select(n, ...)))
+        -- The dyno is its bed and its screen stand, which may stand apart (DynoBed.standOf): whichever is nearer.
+        at = function(source, _, ...)
+            local place = (select(n, ...))
+            local at = placeOf(place)
             if not at then return nil end
+            local stand = DynoBed.standOf(DynoBed.PLACE[place])
+            local ped = GetPlayerPed(source)
+            if stand and ped and ped ~= 0 then
+                local me = GetEntityCoords(ped)
+                if #(me - stand) < #(me - at) then at = stand end
+            end
             return at.x, at.y, at.z
         end,
         range = 10.0,

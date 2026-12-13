@@ -111,7 +111,8 @@ end
 --- needles, lamps, lcds = { [name] = prop }, fan, fanRotors = { [i] = prop }, screw.
 ---@param b table
 function DynoParts.rest(b)
-    b.needleBase = turnBase(b.heading, NEEDLE.tilt)
+    -- the needles are the stand's, which may face its own way (client/dyno_bed.lua DynoBay.stand)
+    b.needleBase = turnBase(b.standHeading or b.heading, NEEDLE.tilt)
     b.screwBase = turnBase(b.heading, SCREW.tilt)
     b.gauge, b.needleAt = {}, {}
     for _, g in ipairs(NEEDLE.gauges) do

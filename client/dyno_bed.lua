@@ -94,22 +94,28 @@ local function spawn(model, x, y, z)
     return obj
 end
 
---- One of a bed's props, made at a point of the bed's space and facing as it does.
+--- One of a bed's props, made at a point of the space of `at` facing `heading` (the bed's, or its stand's), facing as
+--- that does. It is the bed's to take away (b.props).
 ---@async
 ---@return number|nil obj
-local function make(b, model, x, y, z)
-    local obj = spawn(model, world(b.at, b.heading, x, y, z))
+local function makeIn(b, at, heading, model, x, y, z)
+    local obj = spawn(model, world(at, heading, x, y, z))
     if not obj then return nil end
-    SetEntityRotation(obj, 0.0, 0.0, b.heading, 2, true)
+    SetEntityRotation(obj, 0.0, 0.0, heading, 2, true)
     b.props[#b.props + 1] = obj
     return obj
 end
 
---- A moving part (client/dyno_parts.lua turns it): made like any prop, and nothing collides with it.
+--- One of a bed's props, made at a point of the bed's space.
+---@async
+local function make(b, model, x, y, z) return makeIn(b, b.at, b.heading, model, x, y, z) end
+
+--- A moving part (client/dyno_parts.lua turns it): made like any prop, and nothing collides with it. In the bed's
+--- space, or `at` and `heading`'s (the stand's) when given.
 ---@async
 ---@return number|nil obj
-local function part(b, model, x, y, z)
-    local obj = make(b, model, x, y, z)
+local function part(b, model, x, y, z, at, heading)
+    local obj = makeIn(b, at or b.at, heading or b.heading, model, x, y, z)
     if obj then SetEntityCollision(obj, false, false) end
     return obj
 end
@@ -590,25 +596,33 @@ end
 ---@param at vector3      its origin: on the floor, at its middle
 ---@param heading number  the way a car on it faces
 ---@param where string|nil  which of the shop's places it stands at: its runs are every game's. nil: this game's alone
+---@param stand table|nil  its screen stand on its own: { at = its origin on the floor, heading }. nil: where it
+---                        belongs, ahead of the bed (DynoBed.STAND_AT), facing as the bed does
 ---@return table|false bed, string|nil why
-function DynoBay.stand(at, heading, where)
+function DynoBay.stand(at, heading, where, stand)
     local b = { at = at, heading = heading + 0.0, place = where, key = where or 'test', props = {},
                 drums = {}, drumY = {}, turns = {}, angle = 0.0, brakes = {}, brakeAngle = 0.0, fanRotors = {},
                 needles = {}, lamps = {}, lcds = {} }
+    if stand then
+        b.standAt, b.standHeading = stand.at, stand.heading + 0.0
+    else
+        b.standAt, b.standHeading = vector3(world(at, heading, STAND_AT[1], STAND_AT[2], 0.0)), b.heading
+    end
     if not dress(b) then return false, 'The dyno\'s models are not on this server' end
     b.ramps = make(b, DynoBed.RAMPS, 0.0, 0.0, 0.0)
-    local sx, sy = STAND_AT[1], STAND_AT[2]
-    b.screen = make(b, DynoBed.SCREEN.model, sx, sy, 0.0)
+    -- the stand and all on it, in the stand's own space (its origin, its heading)
+    local sa, sh = b.standAt, b.standHeading
+    b.screen = makeIn(b, sa, sh, DynoBed.SCREEN.model, 0.0, 0.0, 0.0)
     if b.screen then
         -- the screen's face, which its picture is drawn on: one to a place, so each screen shows its own picture
         local face = DynoBed.faceOf(where)
-        local faced = part(b, face, sx, sy, 0.0)
+        local faced = part(b, face, 0.0, 0.0, 0.0, sa, sh)
         -- the stand's gauge needles (their pivots in the stand's space), its stack light's lit shells and its readout
         for _, g in ipairs(DynoBed.NEEDLE.gauges) do
-            b.needles[g.key] = part(b, DynoBed.NEEDLE.model, sx + g.at.x, sy + g.at.y, g.at.z)
+            b.needles[g.key] = part(b, DynoBed.NEEDLE.model, g.at.x, g.at.y, g.at.z, sa, sh)
         end
-        for state, model in pairs(DynoBed.LAMP) do b.lamps[state] = part(b, model, sx, sy, 0.0) end
-        for state, model in pairs(DynoBed.LCD) do b.lcds[state] = part(b, model, sx, sy, 0.0) end
+        for state, model in pairs(DynoBed.LAMP) do b.lamps[state] = part(b, model, 0.0, 0.0, 0.0, sa, sh) end
+        for state, model in pairs(DynoBed.LCD) do b.lcds[state] = part(b, model, 0.0, 0.0, 0.0, sa, sh) end
         DynoScreen.put(b.screen, b.key, faced and face or nil)
     end
     DynoParts.rest(b)
@@ -681,8 +695,8 @@ end
 --- One place's bed stood, for this arrival. Waits for its models.
 ---@async
 ---@return table|nil bed
-local function standAt(p, at, heading, turn)
-    local b, why = DynoBay.stand(at, heading, p.key)
+local function standAt(p, at, heading, turn, stand)
+    local b, why = DynoBay.stand(at, heading, p.key, stand)
     if turn ~= arriving then
         if b then DynoBay.remove(b) end
         return nil
@@ -706,7 +720,8 @@ local function mend(turn)
             if not DynoRig.on(b.key) and not whole(b) then
                 print(('[whip_autos] the %s dyno lost a part: it is stood again'):format(tostring(b.place)))
                 DynoBay.remove(b)
-                local again = standAt(DynoBed.PLACE[b.place], b.at, b.heading, turn)
+                local again = standAt(DynoBed.PLACE[b.place], b.at, b.heading, turn,
+                                      { at = b.standAt, heading = b.standHeading })
                 if turn ~= arriving then return end
                 if again then placed[i] = again else table.remove(placed, i) end
                 tell(stoodFns, b.key)
@@ -715,7 +730,22 @@ local function mend(turn)
     end
 end
 
---- This player has come to the places: each one's bed is stood on the floor there.
+--- The floor under a place, asked from just above it, once the ground there is loaded; the place as it is when none
+--- is found (or this arrival was called off meanwhile).
+---@async
+---@return vector3
+local function floorUnder(at, turn)
+    local deadline = GetGameTimer() + 10000
+    while turn == arriving and GetGameTimer() < deadline do
+        local found, z = GetGroundZFor_3dCoord(at.x, at.y, at.z + 0.5, false)
+        if AutosYes(found) then return vector3(at.x, at.y, z) end
+        Wait(250)
+    end
+    return at
+end
+
+--- This player has come to the places: each one's bed is stood on the floor there, and its stand on the floor where
+--- it has a place of its own.
 local function arrive()
     if here then return end
     here = true
@@ -725,19 +755,12 @@ local function arrive()
         for _, p in ipairs(PLACES) do
             local at, heading = DynoBed.placeOf(p)
             if at then
-                -- the floor under the place, asked from just above it, once the ground there is loaded
-                local ground = nil
-                local deadline = GetGameTimer() + 10000
-                while turn == arriving and GetGameTimer() < deadline do
-                    local found, z = GetGroundZFor_3dCoord(at.x, at.y, at.z + 0.5, false)
-                    if AutosYes(found) then
-                        ground = z
-                        break
-                    end
-                    Wait(250)
-                end
+                local floor = floorUnder(at, turn)
+                local standAtOwn, standHeading, own = DynoBed.standOf(p)
+                local stand = nil
+                if own and standAtOwn then stand = { at = floorUnder(standAtOwn, turn), heading = standHeading } end
                 if turn ~= arriving then return end
-                local b = standAt(p, vector3(at.x, at.y, ground or at.z), heading, turn)
+                local b = standAt(p, floor, heading, turn, stand)
                 if turn ~= arriving then return end
                 if b then placed[#placed + 1] = b end
             end
@@ -753,7 +776,9 @@ local function placesNow()
     local parts = { tostring(d.Stands == true) }
     for _, p in ipairs(PLACES) do
         local at, heading = DynoBed.placeOf(p)
+        local sa, sh = DynoBed.standOf(p)
         parts[#parts + 1] = at and ('%.3f,%.3f,%.3f,%.2f'):format(at.x, at.y, at.z, heading) or '-'
+        parts[#parts + 1] = sa and ('%.3f,%.3f,%.3f,%.2f'):format(sa.x, sa.y, sa.z, sh) or '-'
     end
     return table.concat(parts, ';')
 end
