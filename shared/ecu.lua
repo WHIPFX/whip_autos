@@ -76,7 +76,7 @@ Ecu.rows = {
     { key = 'Ecu.NitrousJet', min = 0, max = 90 },
     { key = 'Ecu.FuelPerNotch', min = 0, max = 100 },
     { key = 'Ecu.Points', type = 'number', min = 0, max = 200, label = 'ECU power cap',
-      help = 'The most a tune can gain, in points: 1 for each 1% of power, torque, 0-60 or top speed. 0: no cap.' },
+      help = '1 point per 1% gained. 0: no cap.' },
 }
 local ROW = {}
 for _, r in ipairs(Ecu.rows) do ROW[r.key] = r end

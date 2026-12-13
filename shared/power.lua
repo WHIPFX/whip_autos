@@ -50,7 +50,7 @@ PowerTurbo = {
         { key = 'Turbo.MinPsi', min = 1, max = 30 },
         { key = 'Turbo.MaxPsi', min = 1, max = 30 },
         { key = 'Turbo.TorquePerPsi', type = 'number', min = 0, max = 0.1, unit = '×', label = 'Turbo strength',
-          help = 'Extra torque per psi: 0.033 is about 50% from a 15 psi turbo. 0: GTA\'s own small turbo only.' },
+          help = 'Extra torque per psi. 0: GTA\'s own turbo only.' },
         { key = 'Turbo.SpoolFastest', min = 0.3, max = 30 },
         { key = 'Turbo.SpoolSlowest', min = 0.3, max = 30 },
         { key = 'Turbo.ShiftLossMin', min = 0, max = 90 },
@@ -78,8 +78,7 @@ end
 PowerNitrous = {
     BOTTLE = 100.0,   -- the 'nitro' stat in a full bottle (server/power/nitrous.lua registers it)
     rows = {
-        { key = 'Nitrous.Torque', type = 'number', min = 1, max = 10, unit = '×', label = 'Nitrous strength',
-          help = 'Engine torque while boosting: 3 is three times.' },
+        { key = 'Nitrous.Torque', type = 'number', min = 1, max = 10, unit = '×', label = 'Nitrous strength' },
         { key = 'Nitrous.BottleSeconds', type = 'number', min = 2, max = 120, unit = 's',
           label = 'Nitrous bottle lasts' },
         { key = 'Nitrous.InstallSeconds', min = 1, max = 60 },

@@ -117,53 +117,50 @@ local CLASS = { type = 'int', min = 0, max = 22 }
 
 Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     { id = 'shop', label = 'The shop', settings = {
-        { key = 'Shop.label', type = 'string', maxLen = 30, label = 'Name', help = 'On the map and the F1 wheel.' },
+        { key = 'Shop.label', type = 'string', maxLen = 30, label = 'Name' },
         { key = 'Shop.coords', type = 'vec3', here = true, limits = WORLD, label = 'Floor',
-          help = 'The middle of the car lift. A driver on it opens the shop.' },
-        { key = 'Shop.heading', type = 'number', min = 0, max = 360, step = 1, label = 'Floor heading',
-          help = 'The way a car on the lift faces. The mark on the ground follows it.' },
+          help = 'The middle of the car lift.' },
+        { key = 'Shop.heading', type = 'number', min = 0, max = 360, step = 1, label = 'Floor heading' },
         { key = 'Blip.show', type = 'bool', label = 'Shop on the map' },
         { key = 'WhoCanModify', type = 'enum', label = 'Who can modify a car',
           options = {
-              { value = 'anyone', label = 'Anyone can modify any vehicle' },
-              { value = 'ownerTuning', label = 'Only owners can modify performance and tuning' },
-              { value = 'owner', label = 'Only owners can modify at all' },
+              { value = 'anyone', label = 'Anyone' },
+              { value = 'ownerTuning', label = 'Owners only for performance and tuning' },
+              { value = 'owner', label = 'Owners only' },
           },
-          help = 'Anyone can still repair it. A car nobody owns is open to whoever drives it.' },
-        priceList('Services', 'Services', 'On the counter, beside Customise.'),
+          help = 'Anyone can still repair.' },
+        priceList('Services', 'Services'),
     } },
     { id = 'cosmetics', label = 'Cosmetics', settings = {
-        priceList('Cosmetics', 'Body parts', 'A part the car has none of is not shown.'),
-        price('WindowTints.price', 'Window tint', 'Stock is free.'),
-        price('Neon.price', 'Neon kit', 'Cars only. Off is free.'),
+        priceList('Cosmetics', 'Body parts'),
+        price('WindowTints.price', 'Window tint'),
+        price('Neon.price', 'Neon kit'),
         price('Neon.colourPrice', 'Neon colour'),
-        price('Extras.price', 'Extra switch', 'On the Extras shelf, on cars that have extras.'),
+        price('Extras.price', 'Extra switch'),
     } },
     { id = 'wheels', label = 'Wheels', settings = {
-        priceList('Wheels', 'Wheels', 'A rim from any range. Rear Wheels: a motorbike\'s.'),
-        price('TyreSmokeColours.colourPrice', 'Tyre smoke colour',
-              'On a car that already has tyre smoke. Fitting it is its On / off parts price, under Performance.'),
+        priceList('Wheels', 'Wheels'),
+        price('TyreSmokeColours.colourPrice', 'Tyre smoke colour'),
     } },
     { id = 'performance', label = 'Performance', settings = {
-        priceList('Performance', 'Performance parts', 'The price of each level.'),
-        priceList('Toggles', 'On / off parts', 'The turbo, tyre smoke (on the Wheels shelf) and xenon lights.'),
-        price('XenonColours.colourPrice', 'Xenon colour', 'On a car that already has xenons.'),
+        priceList('Performance', 'Performance parts', 'Per level.'),
+        priceList('Toggles', 'On / off parts'),
+        price('XenonColours.colourPrice', 'Xenon colour'),
         powerRow(PowerTurbo.rows, 'Turbo.TorquePerPsi'),
         powerRow(PowerNitrous.rows, 'Nitrous.Torque'),
         powerRow(PowerNitrous.rows, 'Nitrous.BottleSeconds'),
     } },
     { id = 'paints', label = 'Paints', settings = {
-        priceList('PaintTargets', 'Paint', 'Each part of the car.'),
+        priceList('PaintTargets', 'Paint'),
         priceList('PaintExtras', 'Livery'),
     } },
     { id = 'tuning', label = 'Tuning', settings = {
-        price('Tuning.EngineSwapPrice', 'Engine swap', 'Each swap.'),
-        -- The engines, ticked when the shop offers them; a type switched off or marked sound only is drawn in the same
-        -- row. The list is the server's (engines.json), asked each time the page opens.
+        price('Tuning.EngineSwapPrice', 'Engine swap'),
+        -- The engine types switched off and marked sound only are drawn inside this row; the engines are the server's
+        -- (engines.json), asked each time the page opens.
         { key = 'Tuning.HiddenEngines', type = 'list', maxItems = 2000, widget = 'checklist', label = 'Engines offered',
           item = { type = 'string', maxLen = 40, pattern = '^[%w_%-]+$', patternWhy = 'is a model name' },
-          help = 'Untick an engine to leave it out of swaps, or switch a whole type off. Sound only: a swap changes '
-              .. 'the sound, not the power.',
+          help = 'Sound only: a swap changes the sound, not the power.',
           choiceGroups = ENGINE_CLASSES, groupSwitch = 'Tuning.HiddenEngineClasses',
           groupMark = { path = 'Tuning.SoundOnlyEngineClasses', label = 'Sound only' },
           choices = IsDuplicityVersion() and function() return Engines.choices() end or nil },
@@ -171,9 +168,8 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
           label = 'Engine types left out' },
         { key = 'Tuning.SoundOnlyEngineClasses', type = 'list', item = CLASS, maxItems = 23,
           label = 'Engine types that swap the sound only' },
-        price('Tuning.StancePrice', 'Stance', 'Once per car; adjusting it after is free.'),
-        { key = 'Tuning.Stance', type = 'record', label = 'How far the stance sliders go',
-          help = 'Each end a whole step of its slider, with no change (0, or 100%) inside.',
+        price('Tuning.StancePrice', 'Stance', 'Once per car.'),
+        { key = 'Tuning.Stance', type = 'record', label = 'Stance ranges',
           fields = fields(
               ends('Tuning.Stance', 'Height', 'Ride height', 'cm', -50, 50, 0),
               ends('Tuning.Stance', 'Track', 'Track', 'cm', -30, 30, 0),
@@ -181,9 +177,8 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
               ends('Tuning.Stance', 'Width', 'Wheel width', '%', 30, 300, 100),
               ends('Tuning.Stance', 'Size', 'Wheel size', '%', 30, 400, 100)
           ) },
-        price('Tuning.SetupPrice', 'Handling', 'Once per car; adjusting it after is free.'),
-        { key = 'Tuning.Setup', type = 'record', label = 'How far the handling sliders go',
-          help = 'Against the car\'s own (100%).',
+        price('Tuning.SetupPrice', 'Handling', 'Once per car.'),
+        { key = 'Tuning.Setup', type = 'record', label = 'Handling ranges',
           fields = fields(
               ends('Tuning.Setup', 'Springs', 'Springs', '%', 5, 500, 100),
               ends('Tuning.Setup', 'Dampers', 'Dampers', '%', 5, 500, 100),
@@ -192,30 +187,26 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
               ends('Tuning.Setup', 'Grip', 'Grip', '%', 20, 300, 100),
               ends('Tuning.Setup', 'Handbrake', 'Handbrake', '%', 5, 500, 100)
           ) },
-        price('Tuning.DrivetrainPrice', 'Drivetrain', 'Once per car; adjusting it after is free.'),
-        { key = 'Tuning.Drive', type = 'record', label = 'How far the AWD split goes',
+        price('Tuning.DrivetrainPrice', 'Drivetrain', 'Once per car.'),
+        { key = 'Tuning.Drive', type = 'record', label = 'AWD split range',
           fields = ends('Tuning.Drive', 'Split', 'AWD front share', '%', 1, 99, 50) },
-        price('Ecu.Price', 'ECU', 'Tuning it on a dyno after is free.'),
+        price('Ecu.Price', 'ECU'),
         powerRow(Ecu.rows, 'Ecu.Points'),
     } },
     -- No shelf of the shop shows these: their settings take the page's width.
     { id = 'driving', label = 'Driving', preview = false, settings = {
         { key = 'TopSpeedBonusMph', type = 'number', min = 0, max = 200, unit = 'mph', label = 'Top speed bonus',
-          help = 'Every car on the server, through longer gears: it still needs the power. 0: off.' },
+          help = 'Every car on the server. 0: off.' },
         { key = 'RealisticShifting', type = 'bool', label = 'Realistic shifting',
-          help = 'Every car on the server: stock gearboxes shift slowly, and each upgrade makes them quicker.' },
-        { key = 'Gearbox.Enabled', type = 'bool', label = 'Gearbox computer',
-          help = 'Changes gear like a real automatic. Controller only.' },
+          help = 'Every car on the server: slow stock gearboxes, quicker with each upgrade.' },
+        { key = 'Gearbox.Enabled', type = 'bool', label = 'Gearbox computer', help = 'Controller only.' },
     } },
     { id = 'dyno', label = 'Dyno', preview = false, settings = {
         { key = 'Dyno.Stands', type = 'bool', label = 'Dynos in the shop' },
-        -- Each dyno placed in the world from a free camera, as the furnisher does: a see-through dyno (its bed, ramps
-        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`). Its stand is placed apart
-        -- (Tab), starting in front of the bed, and kept in the row's `stand` (DynoBed.standOf; empty: in front).
+        -- Each dyno placed from a free camera (PlacePoint `fly`), its stand placed apart and kept in `stand`
+        -- (DynoBed.standOf; empty: in front of the bed).
         { key = 'Dyno.Places', type = 'records', minItems = 0, maxItems = DynoBed.MOST, rowLabel = 'Dyno',
           addLabel = 'Add a dyno', addPlaces = true, label = 'Dynos', cross = standsNear,
-          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Tab switches '
-              .. 'between the dyno and its stand.',
           fields = {
               { key = 'at', type = 'vec4', here = true, limits = PLACE, label = 'Where',
                 place = { model = DynoBed.MODEL, fly = true, parts = {
