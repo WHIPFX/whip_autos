@@ -62,7 +62,8 @@ There's no SQL to import.
 
 ## For players
 
-Drive onto the lift inside Whiplash, open the **F1** wheel and pick **Enter Whiplash**. Only the driver can.
+Drive onto the lift inside Whiplash (marked on the floor with a wrench; it lights once you're on it), open the **F1**
+wheel and pick **Enter Whiplash**. Only the driver can.
 
 | Key | Controller | Does |
 | --- | --- | --- |

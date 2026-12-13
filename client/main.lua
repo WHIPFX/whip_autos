@@ -7,42 +7,20 @@
 -- The shop floor
 -- ============================================
 
---- Optional floor marker (Config.Shop.marker). The thread only exists while it is on: a Wait(0) loop
---- costs its wake even when it draws nothing. Being on the floor is checked by Session.canEnter, not here.
-local markerRunning = false
-
-local function startMarker()
-    if not Config.Shop.marker or markerRunning then return end
-    markerRunning = true
-    CreateThread(function()
-        -- Read each time round: the floor can be moved, resized or switched off in /whip.
-        while Config.Shop.marker do
-            local shop = Config.Shop
-            local sleep = 1000
-            local p = GetEntityCoords(PlayerPedId())
-
-            if #(p - shop.coords) < 60.0 then
-                sleep = 0
-                DrawMarker(
-                    1,                      -- cylinder
-                    shop.coords.x, shop.coords.y, shop.coords.z - 0.95,
-                    0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0,
-                    shop.radius * 2.0, shop.radius * 2.0, 0.7,
-                    240, 70, 130, 90,       -- whiplash pink
-                    ---@diagnostic disable-next-line: param-type-mismatch -- no texture: nil (the natives library types them string)
-                    false, false, 2, false, nil, nil, false
-                )
-            end
-
-            Wait(sleep)
-        end
-        markerRunning = false
-    end)
+--- The lift marked on the ground (Config.Shop.marker): whip_core's bay outline with a wrench in it, shown to drivers
+--- coming in and lit once the car is on the lift. whip_core draws it; being on the floor is Session.canEnter's to say.
+local function markFloor()
+    local shop = Config.Shop
+    if shop.marker == false then
+        Whip.core:HideGroundBay('floor')
+        return
+    end
+    Whip.core:ShowGroundBay('floor', { coords = shop.coords, heading = shop.heading, icon = 'wrench',
+                                       radius = shop.radius })
 end
 
-startMarker()
-Whip.onConfigChanged('Shop.marker', startMarker)
+Whip.register(markFloor)
+Whip.onConfigChanged('Shop', markFloor)
 
 -- ============================================
 -- Radial entry

@@ -120,6 +120,8 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
         { key = 'Shop.label', type = 'string', maxLen = 30, label = 'Name', help = 'On the map and the F1 wheel.' },
         { key = 'Shop.coords', type = 'vec3', here = true, limits = WORLD, label = 'Floor',
           help = 'The middle of the car lift. A driver on it opens the shop.' },
+        { key = 'Shop.heading', type = 'number', min = 0, max = 360, step = 1, label = 'Floor heading',
+          help = 'The way a car on the lift faces. The mark on the ground follows it.' },
         { key = 'Blip.show', type = 'bool', label = 'Shop on the map' },
         { key = 'WhoCanModify', type = 'enum', label = 'Who can modify a car',
           options = {

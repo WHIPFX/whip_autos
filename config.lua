@@ -9,10 +9,12 @@ Config = {}
 Config.Shop = {
     label   = 'Whiplash',
     coords  = vector3(-336.23, -116.73, 38.70),
+    heading = 272.0,    -- the way a car on the lift faces (driven in from the roller door), either way round
     radius  = 3.0,
 
-    -- Pink floor marker. Decoration only; when false its per-frame thread never starts.
-    marker = false,
+    -- The lift marked on the ground for drivers coming in: whip_core's bay outline with a wrench in it, lit once the
+    -- car is on the lift. false: no mark.
+    marker = true,
 }
 
 -- The shop on everyone's map, at the floor, named as the shop is. `show = false` leaves it off. sprite and color are
