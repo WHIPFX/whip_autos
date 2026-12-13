@@ -156,9 +156,10 @@ end
 -- On/off parts kept as the car's data
 -- ============================================
 -- The turbo and the ECU are parts a car keeps as its own VehicleData, not in its look. Each is sold Off (0) or On (1)
--- on the Performance shelf: On writes a fresh one (`fit()`), Off clears it, and a car has one when `has(its data)`.
+-- on its shelf: On writes a fresh one (`fit()`), Off clears it, and a car has one when `has(its data)`.
 -- An entry:
 --   slot     its basket slot: GTA's turbo mod slot for the turbo (PowerTurbo.GTA_SLOT), 'ecu' for the ECU
+--   shelf    the Config.Sections key of the shelf it is sold on: the turbo on Performance, the ECU on Tuning
 --   key      the VehicleData key it is kept under
 --   has      fun(data): boolean, does a car with this data have one?
 --   fit      fun(): table, a new one's data
@@ -188,16 +189,16 @@ end
 --- (shared/tuning.lua, power.lua and ecu.lua).
 local dataParts, dataPartOf = nil, {}
 
---- The data parts, in the order the Performance shelf lists them.
+--- The data parts, in the order their shelves list them.
 ---@return table[]
 function ShopDataParts()
     if not dataParts then
         dataParts = {
-            { slot = PowerTurbo.GTA_SLOT, key = TUNING_TURBO_KEY, gtaPart = true,
+            { slot = PowerTurbo.GTA_SLOT, shelf = 'performance', key = TUNING_TURBO_KEY, gtaPart = true,
               has = function(data) return TuningTurboStage(data) ~= nil end,
               fit = function() return { psi = PowerTurbo.psi } end,
               row = function() return toggleRow(PowerTurbo.GTA_SLOT) end },
-            { slot = 'ecu', key = ECU_KEY,
+            { slot = 'ecu', shelf = 'tuning', key = ECU_KEY,
               has = ShopHasEcu,
               fit = Ecu.stock,   -- every slider at the middle
               row = function()
@@ -258,7 +259,7 @@ buildPerformance()
 Whip.onConfigChanged('Performance', buildPerformance)
 
 --- Is this slot performance or tuning: what only a car's owner may change under Config.WhoCanModify 'ownerTuning'?
---- The Performance shelf's parts, its data parts (the turbo and the ECU: ShopDataPart), and the Tuning shelf (engine
+--- The Performance shelf's parts, the data parts (the turbo and the ECU: ShopDataPart), and the Tuning shelf (engine
 --- swap, stance, handling, drivetrain). Xenon lights sit on the Performance shelf but are looks.
 ---@param slot any
 ---@return boolean

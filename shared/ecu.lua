@@ -1,7 +1,7 @@
 -- ============================================
 -- whip_autos — the ECU: a car's tune, shared by client and server
 -- ============================================
--- An ECU is fitted at Whiplash (the Performance shelf) and tuned on a dyno's screen. Its tune is five sliders, each
+-- An ECU is fitted at Whiplash (the Tuning shelf) and tuned on a dyno's screen. Its tune is five sliders, each
 -- paid for in the only two things a tune costs:
 --   * Power or torque given up somewhere in the revs: ignition timing (low and mid against the top), cam timing (the
 --     top end against the bottom), the fuel mixture (lean gives power up for fuel), the boost (more boost builds slower).

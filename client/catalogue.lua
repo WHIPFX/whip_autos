@@ -387,14 +387,18 @@ function Catalogue.build(veh)
             if cat then wheels[#wheels + 1] = cat end
         end
     end
-    -- The parts kept as the car's data (ShopDataParts: the turbo, then the ECU) go on the performance shelf, then the
-    -- other toggles: tyre smoke on the wheels shelf (as GTA's own shop has it), xenons on the performance one. Tint
-    -- goes on the cosmetics one.
-    local perf = out.performance or {}
-    for _, part in ipairs(ShopDataParts()) do
-        local def = part.row()
-        if def then perf[#perf + 1] = toggleSlot(veh, def) end
+    -- The parts kept as the car's data (ShopDataParts) go on the shelf each names, after what is already there: the
+    -- turbo here, the ECU after the Tuning shelf's own categories below.
+    local function addDataParts(shelf, cats)
+        for _, part in ipairs(ShopDataParts()) do
+            local def = part.shelf == shelf and part.row()
+            if def then cats[#cats + 1] = toggleSlot(veh, def) end
+        end
     end
+    -- Then the other toggles: tyre smoke on the wheels shelf (as GTA's own shop has it), xenons on the performance
+    -- one. Tint goes on the cosmetics one.
+    local perf = out.performance or {}
+    addDataParts('performance', perf)
     for _, def in ipairs(Config.Toggles) do
         if def.id == 20 then
             wheels[#wheels + 1] = smokeSlot(veh, def)
@@ -496,14 +500,15 @@ function Catalogue.build(veh)
             items = {},
         }
     end
+    addDataParts('tuning', tuning)
     out.tuning = tuning
 
     return out
 end
 
 --- The shop without what only a car's owner may change (Config.WhoCanModify 'ownerTuning', ShopIsPerformance): the
---- Tuning shelf, and the Performance shelf's parts, turbo and ECU; its xenon lights are looks and stay. A shelf left empty
---- goes (the page skips it). The server refuses those slots too.
+--- Tuning shelf with its ECU, and the Performance shelf's parts and turbo; its xenon lights are looks and stay. A shelf
+--- left empty goes (the page skips it). The server refuses those slots too.
 ---@param cat table  Catalogue.build's
 ---@return table
 function Catalogue.looksOnly(cat)

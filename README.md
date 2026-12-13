@@ -22,7 +22,7 @@ The shop building in Burton is a separate resource, [whip_autos_shop](https://gi
 - **Dyno.** Three dynos in the shop's hall measure a car's power and torque on the rollers, or time its 0-30, 0-60
   and 0-100 mph (simulated), on a screen everyone nearby sees. Cars are tied down from the dyno's stand; one run
   without its straps may wobble off the rollers.
-- **ECU tuning.** An ECU from the Performance shelf, tuned on a dyno's screen: ignition timing, cam timing, fuel
+- **ECU tuning.** An ECU from the Tuning shelf, tuned on a dyno's screen: ignition timing, cam timing, fuel
   mixture, the turbo's boost and the nitrous jet. Each is a trade: torque given up somewhere in the revs, fuel burned,
   a slower spool or a shorter bottle. The tune stays with the car for whoever drives it, the nitrous jet with or
   without a bottle fitted.
@@ -79,7 +79,7 @@ controller) to boost. Players can rebind Shift in GTA's **Settings > Key Binding
 (it starts a car nobody sits in, if its key is in the ignition). The button also stops a run, ties the car down or lets
 it go, and has the dyno's settings: build boost, auto nitrous from an rpm, and the road run.
 
-**ECU:** fit one on Whiplash's Performance shelf, put the car on a dyno and pick **Tune ECU** at its stand. Move the
+**ECU:** fit one on Whiplash's Tuning shelf, put the car on a dyno and pick **Tune ECU** at its stand. Move the
 cursor with the mouse (left stick), drag a slider or step it with the wheel (D-pad), **Run pull** to try the tune on
 the dyno and **Write to ECU** to keep it. **C** or **Esc** (**B**) leaves. Anyone at the dyno can tune the car on it.
 

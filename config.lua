@@ -721,7 +721,7 @@ Config.Nitrous = {
     InstallSeconds = 10,     -- how long fitting one takes
 }
 
--- ECU: sold on the Performance shelf, then tuned on a dyno's screen for free.
+-- ECU: sold on the Tuning shelf, then tuned on a dyno's screen for free.
 Config.Ecu = {
     Price        = 25000,
     Ignition     = 15,       -- %: advanced fully, this much more torque low and mid, as much less at the top
