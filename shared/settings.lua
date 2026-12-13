@@ -208,12 +208,12 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     { id = 'dyno', label = 'Dyno', preview = false, settings = {
         { key = 'Dyno.Stands', type = 'bool', label = 'Dynos in the shop' },
         -- Each dyno placed in the world from a free camera, as the furnisher does: a see-through dyno (its bed, ramps
-        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`). Its stand goes with it, or
-        -- is placed on its own (Tab), kept then in the row's `stand` (DynoBed.standOf).
+        -- and stand) moved with arrows and turned with a ring (whip_core PlacePoint, `fly`). Its stand is placed apart
+        -- (Tab), starting in front of the bed, and kept in the row's `stand` (DynoBed.standOf; empty: in front).
         { key = 'Dyno.Places', type = 'records', minItems = 0, maxItems = DynoBed.MOST, rowLabel = 'Dyno',
           addLabel = 'Add a dyno', addPlaces = true, label = 'Dynos', cross = standsNear,
-          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Tab places its '
-              .. 'stand on its own, G puts it back. Stand empty: in front of its dyno.',
+          help = 'Add a dyno to place it: fly to the spot, then drag the arrows and turn the ring. Tab switches '
+              .. 'between the dyno and its stand.',
           fields = {
               { key = 'at', type = 'vec4', here = true, limits = PLACE, label = 'Where',
                 place = { model = DynoBed.MODEL, fly = true, parts = {
