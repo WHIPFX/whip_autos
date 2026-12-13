@@ -183,6 +183,11 @@ end
 --- A dyno's settings with nothing set.
 Dyno.NO_SETTINGS = Dyno.cleanSettings(nil)
 
+--- What a run started from a dyno (its stand's button, the ECU program's Run pull) is told when someone sits at the
+--- car's wheel: by the starting game (client/dyno.lua DynoRig.refusal), and by the server if they got in while it was
+--- asked.
+Dyno.SEAT_TAKEN = 'Failed to start: Driver Seat Occupied'
+
 local function torqueShare(r)
     if r <= FALL_FROM then return 1.0 end
     return 1.0 - (1.0 - FALL_TO) * (r - FALL_FROM) / (1.0 - FALL_FROM)

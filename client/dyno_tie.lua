@@ -217,6 +217,7 @@ function DynoTie.tie(b)
     if ties[b.place] then return false, 'A car is tied down on this dyno already' end
     if DynoRig.busy(b.key) then return false, 'Not while a run is going' end
     local veh = DynoBay.carOn(b)
+    if veh and GetPedInVehicleSeat(veh, -1) ~= 0 then return false, 'Someone is at the wheel' end
     local refused = DynoRig.refusal(veh, true)
     if refused then return false, refused end
     ---@cast veh -nil

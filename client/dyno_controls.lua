@@ -1,12 +1,10 @@
 -- ============================================
 -- whip_autos — starting and stopping a dyno run, and its settings (client)
 -- ============================================
--- Two ways, both whip_core actions:
---   * The F1 wheel, in a car at a dyno: Start Dyno Run, or Stop Dyno Run while a run goes on that car.
---   * The red button on each dyno's screen stand (its emergency stop), for anyone at it: Start Dyno Run on the car on
---     the dyno, which nobody need sit in (its key in the ignition; this game then runs it: client/dyno.lua, opts.empty),
---     or Stop Dyno Run on whatever run is on it, whoever runs it and whoever owns the car (server/dyno.lua asks the
---     game running it to stop it).
+-- The red button on each dyno's screen stand (its emergency stop), a whip_core action for anyone at it: Start Dyno Run
+-- on the car on the dyno, which nobody may sit at the wheel of (its key in the ignition; this game then runs it:
+-- client/dyno.lua, opts.empty), or Stop Dyno Run on whatever run is on it, whoever runs it and whoever owns the car
+-- (server/dyno.lua asks the game running it to stop it).
 -- Each dyno is on its own: a player may have runs going on several at once (one car to each), and starting or stopping
 -- one never touches another. Stop is a pull's end: the roller runs down, the engine is revved on the way down, the run
 -- ends by itself, and the screen says it is incomplete.
@@ -15,8 +13,7 @@
 -- And Tune ECU, while the car on the dyno has an ECU: the stand's screen becomes the ECU program (client/dyno_ecu.lua).
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
--- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput). The F1 wheel has no pages or typing for a resource's options, so the settings
--- are the stand's alone.
+-- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput).
 
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
 local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
@@ -62,11 +59,7 @@ local function pressButton(ctx)
     end
     local veh = DynoBay.carOn(b)
     if not veh then return ctx.refuse('There\'s no car on the dyno') end
-    local atWheel = GetPedInVehicleSeat(veh, -1)
-    if atWheel ~= 0 and atWheel ~= PlayerPedId() then
-        return ctx.refuse('Someone is at the wheel: they start it from their F1 wheel')
-    end
-    local run, why = DynoRig.start(veh, { empty = atWheel == 0 })
+    local run, why = DynoRig.start(veh, { empty = true })     -- refused with someone at the wheel: Dyno.SEAT_TAKEN
     if not run then ctx.refuse(tostring(why)) end
 end
 
@@ -105,19 +98,6 @@ local function pressTune(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
     local ok, why = DynoEcu.open(b)
     if not ok then ctx.refuse(tostring(why)) end
-end
-
---- The F1 wheel in a car: start a run on the dyno it is at, or stop the run on this car.
----@async
-local function wheelSelect(ctx)
-    if DynoRig.driving() then
-        DynoRig.cutDriving()
-        return
-    end
-    local veh = AutosDrivenCar()
-    if not veh then return ctx.refuse('Drive the car onto the dyno') end
-    local run, why = DynoRig.start(veh)
-    if not run then ctx.refuse(tostring(why)) end
 end
 
 -- ============================================
@@ -269,21 +249,5 @@ Whip.register(function()
                 options = SETTINGS_PAGE,
             },
         },
-    })
-
-    add({
-        id = 'dyno_wheel',
-        at = { radial = true },
-        label = function() return DynoRig.driving() and STOP or START end,
-        description = function() return DynoRig.driving() and 'End the pull: the roller runs down' or 'Run the car on this dyno' end,
-        icon = 'power',
-        require = { vehicle = 'in' },
-        -- the driver, at a dyno, or with a run going on their car
-        canInteract = function()
-            if DynoRig.driving() then return true end
-            local veh = AutosDrivenCar()
-            return veh ~= nil and DynoBay.at(veh) ~= nil
-        end,
-        onSelect = wheelSelect,
     })
 end)

@@ -392,7 +392,7 @@ local function onClaim(source, _, v, place, empty)
     if tuner and tuner.source ~= source then return false, 'Someone is tuning the car on this dyno' end
     if empty then
         local driver = exports.whip_core:GetVehicleDriver(v.vehicleId)
-        if driver then return false, 'Someone is at the wheel' end
+        if driver then return false, Dyno.SEAT_TAKEN end
         if not carOnDeck(place, v.vehicleId) then return false, 'There is no car on the dyno' end
         local ok, inIgnition = pcall(function() return exports.whip_core:IsVehicleKeyInIgnition(v.vehicleId) end)
         if not ok then return false, 'This server cannot tell whether the key is in the ignition' end

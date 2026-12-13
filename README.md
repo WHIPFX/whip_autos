@@ -75,9 +75,9 @@ Drive onto the lift inside Whiplash, open the **F1** wheel and pick **Enter Whip
 **Nitrous:** use a Nitrous Bottle from the inventory while sitting in the car. Then hold **Shift** (**A** on a
 controller) to boost. Players can rebind Shift in GTA's **Settings > Key Bindings > FiveM**.
 
-**Dyno:** drive onto a dyno and pick **Start Dyno Run** on the **F1** wheel, or use the red button on the dyno's stand
-(it starts a car nobody sits in, if its key is in the ignition). The button also stops a run, ties the car down or lets
-it go, and has the dyno's settings: build boost, auto nitrous from an rpm, and the road run.
+**Dyno:** drive onto a dyno and get out with the key left in the ignition, then pick **Start Dyno Run** on the red
+button at the dyno's stand. Nobody may sit at the wheel. The button also stops a run, ties the car down or lets it
+go, and has the dyno's settings: build boost, auto nitrous from an rpm, and the road run.
 
 **ECU:** fit one on Whiplash's Tuning shelf, put the car on a dyno and pick **Tune ECU** at its stand. Move the
 cursor with the mouse (left stick), drag a slider or step it with the wheel (D-pad), **Run pull** to try the tune on

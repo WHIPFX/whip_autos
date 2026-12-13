@@ -23,8 +23,9 @@
 -- (its driver out of the seat or dead, someone at an empty car's wheel, the engine stopped, the car towed or wrecked,
 -- control of it lost). Every ending lets the car down (release). One thread steps every run this game runs.
 -- The drums and the screen show this run the way they show any other game's (client/dyno_live.lua).
--- Started and stopped from the F1 wheel in the car, or the red button on the dyno's screen stand for a car nobody sits
--- in (client/dyno_controls.lua); /whiplashdyno run (client/dyno_test.lua) for the test bench.
+-- Started and stopped from the red button on the dyno's screen stand, for a car nobody sits in at the wheel
+-- (client/dyno_controls.lua), and the ECU program's Run pull (client/dyno_ecu.lua); a car run with its driver at the
+-- wheel is the test bench's alone (/whiplashdyno run, client/dyno_test.lua).
 
 DynoRig = {}
 
@@ -173,8 +174,8 @@ end
 -- A run on the car
 -- ============================================
 
---- The runs this game runs, by car: one to a car and one to a dyno, any number at once (the driver's own, and empty
---- cars started from dynos' buttons). A run:
+--- The runs this game runs, by car: one to a car and one to a dyno, any number at once (empty cars started from
+--- dynos' buttons, and the test bench's with its driver). A run:
 ---   veh, car, opts           the car, as the model has it (DynoRig.read), the start's options
 ---   empty                    nobody at the wheel: started from the dyno, run by this game
 ---   rec, follow, run         what has happened to it ({ toggles, cutStep, crashStep }), the model stepped on that
@@ -474,7 +475,8 @@ end
 
 --- Can this player put this car on the dyno now, for a run or to tie it down (client/dyno_tie.lua)? A sentence why not,
 --- or nil. `empty`: nobody sits at its wheel and the player works it from the dyno; its engine is started for a run
---- once the server has seen its key.
+--- once the server has seen its key. Someone at its wheel is a run's refusal (Dyno.SEAT_TAKEN): a tie down asks first,
+--- in its own words.
 ---@param veh number|nil
 ---@param empty boolean
 ---@return string|nil why
@@ -483,7 +485,7 @@ function DynoRig.refusal(veh, empty)
     if not veh or not DoesEntityExist(veh) then return 'There is no car on the dyno' end
     if rigs[veh] then return 'This car is on a run already' end
     if empty then
-        if GetPedInVehicleSeat(veh, -1) ~= 0 then return 'Someone is at the wheel' end
+        if GetPedInVehicleSeat(veh, -1) ~= 0 then return Dyno.SEAT_TAKEN end
     else
         if Session.isActive() then return 'Close Whiplash first' end
         if AutosDrivenCar() ~= veh then return 'Drive the car onto the dyno' end
@@ -833,13 +835,6 @@ end
 ---@param key string
 ---@return boolean
 function DynoRig.cut(key) return cut(onBed(key)) end
-
---- The run on the car this player drives, stopped that way.
----@return boolean
-function DynoRig.cutDriving()
-    local veh = AutosDrivenCar()
-    return cut(veh and rigs[veh])
-end
 
 --- Someone at the dyno pressed stop (server/dyno.lua): the run this game runs there is cut short.
 RegisterNetEvent('whip_autos:client:dynoCut', function(place) cut(onBed(place)) end)
