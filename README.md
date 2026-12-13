@@ -85,10 +85,11 @@ the dyno and **Write to ECU** to keep it. **C** or **Esc** (**B**) leaves. Anyon
 
 ## Configuration
 
-Most settings are on **/whip > Settings > Autos**: the shop's name and floor, who can modify a car, every price, the
-turbo and nitrous, top speed, shifting, and how far the tuning sliders go. `config.lua` holds their defaults and the
-rest: camera shots, shelves, mod slots and the gearbox's figures. A value saved in game wins over `config.lua`;
-**Reset** goes back to it.
+The settings an owner usually changes are on **/whip > Settings > Autos**: the shop's name, floor and map blip, who can
+modify a car, every price, how strong turbos and nitrous are, the ECU power cap, top speed, shifting, and where the
+dynos stand. `config.lua` holds their defaults and the rest: camera shots, shelves, mod slots, the turbo's boost range
+and spool, how far the tuning sliders go, shift times and the gearbox's figures. A value saved in game wins over
+`config.lua`; **Reset** goes back to it.
 
 Three settings change every car on the server, police cars included. If players say cars feel slow, check these
 first:
@@ -128,11 +129,11 @@ lists each free order as `whiplash_free`, with what it would have cost.
 
 | Problem | Check |
 | --- | --- |
-| The shop won't open | The car is on the lift (**Floor** and **Floor size**) and the player is driving it. Someone else may be working on it. |
+| The shop won't open | The car is on the lift (**Floor**, and `Config.Shop.radius`) and the player is driving it. Someone else may be working on it. |
 | Only Repair, or no Performance and Tuning | **Who can modify a car**: the player doesn't own it. |
 | Paid, but the part isn't on | The server console prints `refunded` or `COULD NOT REFUND`. The activity log lists each sale as "Whiplash customisation". |
 | Chameleon paints come out black | `chameleon_paint` isn't started, or another resource streams `vehicle_paint_ramps.ytd` too. |
-| A turbo does nothing | Its psi is outside `Config.Turbo.MinPsi` to `MaxPsi`, or **Torque per psi** is 0. |
+| A turbo does nothing | Its psi is outside `Config.Turbo.MinPsi` to `MaxPsi`, or **Turbo strength** is 0. |
 | The engine list is missing add-on cars | Run `/whiplashengines`. |
 
 ## For developers

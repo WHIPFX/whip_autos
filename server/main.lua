@@ -495,10 +495,14 @@ local SHOP_NEAR = {
     message = 'Drive onto the Whiplash floor first',
 }
 
---- The shop on everyone's map. whip keeps it while this resource runs; the same id again moves or renames it.
+--- The shop on everyone's map, or off it when Config.Blip.show is off. whip keeps it while this resource runs; the same
+--- id again moves or renames it.
 local function showBlip()
     local b = Config.Blip
-    if not b or not b.show then return end
+    if not b or not b.show then
+        exports.whip_core:HideBlip('shop')   -- none up answers false: nothing to take down
+        return
+    end
     local c = Config.Shop.coords
     local ok, why = exports.whip_core:ShowBlip('everyone', 'shop', {
         coords = vector3(c.x, c.y, c.z), label = Config.Shop.label, sprite = b.sprite, color = b.color,
@@ -591,10 +595,12 @@ end
 
 Whip.register(RegisterWithWhip)
 
--- The floor moved or the shop renamed in /whip: the blip follows.
-Whip.onConfigChanged('Shop', function()
+-- The floor moved, the shop renamed or its blip switched in /whip: the blip follows.
+local function blipChanged()
     if Whip.isReady() then showBlip() end
-end)
+end
+Whip.onConfigChanged('Shop', blipChanged)
+Whip.onConfigChanged('Blip', blipChanged)
 
 -- Endings nobody chose
 

@@ -647,9 +647,9 @@ end
 local STAND_RANGE = 60.0
 local MEND_MS = 2000      -- how often the beds are checked for a missing prop
 local ZONE = 'whip_autos_dyno'
-local PLACES = DynoBed.PLACES    -- each one's key (its bed's kind), and its place and facing in Config.Dyno
+local PLACES = DynoBed.PLACES    -- each one's key, and the Config.Dyno setting with its place and facing
 local zone = nil         -- the zone round the places, while there is one
-local placesAre = nil    -- the places as last stood (placesNow), so a change to another Dyno setting leaves them be
+local placesAre = nil    -- the places as last stood (placesNow), so saving them unchanged leaves them be
 local here = false       -- this player is at the places: their beds are up, or going up
 local placed = {}        -- the places' beds standing
 local arriving = 0       -- bumped by every arrival and departure, so an arrival still waiting is called off
@@ -719,13 +719,12 @@ end
 local function arrive()
     if here then return end
     here = true
-    local d = Config.Dyno
     arriving = arriving + 1
     local turn = arriving
     CreateThread(function()
         for _, p in ipairs(PLACES) do
-            local at = d[p.coords]
-            if type(at) == 'vector3' then
+            local at, heading = DynoBed.placeOf(p)
+            if at then
                 -- the floor under the place, asked from just above it, once the ground there is loaded
                 local ground = nil
                 local deadline = GetGameTimer() + 10000
@@ -738,7 +737,7 @@ local function arrive()
                     Wait(250)
                 end
                 if turn ~= arriving then return end
-                local b = standAt(p, vector3(at.x, at.y, ground or at.z), tonumber(d[p.heading]) or 0.0, turn)
+                local b = standAt(p, vector3(at.x, at.y, ground or at.z), heading, turn)
                 if turn ~= arriving then return end
                 if b then placed[#placed + 1] = b end
             end
@@ -752,7 +751,7 @@ end
 local function placesNow()
     local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
     local parts = { tostring(d.Stands == true) }
-    for _, p in ipairs(PLACES) do parts[#parts + 1] = tostring(d[p.coords]) .. '@' .. tostring(d[p.heading]) end
+    for _, p in ipairs(PLACES) do parts[#parts + 1] = tostring(d[p.setting]) end
     return table.concat(parts, ';')
 end
 
@@ -769,7 +768,8 @@ local function setPlaces()
     -- the middle of the places, for one zone round them all
     local sum, n = vector3(0.0, 0.0, 0.0), 0
     for _, p in ipairs(PLACES) do
-        if type(d[p.coords]) == 'vector3' then sum, n = sum + d[p.coords], n + 1 end
+        local at = DynoBed.placeOf(p)
+        if at then sum, n = sum + at, n + 1 end
     end
     if n == 0 then return end
     local middle = sum / n
@@ -789,8 +789,8 @@ local function setPlaces()
 end
 
 Whip.register(setPlaces)
--- Only a change to the places themselves stands them again: the other Dyno settings (the roller's weight, the wheels'
--- drawn speed) are read as they are used, and standing the beds again would stop a run on them.
+-- Only a change to the places, or to whether they stand, stands them again: standing the beds again would stop a run
+-- on them.
 Whip.onConfigChanged('Dyno', function()
     if Whip.isReady() and placesNow() ~= placesAre then setPlaces() end
 end)

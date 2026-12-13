@@ -614,8 +614,8 @@ local function testBed(veh, ahead)
     local height = GetEntityCoords(veh).z - math.min(front, rear)
     SetEntityCoordsNoOffset(veh, seat.x, seat.y, seat.top + height + 0.05, false, false, false)
     SetEntityHeading(veh, seat.heading)
-    say('the dyno bed, its origin at %.3f %.3f %.3f heading %.2f; the car\'s wheelbase %.3f', at.x, at.y, ground, heading,
-        seat.wheelbase)
+    say('the dyno bed: vector4(%.3f, %.3f, %.3f, %.2f), a place for Config.Dyno; the car\'s wheelbase %.3f', at.x, at.y,
+        ground, heading, seat.wheelbase)
     notify('The dyno bed stands under the car: /whiplashdyno run for a run on it, /whiplashdyno bed off to take it away')
 end
 

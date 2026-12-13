@@ -31,16 +31,15 @@ local REAR_AXIS = -1.60                         -- where the rear drum is
 local CARRIAGE = { model = 'whip_dyno_carriage', from = 0.50, to = 2.10 }
 local SLACK = 0.05                              -- a tyre this far off a drum's axis still sits on its top
 
---- The shop's dynos, in the order they stand: each one's key, where Config.Dyno keeps its place and its facing, and
---- its screen's face. A face is a prop over the picture, under the stand's glass, at the stand's origin; its picture
---- is the render target named like it without 'face_' (whip_dyno_1), drawn on each frame (client/dyno_screen.lua).
---- One face to a place, so each screen shows its own. DynoBed.PLACE has the same by key. The keys and the Config
---- names (rwd, awd, fwd) are those of the first beds, one for each drive; every place stands the same bed now, and the
---- settings page calls them Dyno 1, 2 and 3. They stay as they are so saved places and settings keep their keys.
+--- The shop's dynos, in the order they stand: each one's key, the Config.Dyno setting that keeps its place and facing
+--- (a vector4: the middle of its bed, w the way a car on it faces; DynoBed.placeOf), and its screen's face. A face is a
+--- prop over the picture, under the stand's glass, at the stand's origin; its picture is the render target named like
+--- it without 'face_' (whip_dyno_1), drawn on each frame (client/dyno_screen.lua). One face to a place, so each screen
+--- shows its own. DynoBed.PLACE has the same by key.
 DynoBed.PLACES = {
-    { key = 'rwd', coords = 'RwdCoords', heading = 'RwdHeading', face = 'whip_dyno_face_1' },
-    { key = 'awd', coords = 'AwdCoords', heading = 'AwdHeading', face = 'whip_dyno_face_2' },
-    { key = 'fwd', coords = 'FwdCoords', heading = 'FwdHeading', face = 'whip_dyno_face_3' },
+    { key = 'dyno1', setting = 'Place1', face = 'whip_dyno_face_1' },
+    { key = 'dyno2', setting = 'Place2', face = 'whip_dyno_face_2' },
+    { key = 'dyno3', setting = 'Place3', face = 'whip_dyno_face_3' },
 }
 DynoBed.PLACE = {}
 DynoBed.KEYS = {}
@@ -56,6 +55,17 @@ DynoBed.CARRIAGE = CARRIAGE.model
 function DynoBed.faceOf(where)
     local p = where and DynoBed.PLACE[where]
     return p and p.face or DynoBed.PLACES[1].face
+end
+
+--- A dyno's place as Config.Dyno has it now: the middle of its bed and the way a car on it faces, or nil when its
+--- setting is not a place.
+---@param p table  one of DynoBed.PLACES
+---@return vector3|nil at, number heading
+function DynoBed.placeOf(p)
+    local d = type(Config.Dyno) == 'table' and Config.Dyno or {}
+    local v = p and d[p.setting]
+    if type(v) ~= 'vector4' then return nil, 0.0 end
+    return vector3(v.x, v.y, v.z), v.w
 end
 
 -- ============================================

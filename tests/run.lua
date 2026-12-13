@@ -284,40 +284,40 @@ test('tie', function()
 
     -- refused: someone at the wheel, a floor far from the place, a car on the next dyno
     driver = 3
-    local ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', tieLook)
+    local ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno1', tieLook)
     check(ok == false and why == 'Someone is at the wheel', 'refused with someone at the wheel: ' .. tostring(why))
     driver = nil
     local high = {}
     for k, v in pairs(tieLook) do high[k] = v end
     high.floor = 2.0
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', high)
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno1', high)
     check(ok == false, 'refused with the floor 2 m off: ' .. tostring(why))
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'awd', tieLook)
-    check(ok == false and why == 'There is no car on the dyno', 'a car on the rwd bed refused at awd: ' .. tostring(why))
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno2', tieLook)
+    check(ok == false and why == 'There is no car on the dyno', 'a car on dyno 1 refused at dyno 2: ' .. tostring(why))
     check(lastRope == 0, 'nothing made by the refusals')
 
     -- tied down: three straps made slack and taken in over 1.6 s
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', tieLook)
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno1', tieLook)
     check(ok == true, 'tie taken: ' .. tostring(why))
     check(lastRope == 3, 'three straps made')
     local slack = ropes[1] and ropes[1].length or 0
     check(#lengths == 3 and lengths[1].secs == 1.6 and lengths[1].length < slack, 'each strap taken in, over 1.6 s')
     check(lastTie() and lastTie().state == 'tying', 'tied: its state told')
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'rwd', tieLook)
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno1', tieLook)
     check(ok == false, 'refused twice: ' .. tostring(why))
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'awd', tieLook)
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 7 }, 'dyno2', tieLook)
     check(ok == false, 'the tied car refused on another dyno: ' .. tostring(why))
 
     -- a run on the tied car: never a wobble, whatever the dice; untied only once it is over
     H.dice = { 0.0, 0.0, 0.0, 0.0 }
-    on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'rwd', false)
-    on['whip_autos:server:dynoGo'](1, nil, 'rwd', figures, LOOK)
+    on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno1', false)
+    on['whip_autos:server:dynoGo'](1, nil, 'dyno1', figures, LOOK)
     check(lastRun() and lastRun().wobble == nil, 'a tied run: no wobble')
-    ok, why = on['whip_autos:dynoUntie'](2, nil, 'rwd')
+    ok, why = on['whip_autos:dynoUntie'](2, nil, 'dyno1')
     check(ok == false, 'untie refused mid-run: ' .. tostring(why))
-    on['whip_autos:server:dynoRelease'](1, nil, 'rwd', 100, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno1', 100, false)
     lengths = {}
-    ok = on['whip_autos:dynoUntie'](2, nil, 'rwd')
+    ok = on['whip_autos:dynoUntie'](2, nil, 'dyno1')
     check(ok == true, 'untie taken')
     check(#lengths == 3 and lengths[1].secs == 0.6, 'untie: let out over 0.6 s')
     check(lastTie() and lastTie().state == 'releasing', 'untie: releasing')
@@ -334,58 +334,58 @@ test('tie', function()
 
     -- not stopped: the runner is told once, and the step it says its car came off at is kept once
     H.sent = {}
-    local w = wobblingRun('rwd').wobble
+    local w = wobblingRun('dyno1').wobble
     check(w ~= nil and w.crash > w.from, 'a wobble picked')
     if not w then return end
     check(math.abs((w.crash - w.from) * Dyno.STEP - 1.2) < 0.02, ('wobble window %.2f s'):format((w.crash - w.from) * Dyno.STEP))
     H.advance(math.floor(w.crash * Dyno.STEP * 1000) + 600)
     local told = H.sentOf('whip_autos:client:dynoCrash')
-    check(#told == 1 and told[1].to == 1 and told[1].args[1] == 'rwd', 'crash: the runner told, once')
-    on['whip_autos:server:dynoCrashed'](1, nil, 'rwd', w.crash + 20)
+    check(#told == 1 and told[1].to == 1 and told[1].args[1] == 'dyno1', 'crash: the runner told, once')
+    on['whip_autos:server:dynoCrashed'](1, nil, 'dyno1', w.crash + 20)
     check(lastRun().crashStep == w.crash + 20, 'crash: its step kept')
-    on['whip_autos:server:dynoCrashed'](1, nil, 'rwd', w.crash + 90)
+    on['whip_autos:server:dynoCrashed'](1, nil, 'dyno1', w.crash + 90)
     check(lastRun().crashStep == w.crash + 20, 'crash: kept once')
-    on['whip_autos:server:dynoRelease'](1, nil, 'rwd', w.crash + 300, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno1', w.crash + 300, false)
 
     -- stopped by the button in time, the runner's cut heard only after the window: the press counts
     H.sent = {}
-    w = wobblingRun('awd').wobble
+    w = wobblingRun('dyno2').wobble
     H.advance(math.floor((w.from + 30) * Dyno.STEP * 1000))
-    on['whip_autos:server:dynoStop'](2, nil, 'awd')
+    on['whip_autos:server:dynoStop'](2, nil, 'dyno2')
     H.advance(math.floor((w.crash - w.from) * Dyno.STEP * 1000) + 200)
-    on['whip_autos:server:dynoCut'](1, nil, 'awd', w.crash + 40)
+    on['whip_autos:server:dynoCut'](1, nil, 'dyno2', w.crash + 40)
     H.advance(1500)
     check(#H.sentOf('whip_autos:client:dynoCrash') == 0 and lastRun().crashStep == nil, 'stopped by the button: no crash')
-    on['whip_autos:server:dynoRelease'](1, nil, 'awd', w.crash + 300, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno2', w.crash + 300, false)
 
     -- cut by its driver before the step: no crash
     H.sent = {}
-    w = wobblingRun('fwd').wobble
+    w = wobblingRun('dyno3').wobble
     H.advance(math.floor((w.crash - 10) * Dyno.STEP * 1000))
-    on['whip_autos:server:dynoCut'](1, nil, 'fwd', w.crash - 10)
+    on['whip_autos:server:dynoCut'](1, nil, 'dyno3', w.crash - 10)
     H.advance(2500)
     check(#H.sentOf('whip_autos:client:dynoCrash') == 0, 'cut in time: no crash')
-    on['whip_autos:server:dynoRelease'](1, nil, 'fwd', w.crash + 300, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno3', w.crash + 300, false)
 
     -- its runner never says: the server takes the wobble's step
     H.sent = {}
-    w = wobblingRun('rwd').wobble
+    w = wobblingRun('dyno1').wobble
     H.advance(math.floor(w.crash * Dyno.STEP * 1000) + 600 + 1600)
     check(lastRun().crashStep == w.crash, 'a silent runner: the crash taken at the wobble\'s step')
-    on['whip_autos:server:dynoRelease'](1, nil, 'rwd', w.crash + 300, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno1', w.crash + 300, false)
 
     -- a car on a run on one dyno cannot be tied on another
     H.dice = {}
-    on['whip_autos:dynoClaim'](1, nil, { vehicleId = 11 }, 'fwd', false)
+    on['whip_autos:dynoClaim'](1, nil, { vehicleId = 11 }, 'dyno3', false)
     H.carPos = vec(10, 0, 0.5)
-    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 11 }, 'awd', tieLook)
+    ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 11 }, 'dyno2', tieLook)
     check(ok == false and why == 'This car is on a run', 'a car on a run refused: ' .. tostring(why))
-    on['whip_autos:server:dynoRelease'](1, nil, 'fwd', 0, false)
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno3', 0, false)
 
     -- a tied car driven off its dyno: let go of
     H.carPos = vec(10, 0, 0.5)
-    on['whip_autos:dynoTie'](2, nil, { vehicleId = 9 }, 'awd', tieLook)
-    check(lastTie() ~= nil, 'tied at awd')
+    on['whip_autos:dynoTie'](2, nil, { vehicleId = 9 }, 'dyno2', tieLook)
+    check(lastTie() ~= nil, 'tied at dyno 2')
     H.carPos = vec(30, 0, 0.5)
     H.advance(2500)
     check(lastTie() == nil, 'a tied car gone from its dyno is let go of')
@@ -416,12 +416,12 @@ test('bill', function()
         local on = H.handlers
         local figures = Dyno.figures(CAR)
         stat, statOn, log = PowerNitrous.BOTTLE, true, {}
-        on['whip_autos:server:dynoSettings'](1, nil, 'rwd', false, 4000)
-        local claim = on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'rwd', false)
+        on['whip_autos:server:dynoSettings'](1, nil, 'dyno1', false, 4000)
+        local claim = on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno1', false)
         local seconds = PowerNitrous.BOTTLE / PowerNitrous.burnPerSec
         check(type(claim) == 'table' and math.abs(claim.bottle - seconds) < 1e-9,
             case.name .. (': the claim takes the bottle (%g s)'):format(seconds))
-        on['whip_autos:server:dynoGo'](1, nil, 'rwd', figures, LOOK)
+        on['whip_autos:server:dynoGo'](1, nil, 'dyno1', figures, LOOK)
 
         -- the game's own run, stepped as the rig steps it, to know its end and when the bottle is open
         local sim = Dyno.begin(Dyno.carOf(figures), claim)
@@ -441,7 +441,7 @@ test('bill', function()
             H.advance(250)
             lowest = math.min(lowest, stat)
             if cutStep and not cutSent and steps() >= cutStep + 200 then
-                on['whip_autos:server:dynoCut'](1, nil, 'rwd', cutStep)
+                on['whip_autos:server:dynoCut'](1, nil, 'dyno1', cutStep)
                 cutSent = true
             end
         end
@@ -449,7 +449,7 @@ test('bill', function()
         local f = Dyno.follow(Dyno.carOf(figures), claim, { toggles = {}, cutStep = cutStep })
         f.to(endStep)
         local burned = f.sim.finish().autoNitrous
-        on['whip_autos:server:dynoRelease'](1, nil, 'rwd', endStep, true)
+        on['whip_autos:server:dynoRelease'](1, nil, 'dyno1', endStep, true)
 
         check(#log > 2, case.name .. ': it drained while the run went')
         local want = PowerNitrous.BOTTLE - burned * PowerNitrous.burnPerSec
@@ -600,17 +600,17 @@ test('ecu', function()
     local turboCar = carOf(allCars()[5])
     turboCar.turbo = PowerTurbo.stage(PowerTurbo.psi)
     local fig7 = Dyno.figures(turboCar)
-    local ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'rwd', fig7)
+    local ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'dyno1', fig7)
     check(ok == false and why == 'This car has no ECU: fit one at Whiplash', 'open: no ECU, refused (' .. tostring(why) .. ')')
     data[7] = { [ECU_KEY] = Ecu.stock(), [TUNING_TURBO_KEY] = { psi = 20 } }
-    ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'awd', fig7)
+    ok, why = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'dyno2', fig7)
     check(ok == false and why == 'There is no car on the dyno', 'open: the car on another dyno, refused')
-    local got = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'rwd', fig7)
+    local got = on['whip_autos:ecuOpen'](1, nil, { vehicleId = 7 }, 'dyno1', fig7)
     check(type(got) == 'table' and got.can.fuel == true and got.can.turbo == true and got.tune.cam == 0
         and got.tune.boost == Ecu.notchOf(20), 'open: the tune, its boost where the turbo is, and what this car can tune')
-    ok, why = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'rwd', fig7)
+    ok, why = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'dyno1', fig7)
     check(ok == false and why == 'Someone is tuning the car on this dyno', 'open: a second tuner, refused')
-    ok, why = on['whip_autos:dynoClaim'](2, nil, { vehicleId = 7 }, 'rwd', true)
+    ok, why = on['whip_autos:dynoClaim'](2, nil, { vehicleId = 7 }, 'dyno1', true)
     check(ok == false, 'a run by someone else while it is tuned: refused (' .. tostring(why) .. ')')
     local watchedOpen = H.sentOf('whip_autos:client:ecuState')
     check(#watchedOpen == 1 and watchedOpen[1].to == 2 and watchedOpen[1].args[2].open == true,
@@ -618,12 +618,13 @@ test('ecu', function()
 
     -- with a cap on points: over it, refused and nothing written
     H.setConfig('Ecu', 'Points', 5)
-    ok, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { fuel = 10, boost = 10 })
+    ok, why = on['whip_autos:ecuSave'](1, nil, 'dyno1', { fuel = 10, boost = 10 })
     check(ok == false and writes == 0, 'save: over the cap, refused (' .. tostring(why) .. ')')
     H.setConfig('Ecu', 'Points', 0)
-    ok, why = on['whip_autos:ecuSave'](2, nil, 'rwd', { cam = 2 })
+    ok, why = on['whip_autos:ecuSave'](2, nil, 'dyno1', { cam = 2 })
     check(ok == false and why == 'You are not tuning this car', 'save: by someone not tuning, refused')
-    got, why = on['whip_autos:ecuSave'](1, nil, 'rwd', { ignition = 3, cam = -2, fuel = 10, boost = 10, nitrous = -5 })
+    got, why = on['whip_autos:ecuSave'](1, nil, 'dyno1',
+        { ignition = 3, cam = -2, fuel = 10, boost = 10, nitrous = -5 })
     local kept = data[7][ECU_KEY]
     check(got == true and writes == 1 and kept.ignition == 3 and kept.fuel == 10 and kept.boost == nil
         and data[7][TUNING_TURBO_KEY].psi == PowerTurbo.maxPsi,
@@ -642,11 +643,11 @@ test('ecu', function()
     -- what the program shows, passed on checked; closed: everyone shown it is told, and the dyno is free again
     H.sent = {}
     data[7][ECU_KEY] = Ecu.stock()
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { cursor = { 300, 200 }, focus = 'write', points = 3.2,
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { cursor = { 300, 200 }, focus = 'write', points = 3.2,
         changes = { { label = 'Peak power', text = '+12 hp (+4.0%)', tone = 'good' } }, labels = { boost = '20 psi' } })
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { cursor = { 9000, 200 } })
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { changes = { { label = 'x', text = 'y', tone = 'loud' } } })
-    on['whip_autos:server:ecuState'](2, nil, 'rwd', { focus = 'run' })
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { cursor = { 9000, 200 } })
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { changes = { { label = 'x', text = 'y', tone = 'loud' } } })
+    on['whip_autos:server:ecuState'](2, nil, 'dyno1', { focus = 'run' })
     local states = H.sentOf('whip_autos:client:ecuState')
     check(#states == 1 and states[1].args[2].focus == 'write' and states[1].args[2].points == 3.2
         and states[1].args[2].changes[1].tone == 'good' and states[1].args[2].labels == nil,
@@ -655,22 +656,22 @@ test('ecu', function()
     -- a watcher who walks out of range is told it closed, then shown nothing; back near, it is shown it whole again
     H.sent = {}
     H.playerPos[2] = vec(500, 0, 0.5)
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'reset' })
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'exit' })
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { focus = 'reset' })
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { focus = 'exit' })
     states = H.sentOf('whip_autos:client:ecuState')
     check(#states == 1 and states[1].to == 2 and states[1].args[2].open == false,
         'out of range: told it closed, then nothing (' .. #states .. ' sent)')
     H.sent = {}
     H.playerPos[2] = nil
-    on['whip_autos:server:ecuState'](1, nil, 'rwd', { focus = 'run' })
+    on['whip_autos:server:ecuState'](1, nil, 'dyno1', { focus = 'run' })
     states = H.sentOf('whip_autos:client:ecuState')
     check(#states == 2 and states[1].args[2].open == true and states[2].args[2].focus == 'run'
         and states[2].args[2].points == 3.2, 'back in range: shown how it opened, then everything since')
 
-    on['whip_autos:server:ecuClose'](1, nil, 'rwd')
+    on['whip_autos:server:ecuClose'](1, nil, 'dyno1')
     states = H.sentOf('whip_autos:client:ecuState')
     check(states[#states] and states[#states].args[2].open == false, 'close: the watchers told')
-    got = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'rwd', fig7)
+    got = on['whip_autos:ecuOpen'](2, nil, { vehicleId = 7 }, 'dyno1', fig7)
     check(type(got) == 'table', 'close: another player may tune it now')
 end)
 
@@ -681,7 +682,7 @@ end)
 test('screen', function()
     H.load(false)
     H.loadScreen()
-    DynoScreen.put(101, 'rwd', nil)
+    DynoScreen.put(101, 'dyno1', nil)
 
     --- The run on the page, put together from what it was told as html/dyno/screen.js puts it together.
     local function onPage()
@@ -708,19 +709,19 @@ test('screen', function()
         while not stop(run) and sim.step(false) do
             if run.count % 2 == 0 then
                 H.advance(17)
-                DynoScreen.live('rwd', run, false)
+                DynoScreen.live('dyno1', run, false)
             end
         end
     end
     local function starts(car, settings)
         local sim = Dyno.begin(car, settings)
-        DynoScreen.start('rwd', sim.run, car)
+        DynoScreen.start('dyno1', sim.run, car)
         return sim
     end
     --- The page has a run's whole trace so far, reading for reading.
     local function tracked(run, what)
         H.advance(200)
-        DynoScreen.live('rwd', run, false)
+        DynoScreen.live('dyno1', run, false)
         local s, tr = onPage(), run.trace
         local same = #s.points == tr.count
         for i = 1, same and tr.count or 0 do same = same and s.points[i][1] == math.floor(tr.rpm[i] + 0.5) end
@@ -750,7 +751,7 @@ test('screen', function()
     -- over: the page reads the model's curve and peaks
     while again.sim.step(false) do end
     local run = again.sim.finish()
-    DynoScreen.finish('rwd', run, true)
+    DynoScreen.finish('dyno1', run, true)
     local s = onPage()
     check(s.ended.finished == true and #s.points == #run.curve and s.peak.hp == Dyno.tenth(run.peak.hp.hp)
         and s.peak.tqRpm == run.peak.tq.rpm, 'a pull over: its curve and its peaks')
@@ -759,13 +760,13 @@ test('screen', function()
     sim = starts(car, { road = true })
     play(sim, function(r) return r.road[60] ~= nil end)
     H.advance(200)
-    DynoScreen.live('rwd', sim.run, false)
+    DynoScreen.live('dyno1', sim.run, false)
     s = onPage()
     local function secs(m) return math.floor(sim.run.road[m] * 100 + 0.5) / 100 end
     check(#s.marks == 3 and s.times[1] == secs(30) and s.times[2] == secs(60) and s.times[3] == false,
         'a road run: the marks reached so far')
     while sim.step(false) do end
-    DynoScreen.finish('rwd', sim.finish(), true)
+    DynoScreen.finish('dyno1', sim.finish(), true)
     s = onPage()
     check(#s.points == sim.run.trace.count and s.peak.times[2] == secs(60) and s.peak.top == Dyno.tenth(sim.run.road.top),
         'a road run over: its readings and its times')

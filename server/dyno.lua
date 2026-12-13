@@ -57,10 +57,7 @@ local lastId = 0
 --- A dyno's place as /whip has it now: where its bed stands and which way it faces, or nil.
 ---@return vector3|nil at, number heading
 local function placeOf(place)
-    local where, d = DynoBed.PLACE[place], type(Config.Dyno) == 'table' and Config.Dyno or {}
-    local at, heading = where and d[where.coords], where and tonumber(d[where.heading])
-    if type(at) ~= 'vector3' or not heading then return nil, 0.0 end
-    return at, heading
+    return DynoBed.placeOf(DynoBed.PLACE[place])
 end
 
 --- Where a car is now, or nil.

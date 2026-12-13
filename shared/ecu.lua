@@ -8,10 +8,9 @@
 --   * Fuel: every notch a slider that adds is to the right of the middle burns Config.Ecu.FuelPerNotch % more (the cam
 --     only moves torque: it burns none); the fuel mixture's lean side burns less (where fuel is used up: whip_fuel).
 -- The nitrous jet trades the other way: a bigger shot empties the bottle faster.
--- How far each slider goes is a setting (Config.Ecu, /whip → Settings → Autos → ECU tuning), read within its limits
--- on that page, and again whenever an admin changes one. Config.Ecu.Points can cap what a tune adds up to (each % of
--- peak power, peak torque, 0-60 and top speed: worked out with the dyno's model, shared/dyno.lua Dyno.tunePoints);
--- 0 is no cap.
+-- How far each slider goes is in config.lua (Config.Ecu), read within its row's limits (Ecu.rows). Config.Ecu.Points,
+-- also on /whip → Settings → Autos → Power, can cap what a tune adds up to (each % of peak power, peak torque, 0-60
+-- and top speed: worked out with the dyno's model, shared/dyno.lua Dyno.tunePoints); 0 is no cap.
 --
 -- The tune is the car's ECU_KEY data (whip_core VehicleData, written by server/ecu.lua): { v, ignition, cam, fuel,
 -- nitrous }, each a whole number from -STEPS to STEPS (0: as the car was). Fitted with every slider at 0. The boost
@@ -67,23 +66,17 @@ local finite = TuningFinite
 -- The settings
 -- ============================================
 
---- Each row is the setting on the /whip → Settings → Autos page (shared/settings.lua, ECU tuning: how far each slider
---- goes at its end, and what a tune costs) AND the limits its value is read within, as shared/power.lua's are.
+--- Each row is the limits a Config.Ecu value is read within, as shared/power.lua's are; config.lua says what each is.
+--- A row with a label is also on the /whip → Settings → Autos page (shared/settings.lua).
 Ecu.rows = {
-    { key = 'Ecu.Ignition', type = 'number', min = 0, max = 100, unit = '%', label = 'Ignition timing',
-      help = 'Advanced all the way: this much more torque through the low and middle revs, and as much less at the top. Retarded: the other way.' },
-    { key = 'Ecu.Cam', type = 'number', min = 0, max = 100, unit = '%', label = 'Cam timing',
-      help = 'Toward top-end power: this much more torque at the limiter and as much less low down. Toward low-end torque: the other way. Burns no more fuel either way.' },
-    { key = 'Ecu.Mixture', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel mixture: power',
-      help = 'Rich all the way: this much more torque everywhere. Lean: this much less.' },
-    { key = 'Ecu.LeanSave', type = 'number', min = 0, max = 90, unit = '%', label = 'Fuel mixture: lean saving',
-      help = 'Lean all the way: this much less fuel burned. Only with whip_fuel.' },
-    { key = 'Ecu.NitrousJet', type = 'number', min = 0, max = 90, unit = '%', label = 'Nitrous jet',
-      help = 'A big shot all the way: this much more nitrous torque, and the bottle empties as much faster. A small shot: less, and it lasts longer. The car keeps it with or without a bottle.' },
-    { key = 'Ecu.FuelPerNotch', type = 'number', min = 0, max = 100, unit = '%', label = 'Fuel a notch',
-      help = 'More fuel burned for every notch a slider is right of the middle (the cam timing aside: it only moves torque): 10 is 10% a notch, so a tune five notches up burns half as much again. Only with whip_fuel.' },
-    { key = 'Ecu.Points', type = 'number', min = 0, max = 200, label = 'Most points',
-      help = 'A cap on what a tune adds up to: every 1% it moves peak power, peak torque, 0-60 or top speed is a point, plus when better and minus when worse. 0: no cap, the sliders\' own trades and the fuel are the cost.' },
+    { key = 'Ecu.Ignition', min = 0, max = 100 },
+    { key = 'Ecu.Cam', min = 0, max = 100 },
+    { key = 'Ecu.Mixture', min = 0, max = 100 },
+    { key = 'Ecu.LeanSave', min = 0, max = 90 },
+    { key = 'Ecu.NitrousJet', min = 0, max = 90 },
+    { key = 'Ecu.FuelPerNotch', min = 0, max = 100 },
+    { key = 'Ecu.Points', type = 'number', min = 0, max = 200, label = 'ECU power cap',
+      help = 'The most a tune can gain, in points: 1 for each 1% of power, torque, 0-60 or top speed. 0: no cap.' },
 }
 local ROW = {}
 for _, r in ipairs(Ecu.rows) do ROW[r.key] = r end

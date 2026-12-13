@@ -40,10 +40,10 @@ end
 G.vec4 = G.vector4
 H.vec = vec
 
--- CfxLua's type() says 'vector3' of one (the server checks what a game sends with it)
+-- CfxLua's type() says 'vector3' or 'vector4' of one (the server checks what a game sends with it)
 local luaType = type
 G.type = function(v)
-    if getmetatable(v) == V then return 'vector3' end
+    if getmetatable(v) == V then return rawget(v, 'w') ~= nil and 'vector4' or 'vector3' end
     return luaType(v)
 end
 
@@ -208,8 +208,7 @@ function H.load(server)
     dofile(H.root .. '/shared/dyno_bed.lua')
     if not server then return end
     local d = Config.Dyno
-    d.RwdCoords, d.AwdCoords, d.FwdCoords = vec(0, 0, 0), vec(10, 0, 0), vec(20, 0, 0)
-    d.RwdHeading, d.AwdHeading, d.FwdHeading = 0.0, 0.0, 0.0
+    d.Place1, d.Place2, d.Place3 = vector4(0, 0, 0, 0), vector4(10, 0, 0, 0), vector4(20, 0, 0, 0)
     dofile(H.root .. '/server/dyno.lua')
     dofile(H.root .. '/server/ecu.lua')
     assert(#registered > 0, 'the server files registered nothing')

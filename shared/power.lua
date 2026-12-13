@@ -23,28 +23,9 @@ PowerClasses = {
 -- ============================================
 -- The turbo and nitrous settings
 -- ============================================
--- Each row below is the setting on the /whip → Settings → Autos page (shared/settings.lua) AND the
--- limits its value is read within. config.lua gives the defaults. A value there outside its row's
--- limits leaves the row off the page (whip_core prints which), so the reads below clamp it.
-
-local function shiftLossCross(get)
-    local least, most = tonumber(get('Turbo.ShiftLossMin')), tonumber(get('Turbo.ShiftLossMax'))
-    if least and most and most < least then return false, 'Gear change: the most boost lost is below the least' end
-    return true
-end
-
-local function spoolCross(get)
-    local fastest, slowest = tonumber(get('Turbo.SpoolFastest')), tonumber(get('Turbo.SpoolSlowest'))
-    if fastest and slowest and slowest < fastest then return false, 'The biggest turbo spools faster than the smallest' end
-    return true
-end
-
-local function psiCross(get)
-    local least, most, fitted = tonumber(get('Turbo.MinPsi')), tonumber(get('Turbo.MaxPsi')), tonumber(get('Turbo.Psi'))
-    if least and most and most < least then return false, 'The most boost is below the least' end
-    if fitted and least and most and (fitted < least or fitted > most) then return false, 'A fitted turbo\'s boost is outside the range' end
-    return true
-end
+-- Each row below is the limits a value is read within; config.lua gives the defaults and says what each is. A row
+-- with a label is also on the /whip → Settings → Autos page (shared/settings.lua). A value outside its row's limits
+-- leaves that row off the page (whip_core prints which), so the reads below clamp it.
 
 --- The turbo, sold at Whiplash on or off (priced by its Config.Toggles row, mod slot GTA_SLOT), fitted at
 --- Config.Turbo.Psi of full boost; an ECU's boost slider (shared/ecu.lua) moves it anywhere from MinPsi to MaxPsi.
@@ -65,22 +46,15 @@ PowerTurbo = {
     SETTLE_S = 1.0,       -- easing off (still on the throttle), the wastegate trims full boost to none in this long
     GTA_SLOT = 18,        -- GTA's own turbo part, a mod slot: on with any stage (client/catalogue.lua)
     rows = {
-        { key = 'Turbo.Psi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Fitted at', cross = psiCross,
-          help = 'The full boost a turbo makes when it is fitted at Whiplash. An ECU tunes it up or down from there.' },
-        { key = 'Turbo.MinPsi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Least boost', cross = psiCross,
-          help = 'The least full boost an ECU can tune a turbo down to.' },
-        { key = 'Turbo.MaxPsi', type = 'int', min = 1, max = 30, unit = 'psi', label = 'Most boost', cross = psiCross,
-          help = 'The most full boost an ECU can tune a turbo up to.' },
-        { key = 'Turbo.TorquePerPsi', type = 'number', min = 0, max = 0.1, unit = '×', label = 'Torque per psi',
-          help = 'Extra engine torque per psi of full boost: 0.03 is 3%, so a 15 psi turbo adds 45% and a 30 psi one 90%. 0: no extra torque; a turbo is then only GTA\'s own small turbo part and its sound.' },
-        { key = 'Turbo.SpoolFastest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, least boost', cross = spoolCross,
-          help = 'Seconds a turbo at the least boost takes from none to full, foot flat at the limiter. At idle revs it takes about six times as long.' },
-        { key = 'Turbo.SpoolSlowest', type = 'number', min = 0.3, max = 30, unit = 's', label = 'Spool time, most boost', cross = spoolCross,
-          help = 'The same at the most boost. The boosts between are spaced evenly.' },
-        { key = 'Turbo.ShiftLossMin', type = 'number', min = 0, max = 90, unit = '%', label = 'Gear change: least lost', cross = shiftLossCross,
-          help = 'Each gear change dumps a random share of the boost, between this and the most.' },
-        { key = 'Turbo.ShiftLossMax', type = 'number', min = 0, max = 90, unit = '%', label = 'Gear change: most lost', cross = shiftLossCross,
-          help = 'The most a gear change can dump, however long it takes.' },
+        { key = 'Turbo.Psi', min = 1, max = 30 },
+        { key = 'Turbo.MinPsi', min = 1, max = 30 },
+        { key = 'Turbo.MaxPsi', min = 1, max = 30 },
+        { key = 'Turbo.TorquePerPsi', type = 'number', min = 0, max = 0.1, unit = '×', label = 'Turbo strength',
+          help = 'Extra torque per psi: 0.033 is about 50% from a 15 psi turbo. 0: GTA\'s own small turbo only.' },
+        { key = 'Turbo.SpoolFastest', min = 0.3, max = 30 },
+        { key = 'Turbo.SpoolSlowest', min = 0.3, max = 30 },
+        { key = 'Turbo.ShiftLossMin', min = 0, max = 90 },
+        { key = 'Turbo.ShiftLossMax', min = 0, max = 90 },
     },
 }
 
@@ -104,12 +78,11 @@ end
 PowerNitrous = {
     BOTTLE = 100.0,   -- the 'nitro' stat in a full bottle (server/power/nitrous.lua registers it)
     rows = {
-        { key = 'Nitrous.Torque', type = 'number', min = 1, max = 10, unit = '×', label = 'Torque while boosting',
-          help = 'The engine\'s torque while the button is held: 3 is three times.' },
-        { key = 'Nitrous.BottleSeconds', type = 'number', min = 2, max = 120, unit = 's', label = 'Bottle lasts',
-          help = 'Seconds of boost in a full bottle.' },
-        { key = 'Nitrous.InstallSeconds', type = 'number', min = 1, max = 60, unit = 's', label = 'Time to fit',
-          help = 'How long fitting a bottle takes, sitting in the car.' },
+        { key = 'Nitrous.Torque', type = 'number', min = 1, max = 10, unit = '×', label = 'Nitrous strength',
+          help = 'Engine torque while boosting: 3 is three times.' },
+        { key = 'Nitrous.BottleSeconds', type = 'number', min = 2, max = 120, unit = 's',
+          label = 'Nitrous bottle lasts' },
+        { key = 'Nitrous.InstallSeconds', min = 1, max = 60 },
     },
 }
 
