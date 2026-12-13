@@ -98,6 +98,10 @@ the right mouse button to fly (WASD) and look, drag its arrows to move it and it
 controller the sticks fly, X brings it to where you look, the D-pad turns, raises and lowers it, A places it and B
 cancels. **Place** on a row moves that dyno the same way. Apply to keep them.
 
+A dyno's screen stand goes with it, in front of the bed. To put it somewhere else (up to 20 m away), press **Tab** (Y)
+while placing: the arrows move to the stand alone. **Tab** again goes back to the dyno, and **G** (LB) puts the stand
+back in front of it. The **Stand** column shows where a stand of its own is; empty means in front of its dyno.
+
 Three settings change every car on the server, police cars included. If players say cars feel slow, check these
 first:
 
