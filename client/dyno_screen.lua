@@ -55,11 +55,15 @@ local wantedAt = 0
 local still = nil
 --- The stands up: [prop] = { quad = its picture in the world (centre, right and up, nine numbers), key = its dyno,
 --- setFace = its bed's DynoBay.face (nil: a stand that wears none), face = the face model it wears, rt = that face's
---- render target, swapping = a face on its way, refused = [model] = when that face could not be made }.
+--- render target, swapping = a face on its way }.
 local stands = {}
 --- The render targets in use: [name] = { id, users }. Stands of one face model share one (the ready face's).
 local targets = {}
-local REFUSED_MS = 30000   -- a face that could not be made is not asked for again on that stand for this long
+local REFUSED_MS = 30000   -- a face model that could not be made is not asked for again, by any stand, for this long
+--- The face models that could not be made: [model] = when. The game may throw asking for one (a model whose
+--- archetype it does not have), so it is asked for once a while, not once a stand: a model not yet made is asked for
+--- by one stand (facesAsking), the others waiting for its answer.
+local facesRefused, facesMade, facesAsking = {}, {}, {}
 local lookNow = false      -- a stand just came up: hand out its face at the next frame, not the next look round
 --- What each dyno's screen was told: [key] = { start, finish = its run's start and end (JSON), told again to a browser
 --- made later; n = the run's number on the page, id = its server id (nil: this game's own, not yet known); run = the
@@ -237,7 +241,7 @@ local function paint(s, w, h, frame)
         -- the draw order and the screen's own target back are set once a frame (draw)
         SetTextRenderId(t.id)
         DrawSpriteUv(txd, tex, 0.5, 0.5, 1.0, 1.0, u0, v0, u1, v1, 0.0, 255, 255, 255, 255)
-    elseif cell and (s.key == sharpKey or not s.setFace or s.refused[DynoBed.FACES[cellNo]]) then
+    elseif cell and (s.key == sharpKey or not s.setFace or facesRefused[DynoBed.FACES[cellNo]]) then
         SetTextRenderId(screenId)      -- a stand drawn before this one may have left its face's target set
         local q = s.quad
         WorldQuad.draw(txd, tex, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], w, h, u0, v0, u1, v1, 255, 255, 255, 255)
@@ -247,14 +251,21 @@ end
 --- A stand put in `model`'s face (nil: none), in a thread: the model loads. Its target follows its face.
 local function swap(entity, s, model)
     s.swapping = true
+    local first = model ~= nil and not facesMade[model]
+    if first then facesAsking[model] = true end
     CreateThread(function()
         local made = s.setFace(model)
+        if first then
+            facesAsking[model] = nil
+            if made then lookNow = true end      -- the stands waiting for it put it on at the next frame
+        end
+        if model and made then facesMade[model] = true end
+        if model and not made then facesRefused[model] = GetGameTimer() end
         if stands[entity] ~= s then return end    -- the stand went meanwhile, its face with its bed
         if s.rt then untarget(s.rt) end
         s.rt = nil
         s.face = made and model or nil
         if made and model then s.rt = target(model) end
-        if model and not made then s.refused[model] = GetGameTimer() end
         s.swapping = false
     end)
 end
@@ -271,8 +282,9 @@ local function handOutFaces(near)
     local now = GetGameTimer()
     for entity, s in pairs(stands) do
         local model = live[entity] or DynoBed.READY_FACE
-        local refused = s.refused[model]
-        if s.setFace and not s.swapping and s.face ~= model and not (refused and now - refused < REFUSED_MS) then
+        local refused = facesRefused[model]
+        if s.setFace and not s.swapping and s.face ~= model and not facesAsking[model]
+            and not (refused and now - refused < REFUSED_MS) then
             swap(entity, s, model)
         end
     end
@@ -373,7 +385,7 @@ end
 function DynoScreen.put(entity, key, setFace)
     local old = stands[entity]
     if old and old.rt then untarget(old.rt) end
-    stands[entity] = { quad = quadOf(entity), key = key, setFace = setFace, refused = {} }
+    stands[entity] = { quad = quadOf(entity), key = key, setFace = setFace }
     lookNow = true
     makeStill()
     draw()

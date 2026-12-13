@@ -817,7 +817,7 @@ test('faces', function()
         return by
     end
 
-    H.advance(100)
+    H.advance(300)
     local all = true
     for e = 201, 205 do all = all and worn[e] == READY end
     check(all, 'faces: every stand with nothing to show wears the ready face')
@@ -853,6 +853,20 @@ test('faces', function()
 
     for e = 201, 205 do DynoScreen.take(e) end
     check(next(H.targets) == nil, 'faces: every render target given back with the last stand')
+
+    -- a face the game will not make (it may throw asking for it): asked for by one stand, not by each
+    H.loadScreen()
+    rawset(_G, 'CreateRuntimeTextureFromImage', function() return 1 end)
+    for i = 1, 5 do stand(i, false) end
+    local function asks()
+        local n = 0
+        for e = 201, 205 do n = n + asked[e] end
+        return n
+    end
+    H.advance(5000)
+    check(asks() == 1, ('faces: five stands, one ask for a face that cannot be made (%d)'):format(asks()))
+    H.advance(30000)
+    check(asks() == 2, ('faces: ... and one more a while later (%d)'):format(asks()))
 end)
 
 -- ============================================================================
