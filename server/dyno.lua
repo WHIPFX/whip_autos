@@ -35,16 +35,18 @@ local LET_DOWN_MS = 2000     -- a dropped game's car has changed hands by then
 local MAX_STEPS = math.floor(Dyno.MOST_S / Dyno.STEP) + 1
 local SLACK_STEPS = math.floor(2 / Dyno.STEP)       -- a game's step count may run this far ahead of this clock
 local MAX_TOGGLES = 400
+local MAX_REDOS = 20         -- a run's toggles heard after it was billed past them, at the most: each works it out anew
 
 --- [place] = everything about one of the shop's dynos, a record for each of DynoBed.KEYS (every event's `place` is
 --- one of them):
 ---   claim     who runs it now: { source = the game running it, vehicleId, at = os.time(), empty = nobody sits at the
----             car's wheel, settings = the run's (its dyno's as it claimed it: settingsFor) }; nil for nobody
+---             car's wheel, settings = the run's (its dyno's as it claimed it: settingsFor), started = its run has
+---             begun (one to a claim: onGo) }; nil for nobody
 ---   run       the run on it now, or its last: { id, source, netId, vehicleId, car = its figures, look, settings, at =
 ---             GetGameTimer() when its clock started, toggles = { { step, on } }, cutStep, endStep, finished, wobble (a
 ---             car not tied down: wobbleFor's), stopStep = this clock's step when someone at the dyno first pressed
----             stop, crashAsked, crashStep = the step the car came off the rollers, bill (startBill's) }. endStep is nil
----             while it runs
+---             stop, crashAsked, crashStep = the step the car came off the rollers, bill (startBill's), redos = the
+---             toggles heard after it was billed past them }. endStep is nil while it runs
 ---   tie       the car tied down on it (The straps, below); nil for none
 ---   settings  its settings, as whoever was last at it set them: { buildBoost, nosRpm (0: off), road (the road run in
 ---             place of the power pull) }. Kept while the server runs; a run takes them as it claims its dyno, so a
@@ -230,10 +232,15 @@ local function bottleTake(vehicleId, seconds)
     end
 end
 
+--- Has a run's own copy been worked out past `step` already?
+local function billedPast(r, step)
+    return r.bill ~= nil and r.bill.f.run.count >= step
+end
+
 --- A change to a run heard at `step` (a toggle, a cut, a crash): its own copy, if worked out past that step already,
 --- is worked out again from its start at the next bill (billTo).
 local function rebillFrom(r, step)
-    if r.bill and r.bill.f.run.count >= step then r.bill.redo = true end
+    if billedPast(r, step) then r.bill.redo = true end
 end
 
 --- What a run's auto nitrous has burned up to `upTo`, taken off the bottle less what was taken already. Its own copy
@@ -398,6 +405,8 @@ local function onClaim(source, _, v, place, empty)
         if inIgnition ~= true then return false, 'The key is not in the ignition' end
     elseif exports.whip_core:IsPlayerDrivingVehicle(source, v.vehicleId) ~= true then
         return false, 'Only the driver can run the dyno'
+    elseif not carOnDeck(place, v.vehicleId) then
+        return false, 'Drive onto the dyno first'
     end
     local c = holding(place)
     if c and c.source ~= source then return false, 'Someone else is using this dyno' end
@@ -410,6 +419,10 @@ local function onClaim(source, _, v, place, empty)
             endRun(other, nil, false)
         end
     end
+    -- this game's own claim here, never given back, and its run: ended first, so a new run is never put over one that
+    -- goes on (its nitrous never settled)
+    dynos[place].claim = nil
+    endRun(place, nil, false)
     local runSettings = settingsFor(place, v.vehicleId)
     dynos[place].claim = { source = source, vehicleId = v.vehicleId, at = os.time(), empty = empty == true,
                            settings = runSettings }
@@ -560,13 +573,16 @@ end
 -- A run, as the game running it tells it
 -- ============================================
 
---- 'whip_autos:server:dynoGo': the run has started its clock, on the car it was claimed with. A car not tied down
---- may wobble (wobbleFor): judged when its window is up.
+--- 'whip_autos:server:dynoGo': the run has started its clock, on the car it was claimed with: once a claim. A car not
+--- tied down may wobble (wobbleFor): judged when its window is up.
 local function onGo(source, _, place, figures, look)
     local c = holding(place)
     if not c or c.source ~= source then return false, 'You are not on this dyno' end
+    -- a run is begun once: its wobble is worked out once, and the run going is never put over
+    if c.started then return false, 'This run has started already' end
     figures, look = Dyno.checkFigures(figures), DynoBed.checkLook(look)
     if not figures or not look then return false, 'The dyno could not read this vehicle' end
+    c.started = true
     local def = exports.whip_core:GetVehicle(c.vehicleId)
     local wobble = nil
     if not tiedDown(place, c.vehicleId) then
@@ -603,15 +619,26 @@ local function ownRun(source, place)
 end
 
 --- 'whip_autos:server:dynoNitrous': the bottle opened or shut, from step `step` on. Quietly dropped when it is not
---- this game's run going: the run has ended, or the word came late.
+--- this game's run going: the run has ended, or the word came late. A game's steps only go on: a toggle before the
+--- last one's step is dropped, and one at the same step stands in for it (the model takes the last toggle at a step,
+--- Dyno.follow). One heard after the run was billed past it works the run out again: MAX_REDOS of those a run.
 local function onNitrous(source, _, place, step, on)
     local r = ownRun(source, place)
     if not r or #r.toggles >= MAX_TOGGLES then return end
     local last = r.toggles[#r.toggles]
     step = stepOf(r, step)
-    if last and step < last.step then step = last.step end
-    r.toggles[#r.toggles + 1] = { step = step, on = on }
-    rebillFrom(r, step)     -- heard after it was billed past
+    if last and (step < last.step or (step == last.step and on == last.on)) then return end
+    local redo = billedPast(r, step)
+    if redo then
+        if (r.redos or 0) >= MAX_REDOS then return end
+        r.redos = (r.redos or 0) + 1
+    end
+    if last and step == last.step then
+        last.on = on
+    else
+        r.toggles[#r.toggles + 1] = { step = step, on = on }
+    end
+    if redo then r.bill.redo = true end
     TriggerClientEvent('whip_autos:client:dynoNitrous', -1, place, step, on)
 end
 
@@ -763,7 +790,8 @@ Whip.register(function()
     Whip.core:SecureEvent('whip_autos:server:dynoRelease', {
         whileDead = true,          -- dying mid-run still gives the dyno back
         requirePlayer = false,     -- and so does logging out (the player is closing then)
-        rateLimit = 500, burst = 3,
+        -- a game leaving the dynos gives back every one it runs at once (client/dyno.lua stopAll)
+        rateLimit = 500, burst = DynoBed.MOST,
         params = {
             { 'place', 'enum', DynoBed.KEYS },
             { 'step', 'int', 0, MAX_STEPS },

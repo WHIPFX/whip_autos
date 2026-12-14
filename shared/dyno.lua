@@ -469,10 +469,11 @@ function Dyno.begin(car, settings)
                     local to = math.max(IDLE_R, speed / redlineIn(gear + 1))
                     r = shiftFrom + (to - shiftFrom) * (1.0 - (1.0 - x) * (1.0 - x))
                 else
-                    -- in gear: the revs are the roller's, but for first gear's clutch slipping away from rest
+                    -- in gear: the revs are the roller's, but for first gear's clutch slipping away from rest; never
+                    -- past the limiter
                     throttle = SPIN_THROTTLE
                     local bite = IDLE_R + (LAUNCH_R - IDLE_R) * math.min(1.0, phaseT / LAUNCH_SECONDS)
-                    r = math.max(speed / redlineIn(gear), gear == 1 and bite or IDLE_R)
+                    r = math.min(1.0, math.max(speed / redlineIn(gear), gear == 1 and bite or IDLE_R))
                 end
             elseif phase == HOLD then
                 throttle = LOSS_SHARE          -- just enough to hold the roller's speed
@@ -504,8 +505,10 @@ function Dyno.begin(car, settings)
                 if shiftT then
                     shiftT = shiftT + STEP
                     if shiftT >= SHIFT_SECONDS then gear, shiftT = gear + 1, nil end
-                elseif gear < top and r >= CRUISE_R * ratios[gear] / ratios[gear + 1] then
-                    shiftT, shiftFrom = 0.0, r      -- the next gear picks up at the cruise's revs from here
+                elseif gear < top and r >= math.min(1.0, CRUISE_R * ratios[gear] / ratios[gear + 1]) then
+                    -- the next gear picks up at the cruise's revs from here; a gap too wide for that changes up on the
+                    -- limiter
+                    shiftT, shiftFrom = 0.0, r
                 end
             elseif phase ~= BUILD then      -- building boost, the roller is braked: the revs stay
                 r = math.max(IDLE_R, math.min(1.0, r + (force - drag) / car.rollerKg / redline * STEP))

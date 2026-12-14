@@ -50,8 +50,13 @@ local function pressButton(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
     if DynoRig.busy(b.key) then
         if DynoRig.on(b.key) then
-            -- this game runs it; still being started, it cannot be stopped yet
-            if not DynoRig.cut(b.key) then ctx.refuse('The run is starting') end
+            -- this game runs it: cut short, unless it is stopped already (running down) or still being started (one
+            -- starting holds no car yet, and is not on the dyno's screen)
+            if not DynoRig.cut(b.key) then
+                local veh = DynoBay.carOn(b)
+                local held = (veh ~= nil and DynoRig.has(veh)) or DynoLive.busy(b.key)
+                ctx.refuse(held and 'The run is stopping' or 'The run is starting')
+            end
         elseif b.place then
             TriggerServerEvent('whip_autos:server:dynoStop', b.place)   -- another game runs it: the server asks it
         end

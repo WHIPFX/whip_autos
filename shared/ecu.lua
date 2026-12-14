@@ -59,6 +59,10 @@ local IGN_KNEE = 0.6
 -- loss from CAM_LOW down, the low end the other way. Most whip cars reach their top speed in top gear below the pivot
 -- and live above it through the gears, so the top end is quicker through the gears and the low end faster at the top.
 local CAM_PIVOT, CAM_LOW = 0.7, 0.3
+-- The least share of its torque a tune leaves the engine, anywhere in the revs (SetVehiclePower takes no 0)
+local LEAST_TORQUE = 0.05
+-- The most a tune multiplies the fuel burned by: whip_core takes a use rate up to 10 (SetVehicleStatUseRate)
+local MOST_FUEL_RATE = 10.0
 
 local finite = TuningFinite
 
@@ -67,11 +71,12 @@ local finite = TuningFinite
 -- ============================================
 
 --- Each row is the limits a Config.Ecu value is read within, as shared/power.lua's are; config.lua says what each is.
---- A row with a label is also on the /whip → Settings → Autos page (shared/settings.lua).
+--- A row with a label is also on the /whip → Settings → Autos page (shared/settings.lua). The torque sliders go to
+--- 50 % at the most: at 100 a slider's end would take every bit of the engine's torque somewhere in the revs.
 Ecu.rows = {
-    { key = 'Ecu.Ignition', min = 0, max = 100 },
-    { key = 'Ecu.Cam', min = 0, max = 100 },
-    { key = 'Ecu.Mixture', min = 0, max = 100 },
+    { key = 'Ecu.Ignition', min = 0, max = 50 },
+    { key = 'Ecu.Cam', min = 0, max = 50 },
+    { key = 'Ecu.Mixture', min = 0, max = 50 },
     { key = 'Ecu.LeanSave', min = 0, max = 90 },
     { key = 'Ecu.NitrousJet', min = 0, max = 90 },
     { key = 'Ecu.FuelPerNotch', min = 0, max = 100 },
@@ -234,8 +239,8 @@ end
 -- ============================================
 
 --- The engine's torque at GTA's revs `r` (0.2 idle .. 1.0 the limiter), as a share of its own: the ignition (low and
---- mid against the top), the cam (the top against the bottom) and the mixture (everywhere). What the driver's game
---- asks whip_core for (SetVehiclePower) and the dyno multiplies its push by.
+--- mid against the top), the cam (the top against the bottom) and the mixture (everywhere), never under LEAST_TORQUE.
+--- What the driver's game asks whip_core for (SetVehiclePower) and the dyno multiplies its push by.
 ---@param tune table|nil
 ---@param r number
 ---@return number
@@ -252,7 +257,7 @@ function Ecu.torque(tune, r)
             or -math.min(1.0, (CAM_PIVOT - r) / (CAM_PIVOT - CAM_LOW))
         m = m * (1.0 + share.Cam * c * tilt)
     end
-    return m
+    return math.max(LEAST_TORQUE, m)
 end
 
 --- The nitrous jet: the shot's extra torque, and how fast the bottle empties, as shares of whip's own (Config.Nitrous).
@@ -272,7 +277,8 @@ end
 
 --- How much fuel the car burns, as a share of what it would: Config.Ecu.FuelPerNotch % more for every notch of an
 --- `either` slider away from the middle and of the others to the right (the boost's from where the car's turbo is:
---- give `tune.boost`), and the fuel mixture's lean side less (the server asks whip_core for it).
+--- give `tune.boost`), and the fuel mixture's lean side less (the server asks whip_core for it), MOST_FUEL_RATE times
+--- at the most.
 ---@param tune table|nil
 ---@return number
 function Ecu.fuelRate(tune)
@@ -284,7 +290,7 @@ function Ecu.fuelRate(tune)
         if v and v > 0 then notches = notches + math.min(Ecu.STEPS, v) end
     end
     local lean = math.max(0.0, -x(tune, 'fuel'))
-    return math.max(0.0, (1.0 + per * notches) * (1.0 - share.LeanSave * lean))
+    return math.max(0.0, math.min(MOST_FUEL_RATE, (1.0 + per * notches) * (1.0 - share.LeanSave * lean)))
 end
 
 -- ============================================

@@ -115,6 +115,8 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 --- The tuning this player does, or nil.
 ---@type WhipAutosEcuSession|nil
 local s = nil
+--- An open waiting on the server: no second one meanwhile (its answer would take the tuner from the first).
+local opening = false
 local onPad = false
 AddEventHandler('whip_core:pad:deviceChanged', function(d) onPad = type(d) == 'table' and d.pad == true end)
 
@@ -588,13 +590,11 @@ local function ended(me)
     return nil
 end
 
---- Opens the program on the car on the stand's dyno. Answers true, or false and why. Waits on the server: from a thread
---- (the stand's option).
+--- DynoEcu.open's work, once it is the only open going.
 ---@async
 ---@param b table  the bed (DynoBay)
 ---@return boolean ok, string|nil why
-function DynoEcu.open(b)
-    if s then return false, 'You are tuning already' end
+local function openOn(b)
     if not b.place then return false, 'Only the shop\'s dynos tune an ECU' end
     if DynoRig.busy(b.key) then return false, 'Not while a run is going' end
     if IsPedInAnyVehicle(PlayerPedId(), true) then return false, 'Get out of the car first' end
@@ -614,8 +614,10 @@ function DynoEcu.open(b)
     if not vehicleId then return false, whyId or 'This vehicle cannot be tuned' end
     local got, whyOpen = Whip.core:Callback('whip_autos:ecuOpen', vehicleId, b.place, fig)
     if not got then return false, whyOpen or 'The ECU could not be opened' end
-    -- the world may have moved on while this waited
-    if s or b.gone or DynoBay.carOn(b) ~= veh then
+    -- the world may have moved on while this waited. A tuning this player has is never closed from here: the server
+    -- keeps one tuner a player, and it may be that one's.
+    if s then return false, 'You are tuning already' end
+    if b.gone or DynoBay.carOn(b) ~= veh then
         TriggerServerEvent('whip_autos:server:ecuClose', b.place)
         return false, 'The car left the dyno'
     end
@@ -686,9 +688,23 @@ function DynoEcu.open(b)
     return true
 end
 
---- Is this player tuning?
+--- Opens the program on the car on the stand's dyno. Answers true, or false and why. Waits on the server: from a thread
+--- (the stand's option). One at a time: a second press while the first waits is refused.
+---@async
+---@param b table  the bed (DynoBay)
+---@return boolean ok, string|nil why
+function DynoEcu.open(b)
+    if s or opening then return false, 'You are tuning already' end
+    opening = true
+    local ran, ok, why = pcall(openOn, b)
+    opening = false
+    if not ran then error(ok, 0) end      -- the guard let go, an error goes on to the caller
+    return ok, why
+end
+
+--- Is this player tuning, or opening the program?
 ---@return boolean
-function DynoEcu.active() return s ~= nil end
+function DynoEcu.active() return s ~= nil or opening end
 
 AddEventHandler('whip_core:player:died', function() exitMode(nil) end)
 AddEventHandler('whip_core:player:logout', function() exitMode(nil) end)

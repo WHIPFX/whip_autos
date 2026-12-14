@@ -2,14 +2,16 @@
 -- whip_autos — the ECU on the server: tuning on a dyno, and the fuel a tune burns
 -- ============================================
 -- A car's ECU (shared/ecu.lua) is fitted at Whiplash and tuned on a dyno's screen (client/dyno_ecu.lua) by anyone at
--- the dyno its car is on:
+-- the dyno its car is on, or only by its owner where Config.WhoCanModify keeps performance to owners (mayTune):
 --   * One tuner to a dyno (whip_autos:ecuOpen), let go when they close the program, die, log out or drop. The tuner is
 --     kept in the dyno's own record (server/dyno.lua, DynoServer.dyno), so while they tune the dyno's runs are theirs
 --     only, and nothing is opened or written while a run is going (DynoServer.busy).
 --   * The tune is written only when the tuner says so (whip_autos:ecuSave), each slider checked (Ecu.clean), with the
 --     boost slider as the car's turbo psi in the same write; with Config.Ecu.Points set, its points are worked out with
---     the dyno's model (Dyno.tunePoints) against it. The figures they are worked out from are the tuner's game's
---     reading of the car, as every run's are: whatever they say, a tune is bounded by its sliders.
+--     the dyno's model (Dyno.tunePoints) against it, a tune without the boost at the boost the turbo has. The figures
+--     they are worked out from are the tuner's game's reading of the car, as every run's are, with its turbo as the
+--     server knows it: whatever they say, a tune is bounded by its sliders, and figures the model cannot measure a
+--     tune against are refused as the program opens (measurable).
 --   * What the program shows goes to every game near the dyno (whip_autos:client:ecuState), so others watch it: a game
 --     that comes near is told how it opened first, then what has changed since; one that goes away is told it closed,
 --     and starts over when it comes back.
@@ -92,9 +94,36 @@ local function tuneOf(vehicleId, can)
     return clean
 end
 
+--- May this player tune the car, by Config.WhoCanModify? The ECU and the turbo are performance parts, so under
+--- 'ownerTuning' or 'owner' only the car's owner may (shared/shop.lua ShopMayChange, as the shop asks). Answers true,
+--- or false and why.
+---@param player table|nil  the handler's player sheet
+---@param def table|nil  the car (GetVehicle's)
+---@return boolean ok, string|nil why
+local function mayTune(player, def)
+    local owner = def and def.owner and def.owner.charId
+    if ShopMayChange(player and player.charId, owner) ~= 'all' then
+        return false, 'Only this car\'s owner can tune its ECU'
+    end
+    return true
+end
+
+--- Can the model tell what a tune does to this car? Its own summary (Dyno.summary) must have peak power and torque, a
+--- top speed and a 0-60: a tune's points are worked out against them, and against nothing every tune is 0.
+---@param f table  checked figures, the tune left off
+---@return boolean ok, string|nil why
+local function measurable(f)
+    local ok, own = pcall(Dyno.summary, Dyno.carOf(f))
+    if not ok or not (own.hp > 0.0 and own.tq > 0.0 and own.top > 0.0) then
+        return false, 'The dyno could not read this vehicle'
+    end
+    if not own.s60 then return false, 'This vehicle never reaches 60 mph: the dyno cannot tune it' end
+    return true
+end
+
 --- 'whip_autos:ecuOpen': this player tunes the car on `place`'s dyno. `figures` is their game's reading of it
 --- (Dyno.figures, its tune left off), for the points and for the games watching. Answers { tune, can, maxPoints }.
-local function onOpen(source, _, v, place, figures)
+local function onOpen(source, player, v, place, figures)
     local f = Dyno.checkFigures(figures)
     if not f then return false, 'The dyno could not read this vehicle' end
     f.ecu = nil
@@ -102,16 +131,23 @@ local function onOpen(source, _, v, place, figures)
     if t and t.source ~= source then return false, 'Someone is tuning the car on this dyno' end
     if DynoServer.busy(place) then return false, 'Not while a run is going' end
     if not DynoServer.onDeck(place, v.vehicleId) then return false, 'There is no car on the dyno' end
+    local def = exports.whip_core:GetVehicle(v.vehicleId)
+    local may, whyNot = mayTune(player, def)
+    if not may then return false, whyNot end
     local can = canOf(v.vehicleId)
     local tune = tuneOf(v.vehicleId, can)
     if not tune then return false, 'This car has no ECU: fit one at Whiplash' end
+    -- the untuned car is the fitted one: its turbo, if it has one, at the boost a turbo is fitted at (as the tuner's
+    -- game reads it), whatever the figures say
+    f.psi = can.turbo and PowerTurbo.psi + 0.0 or 0.0
+    local readable, whyUnread = measurable(f)
+    if not readable then return false, whyUnread end
     -- a tuner at another dyno lets it go
     for _, other in ipairs(DynoBed.KEYS) do
         local o = tunerAt(other)
         if o and o.source == source and other ~= place then closeAt(other) end
     end
     if t then closeAt(place) end      -- opened again: watchers start over
-    local def = exports.whip_core:GetVehicle(v.vehicleId)
     t = { source = source, vehicleId = v.vehicleId, figures = f, can = can, last = {}, seen = {} }
     t.open = { open = true, netId = def and def.netId or false, figures = f, can = can, maxPoints = Ecu.mostPoints(),
                values = tune }
@@ -127,17 +163,29 @@ local function onClose(source, _, place)
 end
 
 --- 'whip_autos:ecuSave': the tune written to the car's ECU, or why not. Answers true.
-local function onSave(source, _, place, tune)
+local function onSave(source, player, place, tune)
     local t = tunerAt(place)
     if not t or t.source ~= source then return false, 'You are not tuning this car' end
     if DynoServer.busy(place) then return false, 'Not while a run is going' end
     if not DynoServer.onDeck(place, t.vehicleId) then return false, 'The car is no longer on the dyno' end
-    if not tuneOf(t.vehicleId, t.can) then return false, 'This car has no ECU' end
+    -- asked again, not kept from the open: the car may have changed hands, or the rule in /whip, since
+    local def = exports.whip_core:GetVehicle(t.vehicleId)   -- a local first: nil arrives as no value
+    local may, whyNot = mayTune(player, def)
+    if not may then return false, whyNot end
+    local now = tuneOf(t.vehicleId, t.can)
+    if not now then return false, 'This car has no ECU' end
     local clean, why = Ecu.clean(tune, t.can)
     if not clean then return false, why end
     local most = Ecu.mostPoints()
     if most > 0 then
-        local points = Dyno.tunePoints(Dyno.carOf(t.figures), clean)
+        -- a tune without the boost leaves the turbo where it is: scored there, not at the boost it was fitted at
+        local scored = clean
+        if t.can.turbo and clean.boost == nil and now.boost ~= nil then
+            scored = {}
+            for k, val in pairs(clean) do scored[k] = val end
+            scored.boost = now.boost
+        end
+        local points = Dyno.tunePoints(Dyno.carOf(t.figures), scored)
         if points > most + 1e-6 then return false, ('Over the limit: %+.1f of %g points'):format(points, most) end
     end
     -- the tune, and the boost slider as the turbo's own psi, in one write
@@ -243,8 +291,9 @@ local function askRate(vehicleId, stat, rate)
     end
 end
 
---- What a car's tune burns, asked of whip_core: its fuel (every notch right of the middle, the boost's from where its
---- turbo is) and its nitrous (the jet). None without an ECU.
+--- What a car's tune burns, asked of whip_core: its fuel (Ecu.fuelRate: more for each notch of the ignition or cam
+--- timing either way and of the other sliders to the right, the boost's from where its turbo is; less for a lean
+--- mixture) and its nitrous (the jet). None without an ECU.
 local function askRates(vehicleId)
     local tune = tuneOf(vehicleId, nil)
     askRate(vehicleId, 'fuel', tune and Ecu.fuelRate(tune) or 1.0)
@@ -269,7 +318,7 @@ Whip.register(function()
     }, onClose)
 
     Whip.core:SecureCallback('whip_autos:ecuSave', {
-        rateLimit = 1000, burst = 2,
+        rateLimit = 2000,       -- one at a time: each works the tune out on the model twice (Dyno.tunePoints)
         near = DynoServer.atDyno(1),
         params = {
             { 'place', 'enum', DynoBed.KEYS },
