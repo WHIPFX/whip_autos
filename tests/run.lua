@@ -8,8 +8,16 @@
 --          and gets back what was billed past a stop heard late
 --   ecu    shared/ecu.lua's sliders and what a tune adds up to on the model (Dyno.summary), and server/ecu.lua: one
 --          tuner to a dyno, the tune checked and written, the points cap, what is passed on to the games near it
+--   limits shared/ecu.lua's fuel rate and torque at the sliders' ends; a two-gear car's spin up kept to its limiter
+--   claims server/dyno.lua: a driven claim only on the deck, one go a claim, a claim again ends the run first, the
+--          bottle's toggles never back in time and their re-billing capped
+--   tuner  server/ecu.lua: Config.WhoCanModify, a tune without the boost scored where the turbo is, the turbo counted
+--          whatever the figures say, figures the model cannot measure refused
 --   screen client/dyno_screen.lua: what its page is told of a run adds up to the run as the model has it, as it goes and
 --          once it is over, whenever the screen comes into view
+--   faces  client/dyno_screen.lua: each stand wears its cell's face or the ready one, never a live face with no browser
+--          on it (one coming up, made again at another size, or never up); faces that will not load asked for again
+--   prices shared/shop.lua: the turbo and the ECU at their own prices, never nothing for a price config.lua lacks
 -- lua54 tests/run.lua --record model   writes tests/dyno_expected.lua from the model as it is now: only after a change
 --                                       to the model's readings that is meant
 
@@ -340,9 +348,13 @@ test('tie', function()
     H.advance(800)
     check(lastTie() == nil and next(ropes) == nil, 'untie: the straps taken off')
 
+    --- The car moved onto a dyno's deck (the three stand 10 m apart along x).
+    local function onDeckOf(place) H.carPos = vec(({ dyno1 = 0, dyno2 = 10, dyno3 = 20 })[place], 0, 0.5) end
+
     --- An untied run that wobbles (a 1.2 s window, early in the drive), from claim to go: its info.
     local function wobblingRun(place)
         H.dice = { 0.1, 0.1, 0.1, 0.1 }
+        onDeckOf(place)
         on['whip_autos:dynoClaim'](1, nil, { vehicleId = 8 }, place, false)
         on['whip_autos:server:dynoGo'](1, nil, place, figures, LOOK)
         return lastRun()
@@ -392,6 +404,7 @@ test('tie', function()
 
     -- a car on a run on one dyno cannot be tied on another
     H.dice = {}
+    onDeckOf('dyno3')
     on['whip_autos:dynoClaim'](1, nil, { vehicleId = 11 }, 'dyno3', false)
     H.carPos = vec(10, 0, 0.5)
     ok, why = on['whip_autos:dynoTie'](2, nil, { vehicleId = 11 }, 'dyno2', tieLook)
@@ -692,6 +705,185 @@ test('ecu', function()
 end)
 
 -- ============================================================================
+-- limits: what a tune, a claim and a run's messages may do at their extremes
+-- ============================================================================
+
+test('limits', function()
+    H.load(false)
+
+    -- a tune's fuel rate stays within what whip_core takes (10 times); its torque stays above nothing at every
+    -- slider's end, the torque settings set past their rows
+    H.setConfig('Ecu', 'FuelPerNotch', 100)
+    check(Ecu.fuelRate({ ignition = 10, cam = 10, fuel = 10, boost = 10, nitrous = 10 }) == 10.0,
+        'fuel rate: 10 at the most')
+    for _, k in ipairs({ 'Ignition', 'Cam', 'Mixture' }) do H.setConfig('Ecu', k, 100) end
+    local least = math.huge
+    for _, i in ipairs({ -10, 10 }) do
+        for _, c in ipairs({ -10, 10 }) do
+            for _, f in ipairs({ -10, 10 }) do
+                for k = 0, 16 do
+                    least = math.min(least, Ecu.torque({ ignition = i, cam = c, fuel = f }, 0.2 + k * 0.05))
+                end
+            end
+        end
+    end
+    check(least >= 0.1, ('torque: above nothing at the sliders\' ends (%.3f at the least)'):format(least))
+
+    -- a car of two gears far apart: never past its limiter in the spin up, and on to its pull
+    local two = carOf(allCars()[1])
+    two.ratios = { 3.3333, 0.9 }
+    local sim = Dyno.begin(two, nil)
+    local most = 0.0
+    while sim.step(false) do
+        if sim.run.now.phase == Dyno.SPIN then most = math.max(most, sim.run.now.r) end
+    end
+    check(most <= 1.0 and sim.finish().peak ~= nil, ('two gears: the spin up at most %.3f of the limiter'):format(most))
+end)
+
+test('claims', function()
+    H.core = {
+        HasVehicleStat = function(_, _, name) return name == 'nitro' end,
+        GetVehicleStat = function(_, _, name) return name == 'nitro' and PowerNitrous.BOTTLE or nil end,
+        AddVehicleStat = function() return true end,
+        ClearVehicleStat = function() return true end,
+        GetVehicle = function() return { netId = 5 } end,
+        IsPlayerDrivingVehicle = function() return true end,
+        GetVehicleDriver = function() return 1 end,
+    }
+    H.rope = {}
+    H.load(true)
+    local on = H.handlers
+    local figures = Dyno.figures(CAR)
+    local function lastRun()
+        local l = H.sentOf('whip_autos:client:dynoRun')
+        return l[#l] and l[#l].args[2]
+    end
+
+    -- a driven claim: only with the car on that dyno's deck
+    local ok, why = on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno2', false)
+    check(ok == false and why == 'Drive onto the dyno first',
+        'a driven car off the deck: refused (' .. tostring(why) .. ')')
+
+    -- one run a claim: a second go is refused, and the run going stays
+    check(type(on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno1', false)) == 'table', 'claimed')
+    check(on['whip_autos:server:dynoGo'](1, nil, 'dyno1', figures, LOOK) == true, 'the run started')
+    local first = lastRun()
+    ok, why = on['whip_autos:server:dynoGo'](1, nil, 'dyno1', figures, LOOK)
+    check(ok == false and lastRun().id == first.id, 'a second go on one claim: refused (' .. tostring(why) .. ')')
+
+    -- claimed again by the same game: its run there is ended first, then a new one starts
+    H.advance(1000)
+    check(type(on['whip_autos:dynoClaim'](1, nil, { vehicleId = 7 }, 'dyno1', false)) == 'table', 'claimed again')
+    check(lastRun().id == first.id and lastRun().endStep ~= nil, 'claimed again: the run going ended first')
+    check(on['whip_autos:server:dynoGo'](1, nil, 'dyno1', figures, LOOK) == true and lastRun().id ~= first.id,
+        'claimed again: a new run')
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno1', 0, false)
+
+    -- the bottle's toggles on a billed run: none back in time, a repeat dropped, and the run worked out again
+    -- MAX_REDOS (20) times at the most for toggles heard after it was billed past them
+    H.carPos = vec(10, 0, 0.5)
+    on['whip_autos:server:dynoSettings'](1, nil, 'dyno2', false, 4000)
+    on['whip_autos:dynoClaim'](1, nil, { vehicleId = 8 }, 'dyno2', false)
+    -- every working out of the run counted (set through rawset: a stand-in, not the model's own)
+    local follows, follow = 0, Dyno.follow
+    rawset(Dyno, 'follow', function(...)
+        follows = follows + 1
+        return follow(...)
+    end)
+    on['whip_autos:server:dynoGo'](1, nil, 'dyno2', figures, LOOK)
+    H.advance(3000)
+    local billed = follows
+    local function passedOn() return #H.sentOf('whip_autos:client:dynoNitrous') end
+    on['whip_autos:server:dynoNitrous'](1, nil, 'dyno2', 100, true)
+    on['whip_autos:server:dynoNitrous'](1, nil, 'dyno2', 100, true)
+    on['whip_autos:server:dynoNitrous'](1, nil, 'dyno2', 50, false)
+    check(passedOn() == 1, ('toggles: a repeat and one back in time dropped (%d passed on)'):format(passedOn()))
+    for i = 1, 60 do
+        on['whip_autos:server:dynoNitrous'](1, nil, 'dyno2', 100, i % 2 == 0)
+        H.advance(250)
+    end
+    rawset(Dyno, 'follow', follow)
+    check(follows - billed <= 20 and passedOn() == 20,
+        ('toggles: worked out again %d times, %d passed on'):format(follows - billed, passedOn()))
+    on['whip_autos:server:dynoRelease'](1, nil, 'dyno2', 0, false)
+end)
+
+test('tuner', function()
+    local data, writes, owner = {}, 0, nil
+    H.core = {
+        GetVehicleData = function(_, id, key) return data[id] and data[id][key] end,
+        SetVehicleData = function(_, id, values)
+            writes = writes + 1
+            for k, v in pairs(values) do data[id][k] = v end
+            return true
+        end,
+        GetVehicleStat = function(_, _, name) return name == 'fuel' and 80.0 or nil end,
+        GetVehicle = function() return { netId = 5, owner = owner and { charId = owner } or nil } end,
+        GetVehicleDriver = function() return nil end,
+        IsPlayerDrivingVehicle = function() return false end,
+        HasVehicleStat = function() return false end,
+        SetVehicleStatUseRate = function() return true end,
+        ClearVehicleStatUseRate = function() return true end,
+    }
+    H.rope = {}
+    H.load(true)
+    local on = H.handlers
+    local turboCar = carOf(allCars()[5])
+    turboCar.turbo = PowerTurbo.stage(PowerTurbo.psi)
+    local fig = Dyno.figures(turboCar)
+    data[7] = { [ECU_KEY] = Ecu.stock(), [TUNING_TURBO_KEY] = { psi = PowerTurbo.psi } }
+    local me, them = { charId = 1 }, { charId = 50 }
+
+    -- Config.WhoCanModify 'ownerTuning': only the car's owner tunes it, opening and writing alike
+    Config.WhoCanModify, owner = 'ownerTuning', 50
+    local ok, why = on['whip_autos:ecuOpen'](1, me, { vehicleId = 7 }, 'dyno1', fig)
+    check(ok == false and why == 'Only this car\'s owner can tune its ECU', 'owners only: another refused the open ('
+        .. tostring(why) .. ')')
+    check(type(on['whip_autos:ecuOpen'](1, them, { vehicleId = 7 }, 'dyno1', fig)) == 'table',
+        'owners only: its owner opens')
+    owner = 99      -- sold while the program is open
+    ok, why = on['whip_autos:ecuSave'](1, them, 'dyno1', { cam = 2 })
+    check(ok == false and writes == 0, 'owners only: no write once it is someone else\'s (' .. tostring(why) .. ')')
+    Config.WhoCanModify, owner = 'owner', nil
+    check(on['whip_autos:ecuSave'](1, me, 'dyno1', { cam = 2 }) == true and writes == 1, 'a car nobody owns: anyone\'s')
+    Config.WhoCanModify = 'anyone'
+
+    -- with a cap: a tune without the boost is scored with the turbo where it is, not where it was fitted
+    data[7][TUNING_TURBO_KEY] = { psi = PowerTurbo.maxPsi }
+    local turned = Dyno.tunePoints(Dyno.carOf(fig), { boost = Ecu.STEPS })
+    H.setConfig('Ecu', 'Points', turned / 2)
+    writes = 0
+    ok, why = on['whip_autos:ecuSave'](1, me, 'dyno1', { cam = 0 })
+    check(turned > 2 and ok == false and writes == 0,
+        ('the boost left out: scored at the turbo\'s %+.1f points (%s)'):format(turned, tostring(why)))
+    ok, why = on['whip_autos:ecuSave'](1, me, 'dyno1', { cam = 0, boost = 0 })
+    check(ok == true and data[7][TUNING_TURBO_KEY].psi == PowerTurbo.psi, 'the boost back to the middle: written ('
+        .. tostring(why) .. ')')
+
+    -- figures that say the car has no turbo: its turbo counts all the same
+    on['whip_autos:server:ecuClose'](1, nil, 'dyno1')
+    local noTurbo = Dyno.figures(turboCar)
+    noTurbo.psi = 0.0
+    check(type(on['whip_autos:ecuOpen'](1, me, { vehicleId = 7 }, 'dyno1', noTurbo)) == 'table',
+        'opened, no turbo said')
+    ok, why = on['whip_autos:ecuSave'](1, me, 'dyno1', { boost = Ecu.STEPS })
+    check(ok == false, 'no turbo said: the boost still counts (' .. tostring(why) .. ')')
+    H.setConfig('Ecu', 'Points', 0)
+    on['whip_autos:server:ecuClose'](1, nil, 'dyno1')
+
+    -- figures the model cannot measure a tune against: refused as the program opens
+    local dead = Dyno.figures(turboCar)
+    dead.force = 0.001
+    ok, why = on['whip_autos:ecuOpen'](1, me, { vehicleId = 7 }, 'dyno1', dead)
+    check(ok == false and why == 'The dyno could not read this vehicle', 'no power: refused (' .. tostring(why) .. ')')
+    local slow = Dyno.figures(turboCar)
+    slow.flatVel, slow.gearFlatVel = 50.0, 50.0
+    ok, why = on['whip_autos:ecuOpen'](1, me, { vehicleId = 7 }, 'dyno1', slow)
+    check(ok == false and tostring(why):find('60 mph', 1, true) ~= nil,
+        'never reaches 60: refused (' .. tostring(why) .. ')')
+end)
+
+-- ============================================================================
 -- screen
 -- ============================================================================
 
@@ -820,27 +1012,58 @@ test('faces', function()
     check(H.dictHeld and H.swaps.whip_dyno_ready == 'whip_dyno_still' and H.swaps.whip_dyno_live == nil,
         'faces: the ready texture is the still; no browser, no live swap')
 
-    -- runs on dyno2 and dyno4: the nearer takes the full-size cell's face, the other a half-size one's
+    --- Is a stand wearing a live face with no browser's page on the live faces (their own texture: black)?
+    local function black()
+        if H.liveDui() then return false end
+        for e = 201, 205 do
+            for _, f in ipairs(FACE) do
+                if worn[e] == f then return true end
+            end
+        end
+        return false
+    end
+    --- The clock moved on `ms` a step at a time: true when no stand was black at any step and no browser went while
+    --- its page was on the faces.
+    local function neverBlack(ms)
+        local seen, gone = false, H.goneOnFaces
+        for _ = 1, ms // 50 do
+            H.advance(50)
+            seen = seen or black()
+        end
+        return not seen and H.goneOnFaces == gone
+    end
+
+    -- runs on dyno2 and dyno4: the nearer takes the full-size cell's face, the other a half-size one's, each the ready
+    -- face until the browser is shown
     local car = carOf(allCars()[5])
     DynoScreen.start('dyno2', Dyno.begin(car).run, car)
     DynoScreen.start('dyno4', Dyno.begin(car).run, car)
-    H.advance(600)
+    check(neverBlack(1500), 'faces: no stand black while the browser comes up')
     check(worn[202] == FACE[1] and worn[204] == FACE[2] and worn[201] == READY and worn[203] == READY
         and worn[205] == READY, 'faces: a stand with a run wears its cell\'s face, the rest the ready face')
-    check(H.swaps.whip_dyno_live == 'whip_dyno_dui', 'faces: the live texture is the browser once it is up')
+    check(H.swaps.whip_dyno_live == 'whip_dyno_dui' and H.liveDui() == 1,
+        'faces: the live texture is the browser once it is shown')
 
     -- the player walks to dyno4: it takes the full-size cell, and the faces change hands
     H.playerPos[1] = vec(8, 0, 0)
     H.advance(600)
     check(worn[204] == FACE[1] and worn[202] == FACE[2], 'faces: the faces follow the cells')
 
-    -- up close the browser is made again, bigger: its swap goes with the old one and comes back with the new
+    -- up close the browser is made again, bigger: the one on the faces stays there until the new one is shown
     DynoScreen.sharp('dyno4')
-    check(H.swaps.whip_dyno_live == nil, 'faces: the live swap taken back before its browser goes')
-    H.advance(300)
-    check(H.swaps.whip_dyno_live == 'whip_dyno_dui', 'faces: ... and made again on the new one')
+    check(H.liveDui() == 1 and H.duis[2], 'faces: the browser on the faces stays while a bigger one comes up')
+    check(neverBlack(1500) and H.liveDui() == 2 and not H.duis[1] and worn[204] == FACE[1],
+        'faces: ... and goes once the bigger one is on the faces, no stand black meanwhile')
+    -- back before the smaller one is up: the bigger one, still on the faces, is the browser again
     DynoScreen.sharp(nil)
-    H.advance(300)
+    DynoScreen.sharp('dyno4')
+    check(H.liveDui() == 2 and not H.duis[3] and neverBlack(1500) and H.liveDui() == 2,
+        'faces: back to the size on the faces: that browser stays, the new one goes')
+    -- a smaller one that never comes up: the bigger one stays on the faces
+    H.duiDown[4] = true
+    DynoScreen.sharp(nil)
+    check(neverBlack(6000) and H.liveDui() == 2 and not H.duis[4],
+        'faces: a browser that never comes up leaves the one on the faces')
 
     -- a stand whose ready face did not load in time is not asked again for a while
     DynoScreen.take(205)
@@ -867,6 +1090,132 @@ test('faces', function()
     check(asks() == 1, ('faces: five stands, one ask for a face the game refuses (%d)'):format(asks()))
     H.advance(60000)
     check(asks() == 1, ('faces: ... and never again (%d)'):format(asks()))
+end)
+
+-- ============================================================================
+-- live
+-- ============================================================================
+
+test('live', function()
+    H.load(false)
+    H.loadScreen()
+    DynoScreen.put(101, 'dyno1', nil)
+
+    -- client/dyno_hold.lua and client/dyno_live.lua, the game and the files they lean on stood in for (put back as
+    -- they were at the end)
+    local saved = {}
+    local function stub(name, v)
+        if not saved[name] then saved[name] = { v = rawget(_G, name) } end
+        rawset(_G, name, v)
+    end
+    local events, stood, gone = {}, {}, {}
+    local gravity, flamesOn, ended, lit = {}, {}, {}, false
+    local bed = { at = vec(0, 0, 0), heading = 0.0, key = 'dyno1' }
+    stub('RegisterNetEvent', function(name, fn) events[name] = fn end)
+    stub('GetPlayerServerId', function() return 1 end)
+    stub('PlayerId', function() return 0 end)
+    stub('NetworkDoesNetworkIdExist', function(id) return id == 42 end)    -- the other game's car, 99 here
+    stub('AutosDrivenCar', function() return nil end)
+    stub('SetVehicleGravity', function(veh, on) gravity[veh] = on end)
+    stub('NitrousFlames', function(veh, _, on)
+        flamesOn[veh] = on or nil
+        lit = lit or on
+    end)
+    stub('TuningRideDropOf', function() return 0.0 end)
+    for _, name in ipairs({ 'SetVehicleCurrentRpm', 'SetEntityCoordsNoOffset', 'SetEntityRotation', 'SetEntityVelocity',
+                            'SetEntityAngularVelocity', 'ActivatePhysics', 'TuningRideDrop', 'TuningRideKeep' }) do
+        stub(name, function() end)
+    end
+    local partsRun = function(...) end
+    stub('DynoParts', { run = function(...) return partsRun(...) end,
+                        ended = function(_, whole) ended[#ended + 1] = whole end })
+    stub('DynoBay', { onStood = function(fn) stood[#stood + 1] = fn end, onGone = function(fn) gone[#gone + 1] = fn end,
+                      byKey = function(key) return key == 'dyno1' and bed or nil end,
+                      arrange = function() end, turn = function() end, grip = function() end })
+    stub('DynoWheels', { FORWARD = -1.0, frame = function() end, driven = function() return {} end,
+                         spin = function() end, stop = function() end })
+    stub('DynoRig', { wobble = function() end })
+    rawset(Whip, 'ready', function() return false end)      -- no character: nothing fetched from the server
+    dofile(H.root .. '/client/dyno_hold.lua')
+    dofile(H.root .. '/client/dyno_live.lua')
+    local dynoRun = events['whip_autos:client:dynoRun']
+
+    check(DynoHold.carOf(nil) == nil and DynoHold.carOf(0) == nil and DynoHold.carOf(7) == nil
+        and DynoHold.carOf(42) == 99, 'live: a car by its network id, only one this game has')
+
+    --- The highest run number the page was told a start of.
+    local function lastStart()
+        local n = 0
+        for _, m in ipairs(H.page) do
+            if m.type == 'start' then n = math.max(n, m.n) end
+        end
+        return n
+    end
+
+    -- this game's own run: begun on its screen with no id, the server's id heard after, played to its end and kept
+    local car = carOf(allCars()[5])
+    car.nitrous = 3.0
+    local fig = Dyno.figures(car)
+    local look = { tyre = 40.0, spin = 1, drums = { -1.6, 1.3 }, carriage = 1.3, turns = { true, false }, fan = 0.0,
+                   held = { x = 0.0, y = 0.0, z = 0.0, pitch = 0.0, ride = 0.0 } }
+    local follow = Dyno.follow(Dyno.carOf(fig), nil, { toggles = {} })
+    DynoLive.own('dyno1', follow.run, Dyno.carOf(fig), look, 77)
+    H.advance(1500)      -- the screens' browser up, and told
+    dynoRun('dyno1', { id = 7, by = 1, car = fig, look = look, ago = 0, toggles = {} })
+    while follow.to(follow.run.count + 1) do end
+    follow.sim.finish()
+    DynoLive.ownEnd('dyno1', follow.run, true)
+    dynoRun('dyno1', { id = 7, by = 1, car = fig, look = look, ago = 0, toggles = {}, endStep = follow.run.count,
+                       finished = true })
+    check(lastStart() == 1 and DynoScreen.ended('dyno1', 7), 'live: this game\'s own run over, its screen has its id')
+
+    -- the player walks away from the dynos and back: their beds stood again
+    for _, fn in ipairs(gone) do fn() end
+    for _, fn in ipairs(stood) do fn(nil) end
+    H.advance(500)
+    check(lastStart() == 1 and DynoScreen.ended('dyno1', 7) and ended[#ended] == true,
+        ('live: shown again, the own run is only set on its bed, not begun on its screen again (%d starts)')
+            :format(lastStart()))
+
+    -- another game's run, its car held here, whose showing throws once its bottle is open: its car let go of, the
+    -- flames out, the bed's parts ended, and it is not shown on
+    local armed, thrown = false, 0
+    partsRun = function(_, run)
+        if armed then
+            thrown = thrown + 1
+            error('a part broke')
+        end
+        if run.now.nitrous then armed = true end
+    end
+    dynoRun('dyno1', { id = 8, by = 2, car = fig, look = look, ago = 0, toggles = { { step = 1, on = true } },
+                       netId = 42 })
+    H.advance(20000)
+    check(lit and thrown == 1, ('live: the other game\'s car held and its flames lit, then its showing threw (%s, %d)')
+        :format(tostring(lit), thrown))
+    check(gravity[99] == true and flamesOn[99] == nil and ended[#ended] == false,
+        'live: a run that throws as it is shown is let go of: its car\'s weight back, the flames out, the parts ended')
+
+    for name, s in pairs(saved) do rawset(_G, name, s.v) end
+    rawset(Whip, 'ready', nil)
+end)
+
+-- ============================================================================
+-- prices
+-- ============================================================================
+
+test('prices', function()
+    H.load(false)
+    local turbo, ecu = ShopDataPart(PowerTurbo.GTA_SLOT), ShopDataPart('ecu')
+    -- a Toggles list saved with the Turbo row at nothing (whip_core keeps a row's id and name)
+    Config.Toggles[1] = { id = PowerTurbo.GTA_SLOT, name = 'Turbo', price = 0 }
+    Config.Turbo.Price = 18000
+    check(turbo.row().price == 18000, 'prices: the turbo is sold at its own price, never its Toggles row\'s')
+    -- a config.lua with neither price
+    Config.Turbo.Price, Config.Ecu.Price = nil, nil
+    local t, e = turbo.row().price, ecu.row().price
+    check(t == 20000 and e == 25000, ('prices: a missing price is config.lua\'s default, not free (%d, %d)'):format(t, e))
+    Config.Turbo.Price = 12.5e9
+    check(turbo.row().price == 10000000, 'prices: a price past the page\'s limit is read as the limit')
 end)
 
 -- ============================================================================

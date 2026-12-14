@@ -239,31 +239,54 @@ end
 H.page = {}
 
 --- The faces' textures as the game was asked to swap them ([texture] = the runtime dictionary swapped in, nil once
---- taken back), and whether the faces' dictionary is held.
-H.swaps, H.dictHeld = {}, false
+--- taken back; H.swapTex the runtime texture in it), and whether the faces' dictionary is held.
+H.swaps, H.swapTex, H.dictHeld = {}, {}, false
 
---- The game as client/dyno_screen.lua asks it: one browser, up at once.
+--- The browsers: numbered from 1 as they are made, in H.duis until destroyed; one in H.duiDown never comes up.
+--- H.pageOf[runtime texture] = the browser drawn into it. H.goneOnFaces counts the browsers destroyed while their page
+--- was still on the live faces (which then show black).
+H.duis, H.duiDown, H.pageOf, H.goneOnFaces = {}, {}, {}, 0
+local duiCount = 0
+
+--- The browser whose page the live faces show now, or nil: no live swap, or its browser is gone.
+function H.liveDui()
+    local id = H.swaps.whip_dyno_live and H.pageOf[H.swapTex.whip_dyno_live]
+    return id and H.duis[id] and id or nil
+end
+
+--- The game as client/dyno_screen.lua asks it: browsers up at once, unless told otherwise.
 local screenGame = {
     json = { encode = encode },
     GetCurrentResourceName = function() return 'whip_autos' end,
-    CreateDui = function() return 1 end, IsDuiAvailable = function() return true end,
+    CreateDui = function()
+        duiCount = duiCount + 1
+        H.duis[duiCount] = true
+        return duiCount
+    end,
+    IsDuiAvailable = function(id) return H.duis[id] == true and not H.duiDown[id] end,
+    DestroyDui = function(id)
+        if H.liveDui() == id then H.goneOnFaces = H.goneOnFaces + 1 end
+        H.duis[id] = nil
+    end,
+    GetDuiHandle = function(id) return id end,
+    CreateRuntimeTextureFromDuiHandle = function(_, name, handle) H.pageOf[name] = handle end,
     SendDuiMessage = function(_, s) H.page[#H.page + 1] = decode(s) end,
     GetEntityMatrix = function() return vec(0, 1, 0), vec(1, 0, 0), vec(0, 0, 1), vec(0, 0, 0) end,
     PlayerPedId = function() return 1 end,
     WhipCost = { start = function() end, stop = function() end },
-    AddReplaceTexture = function(_, tex, runtime) H.swaps[tex] = runtime end,
-    RemoveReplaceTexture = function(_, tex) H.swaps[tex] = nil end,
+    AddReplaceTexture = function(_, tex, runtime, runtimeTex) H.swaps[tex], H.swapTex[tex] = runtime, runtimeTex end,
+    RemoveReplaceTexture = function(_, tex) H.swaps[tex], H.swapTex[tex] = nil, nil end,
     SetStreamedTextureDictAsNoLongerNeeded = function() H.dictHeld = false end,
 }
-for _, name in ipairs({ 'DestroyDui', 'GetDuiHandle', 'CreateRuntimeTxd', 'CreateRuntimeTextureFromDuiHandle',
-                        'CreateRuntimeTextureFromImage' }) do
+for _, name in ipairs({ 'CreateRuntimeTxd', 'CreateRuntimeTextureFromImage' }) do
     screenGame[name] = function() end
 end
 
 --- A fresh copy of client/dyno_screen.lua, after H.load. Player 1 looks at its stands.
 function H.loadScreen()
     for k, v in pairs(screenGame) do rawset(_G, k, v) end
-    H.page, H.swaps, H.dictHeld = {}, {}, false
+    H.page, H.swaps, H.swapTex, H.dictHeld = {}, {}, {}, false
+    H.duis, H.duiDown, H.pageOf, H.goneOnFaces, duiCount = {}, {}, {}, 0, 0
     H.core.LoadTextureDict = function() H.dictHeld = true return true end   -- the faces' dictionary
     dofile(H.root .. '/client/dyno_screen.lua')
 end
