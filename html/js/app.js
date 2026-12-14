@@ -1527,7 +1527,7 @@ window.addEventListener('message', (event) => {
             setOrbiting(!!d.hidden);
             break;
 
-        // The Standard camera button's state, after a press or a change of the server's default (ui.lua).
+        // The Standard camera button's state, after a press (ui.lua).
         case 'camera':
             standardCam = d.standard === true;
             render();

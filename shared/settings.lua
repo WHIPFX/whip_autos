@@ -133,8 +133,10 @@ Whip.configPage({ label = 'Autos', preview = 'html/settings.html', groups = {
     } },
     { id = 'performance', label = 'Performance', settings = {
         priceList('Performance', 'Performance parts', 'Per level.'),
-        priceList('Toggles', 'On / off parts'),
+        -- Its Turbo row stays (a saved list must keep config.lua's rows) but is not read: the turbo has its own price.
+        priceList('Toggles', 'On / off parts', 'The Turbo row is not used: see Turbo below.'),
         price('XenonColours.colourPrice', 'Xenon colour'),
+        price('Turbo.Price', 'Turbo'),
         powerRow(PowerTurbo.rows, 'Turbo.TorquePerPsi'),
         powerRow(PowerNitrous.rows, 'Nitrous.Torque'),
         powerRow(PowerNitrous.rows, 'Nitrous.BottleSeconds'),

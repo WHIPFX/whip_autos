@@ -231,9 +231,11 @@ Config.Performance = {
     { id = 16, name = 'Armour',          price = 9000  },
 }
 
---- Slots that are on or off rather than a list. The Turbo is whip's turbo (Config.Turbo), fitted at Config.Turbo.Psi.
+--- Slots that are on or off rather than a list. The Turbo row is not used: the turbo is whip's own (Config.Turbo), at
+--- Config.Turbo.Price. Keep all three rows: the settings page's list has these rows, and a list saved there that does
+--- not fit them is ignored.
 Config.Toggles = {
-    { id = 18, name = 'Turbo',           price = 20000 },
+    { id = 18, name = 'Turbo',           price = 0     },
     { id = 20, name = 'Tyre Smoke',      price = 1500  },
     { id = 22, name = 'Xenon Lights',    price = 2500  },
 }
@@ -689,14 +691,14 @@ Config.Tuning = {
 
 -- Power: the turbo, nitrous, every car's top speed, and how long a gear change takes
 -- What an admin saves in /whip → Settings → Autos (Performance, Tuning and Driving) wins over these; a number outside
--- its limits (shared/power.lua) is kept inside them, with a console line. Top speed, shift times and the gearbox
--- computer change every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
+-- its limits (shared/power.lua) is read as the nearest limit. Top speed, shift times and the gearbox computer change
+-- every car on the server. Each can be turned off: TopSpeedBonusMph = 0, RealisticShifting = false,
 -- Gearbox.Enabled = false.
 
--- Turbo: sold at Whiplash (Performance → Turbo), on or off, at its Config.Toggles price. More boost is more power,
--- slower to build. A car keeps the psi it has: narrowing MinPsi..MaxPsi past it leaves that car no boost until it is
--- tuned back inside.
+-- Turbo: sold at Whiplash (Performance → Turbo), on or off, at Price. More boost is more power, slower to build. A car
+-- keeps the psi it has: narrowing MinPsi..MaxPsi past it leaves that car no boost until it is tuned back inside.
 Config.Turbo = {
+    Price          = 20000,
     Psi            = 15,     -- the full boost it is fitted at; an ECU tunes it from MinPsi to MaxPsi (whole psi, 1 to 30)
     MinPsi         = 5,
     MaxPsi         = 30,

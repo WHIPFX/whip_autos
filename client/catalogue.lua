@@ -101,7 +101,7 @@ end
 --- offered. A data part (ShopDataPart: the turbo, the ECU) is on when the car's data says it has one, not by GTA's
 --- part: the turbo's only goes on with it, for the sound.
 ---@param veh number
----@param def table  { id, name, price }: a Config.Toggles row, or a data part's row
+---@param def table  { id, name, price }: a Config.Toggles row, or a data part's row (its own price, ShopDataParts)
 local function toggleSlot(veh, def)
     local part = ShopDataPart(def.id)
     local on
@@ -611,9 +611,9 @@ function Catalogue.apply(veh, slot, index, wheelType)
         return true
     end
 
-    -- A toggle, on (1) or off. The Turbo's On puts GTA's own turbo part on, for its sound in the preview.
-    if TOGGLE_SLOTS[slot] then
-        ---@cast slot integer -- Config.Toggles are mod slots
+    -- A toggle, on (1) or off. The turbo's On puts GTA's own turbo part on, for its sound in the preview.
+    if TOGGLE_SLOTS[slot] or slot == PowerTurbo.GTA_SLOT then
+        ---@cast slot integer -- Config.Toggles are mod slots, as is the turbo's
         ToggleVehicleMod(veh, slot, index == 1)
         return true
     end

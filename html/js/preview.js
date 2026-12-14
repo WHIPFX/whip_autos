@@ -122,8 +122,8 @@
 
         const perf = [];
         for (const r of rows(v.Performance)) if (LEVELS[r.id]) perf.push(listCat(r.id, r.name, r.price, LEVELS[r.id]));
-        const turbo = rowOf(v.Toggles, 18);
-        if (turbo) perf.push(toggleCat('18', 18, turbo.name, turbo.price));
+        // the turbo at its own price (shared/shop.lua ShopDataParts), not its Toggles row's
+        perf.push(toggleCat('18', 18, 'Turbo', (v.Turbo && v.Turbo.Price) || 0));
         const xenon = rowOf(v.Toggles, 22);
         if (xenon) perf.push(offThen('22', 22, xenon.name, xenon.price, ['Stock'].concat(LIGHTS)));
 
@@ -207,8 +207,11 @@
             return { cosmetics: { path: 'Cosmetics' }, wheels: { path: 'Wheels' }, performance: { path: 'Performance' },
                      paints: { path: 'PaintTargets' }, tuning: { path: 'Tuning.EngineSwapPrice' } }[section] || null;
         }
-        const fixed = { repair: 'RepairPrice', tint: 'WindowTints.price', neon: 'Neon.price', neoncolor: 'Neon.colourPrice', engine: 'Tuning.HiddenEngines',
-                        stance: 'Tuning.StancePrice', setup: 'Tuning.SetupPrice', drive: 'Tuning.DrivetrainPrice', ecu: 'Ecu.Price' }[slot];
+        // the turbo (slot 18) is set by its own price, not by the Toggles list's row
+        const fixed = { repair: 'RepairPrice', tint: 'WindowTints.price', neon: 'Neon.price',
+                        neoncolor: 'Neon.colourPrice', engine: 'Tuning.HiddenEngines', stance: 'Tuning.StancePrice',
+                        setup: 'Tuning.SetupPrice', drive: 'Tuning.DrivetrainPrice', ecu: 'Ecu.Price',
+                        18: 'Turbo.Price' }[slot];
         if (fixed) return { path: fixed };
         if (Number(slot) === 23 || Number(slot) === 24) return { path: 'Wheels', row: indexIn(v.Wheels) };
         for (const path of ['Cosmetics', 'Performance', 'Toggles', 'PaintTargets', 'PaintExtras']) {
@@ -330,8 +333,9 @@
             if (car) car.style.transform = `translateX(${(Number(d.shift) || 0) * 100}vw)`;
         },
         cash() { send({ action: 'cash', cash: 85000 }); },
-        // Paying or leaving: the preview never closes; the basket empties and the counter shows again.
-        checkout() { state.basket = []; send({ action: 'basket', basket: [] }); },
+        // Paid, as the game does it: the shop closes (js/app.js lets go of the order and its basket dialog), and opens
+        // again on the counter with an empty basket.
+        checkout() { handlers.close(); },
         close() {
             state.open = false;
             state.basket = [];

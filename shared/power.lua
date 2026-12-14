@@ -27,7 +27,7 @@ PowerClasses = {
 -- with a label is also on the /whip → Settings → Autos page (shared/settings.lua). A value outside its row's limits
 -- leaves that row off the page (whip_core prints which), so the reads below clamp it.
 
---- The turbo, sold at Whiplash on or off (priced by its Config.Toggles row, mod slot GTA_SLOT), fitted at
+--- The turbo, sold at Whiplash on or off (at Config.Turbo.Price, in GTA's mod slot GTA_SLOT), fitted at
 --- Config.Turbo.Psi of full boost; an ECU's boost slider (shared/ecu.lua) moves it anywhere from MinPsi to MaxPsi.
 --- A car's turbo is its turbo data { psi }
 --- (TUNING_TURBO_KEY), and every whole psi in the range is a stage of its own (PowerTurbo.stage): a bigger one spools

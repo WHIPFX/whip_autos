@@ -233,13 +233,6 @@ cb('camera', function()
     SendNUIMessage({ action = 'camera', standard = Session.toggleStandardCamera() })
 end)
 
--- The server's default changed in /whip: a player with no choice of their own follows it at once.
-Whip.onConfigChanged('Camera.followParts', function()
-    if not Session.isActive() then return end
-    local standard = Session.applyCameraChoice()
-    if open then SendNUIMessage({ action = 'camera', standard = standard }) end
-end)
-
 --- The picker column opened or closed: how far to move the car on screen, as a share of the screen's
 --- width (Cam.setScreenShift).
 cb('layout', function(data)

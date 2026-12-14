@@ -58,7 +58,10 @@ ensure whip_autos_shop
 
 There's no SQL to import.
 
-**Updating:** if you've run `/whiplashengines`, copy `engines.json` out before you replace the folder.
+**Updating:** if you've run `/whiplashengines`, copy `engines.json` out before you replace the folder. Values saved in
+`/whip` for settings that are no longer on the page (shift times by class and by model, turbo spool and shift loss,
+nitrous fitting time, swapped engines' power limits, stance travel, the floor's size, the camera following parts) don't
+apply: `config.lua`'s do. A shop entry location or repair price saved there needs setting again.
 
 ## For players
 
@@ -112,9 +115,9 @@ first:
 | Realistic shifting | On | Stock gear changes take 1.6 to 5 times GTA's time, by class. Each transmission upgrade makes them quicker. |
 | Gearbox computer | On | Shifts like an automatic, from how hard the player drives. Controller only. |
 
-**The turbo** is sold on or off (its price is its row in `Config.Toggles`), fitted at `Config.Turbo.Psi`. An ECU tunes
-its boost between `MinPsi` and `MaxPsi`. A car keeps the psi it has: narrowing the range past it gives that car no boost
-until it's tuned back inside.
+**The turbo** is sold on or off at its own price, **Turbo** on the Performance tab (`Config.Turbo.Price`; the Turbo row
+of the on / off parts isn't used), fitted at `Config.Turbo.Psi`. An ECU tunes its boost between `MinPsi` and `MaxPsi`.
+A car keeps the psi it has: narrowing the range past it gives that car no boost until it's tuned back inside.
 
 **Engine sounds:** an add-on car whose sound is named differently from its model goes in
 `Config.Tuning.EngineSoundOverrides`.
@@ -160,8 +163,8 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
 
 ### Tests
 
-`lua54 tests/run.lua [model|tie|bill|ecu|screen]` runs the dyno's real files with no game, against stand-ins
-(`tests/harness.lua`):
+`lua54 tests/run.lua [model|tie|bill|ecu|limits|claims|tuner|screen|faces|live|prices]` runs the dyno's and the
+shop's real files with no game, against stand-ins (`tests/harness.lua`); with no name it runs them all:
 
 - `model`: every run of the cars the road model was fitted to (`tests/cars.lua`) reads as `tests/dyno_expected.lua` has
   it; a crash brakes and replays the same; a wobble falls inside the drive.
@@ -170,8 +173,15 @@ whip_core's vehicle stat exports (**Hearing a stat change: OnVehicleStatChanged*
 - `ecu`: a tune's checks, what each slider does (on every test car: the cam trades peak power for 0-60, the boost is
   the turbo's psi, the nitrous jet empties the bottle faster), and the server's tuning: one tuner to a dyno, the tune
   and the turbo's psi written together, the fuel and nitrous rates asked.
+- `limits`: fuel and torque at the ECU sliders' ends; a two-gear car's spin-up kept to its limiter.
+- `claims`: a driven run only from the deck, one go a claim, the bottle's toggles never back in time.
+- `tuner`: who may tune a car, and a tune scored with the turbo wherever its figures put it.
 - `screen`: what the screens' page is told of a run adds up to the run as the model has it, as it goes and once it is
   over, whenever the screen comes into view.
+- `faces`: each stand wears its cell's face or the ready one, and never a live face before the screens' browser is
+  shown on it, a new browser included.
+- `live`: a run shown on its own screen keeps the server's id, and one whose showing fails lets go of its car.
+- `prices`: the turbo and the ECU at their own prices, never free when `config.lua` lacks one.
 
 After a change to the model's readings that is meant, `lua54 tests/run.lua --record model` records them again.
 

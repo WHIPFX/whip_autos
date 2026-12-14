@@ -12,16 +12,19 @@
 --     The nearest stand with a run, or a run's result, takes the full-size cell, the others half-size ones.
 --   * A stand with nothing to show, or none of the cells, shows the page as it stands ready, from a picture of it
 --     (html/dyno/ready.png: made again when the page's look changes). One texture for them all, made with the first
---     stand.
+--     stand. So does a stand with a cell until the browser is shown on the live faces: their own texture is black.
 --   * The browser is made when a cell is first wanted and given back IDLE_MS after the last one went. What each
---     dyno's screen was told is kept, and told again to a browser made later.
+--     dyno's screen was told is kept, and told again to a browser made later. It is shown on the live faces once it
+--     has been told it all and had time to draw it. Made again at another size (sharp), the one on the faces stays
+--     there, told everything, until the new one is shown.
 --   * The page is told only what changed: a run starting, its reading LIVE_MS apart with what its trace has gained
 --     since the last, its end, which dyno is in which cell. It draws what it is told and works nothing out.
 --   * Cells go only to the stands this player is within RANGE of.
 
 DynoScreen = {}
 
-local TXD, TEX = 'whip_dyno_dui', 'screen'
+--- The browser's page as a texture: a browser made while another is still on the faces takes the other name.
+local TXD, PAGE_TEX = 'whip_dyno_dui', { 'screen', 'screen2' }
 local STILL_TXD, STILL_TEX, STILL_FILE = 'whip_dyno_still', 'ready', 'html/dyno/ready.png'
 --- The faces' dictionary and the two textures in it that are swapped (the header).
 local SCREENS_TXD, LIVE_TEX, READY_TEX = 'whip_dyno_screens', 'whip_dyno_live', 'whip_dyno_ready'
@@ -46,7 +49,12 @@ local SHARP = 1.5
 local sharpKey = nil       -- the dyno this player tunes, or nil
 local scale = 1.0          -- the size the browser is made at
 
-local dui, up = nil, false
+--- The browser: up once its page's texture is made (it is told everything from then), shown once it has had time to
+--- draw that (it goes on the live faces), and the name of its texture (PAGE_TEX).
+local dui, up, shown, pageTex = nil, false, false, PAGE_TEX[1]
+--- The browser on the live faces while a new one at another size comes up (sharp): { dui, tex, scale }, or nil. It is
+--- told everything the new one is, and goes once the new one is on the faces in its place.
+local kept = nil
 local refusedAt = -RETRY_MS
 local wantedAt = 0
 --- The ready picture: true once made, false when this game could not make it, nil before the first stand.
@@ -55,8 +63,9 @@ local still = nil
 --- setFace = its bed's DynoBay.face (nil: a stand that wears none), face = the face model it wears, swapping = a face
 --- on its way }.
 local stands = {}
---- The faces' dictionary held in memory (a swap finds its texture only in a loaded one), and the swaps made.
-local screensHeld, liveSwapped, readySwapped = false, false, false
+--- The faces' dictionary held in memory (a swap finds its texture only in a loaded one), and the swaps made: the
+--- browser's texture on the live faces (PAGE_TEX; nil: none, the faces' own black) and the still on the ready one.
+local screensHeld, liveTex, readySwapped = false, nil, false
 local screensRefusedAt = -RETRY_MS
 local REFUSED_MS = 30000   -- a face model that timed out is asked for again after this long
 local QUICK_MS = 1000      -- refused sooner than this: the game refused it, and it is not asked for again
@@ -89,20 +98,32 @@ local function message(kind, key, fields)
     return json.encode(msg)
 end
 
---- The browser given back, its swap first (the texture it swapped in goes with it).
+--- The browser given back, and one kept on the faces with it: the live swap first (the texture it swapped in goes
+--- with its browser).
 local function release()
-    if liveSwapped then
+    if liveTex then
         RemoveReplaceTexture(SCREENS_TXD, LIVE_TEX)
-        liveSwapped = false
+        liveTex = nil
     end
-    up = false
+    up, shown = false, false
     if dui then DestroyDui(dui) end
-    dui = nil
+    if kept then DestroyDui(kept.dui) end
+    dui, kept = nil, nil
     sentCells = nil
+end
+
+--- A new browser that did not come up goes; the one kept on the faces (sharp) is the browser again, at its own size.
+--- With none kept, everything goes (release).
+local function dropNew()
+    if not kept then return release() end
+    if dui then DestroyDui(dui) end
+    dui, pageTex, scale, up, shown, sentCells = kept.dui, kept.tex, kept.scale, true, true, nil
+    kept = nil
 end
 
 local function send(json_)
     if dui and up then SendDuiMessage(dui, json_) end
+    if kept then SendDuiMessage(kept.dui, json_) end
 end
 
 --- Which dyno each cell shows, to the page, when it changed.
@@ -116,7 +137,7 @@ local function sendCells()
     send(j)
 end
 
---- The browser made (not waited on: the stands show the ready picture until it is up).
+--- The browser made (not waited on: the stands show the ready picture, or the browser kept, until it is shown).
 local function ensure()
     if dui then return end
     if GetGameTimer() - refusedAt < RETRY_MS then return end
@@ -126,20 +147,20 @@ local function ensure()
         refusedAt = GetGameTimer()
         return
     end
-    dui, up = made, false
+    local name = (kept and kept.tex == PAGE_TEX[1]) and PAGE_TEX[2] or PAGE_TEX[1]
+    dui, up, shown, pageTex = made, false, false, name
     CreateThread(function()
         local deadline = GetGameTimer() + 5000
         while dui == made and not IsDuiAvailable(made) and GetGameTimer() < deadline do Wait(50) end
         if dui ~= made then return end
         if not IsDuiAvailable(made) then
             refusedAt = GetGameTimer()
-            release()
+            dropNew()
             return
         end
         -- the texture is made once the page is up, or the screen is blank
-        CreateRuntimeTextureFromDuiHandle(CreateRuntimeTxd(TXD), TEX, GetDuiHandle(made))
+        CreateRuntimeTextureFromDuiHandle(CreateRuntimeTxd(TXD), name, GetDuiHandle(made))
         up = true
-        lookNow = true   -- swapped onto the live faces at the next look round
         local function tellAll()
             for _, t in pairs(told) do
                 SendDuiMessage(made, t.start)
@@ -155,10 +176,14 @@ local function ensure()
             sendCells()
         end
         tellAll()
-        for _, ms in ipairs(RETELL_MS) do
+        for i, ms in ipairs(RETELL_MS) do
             Wait(ms)
             if dui ~= made or not up then return end
             tellAll()
+            if i == 1 then
+                -- told it all twice, with time to draw it: on the live faces at the next look round (swapTextures)
+                shown, lookNow = true, true
+            end
         end
     end)
 end
@@ -183,7 +208,8 @@ local function quadOf(entity)
     return { p.x + cx, p.y + cy, p.z + cz, rx, ry, rz, ux, uy, uz }
 end
 
---- The faces' dictionary held, and its textures swapped for the browser's page once it is up and for the still.
+--- The faces' dictionary held, and its textures swapped for the browser's page once it is shown and for the still. A
+--- browser kept on the faces (sharp) goes once the new one's page is swapped on in its place, in the same frame.
 ---@async
 local function swapTextures()
     if not screensHeld then
@@ -194,9 +220,15 @@ local function swapTextures()
             return
         end
     end
-    if up and not liveSwapped then
-        AddReplaceTexture(SCREENS_TXD, LIVE_TEX, TXD, TEX)
-        liveSwapped = true
+    if shown and liveTex ~= pageTex then
+        if liveTex then RemoveReplaceTexture(SCREENS_TXD, LIVE_TEX) end
+        AddReplaceTexture(SCREENS_TXD, LIVE_TEX, TXD, pageTex)
+        liveTex = pageTex
+        lookNow = true   -- the stands with a cell get their live faces at the next look round
+    end
+    if kept and liveTex == pageTex then
+        DestroyDui(kept.dui)
+        kept = nil
     end
     if still and not readySwapped then
         AddReplaceTexture(SCREENS_TXD, READY_TEX, STILL_TXD, STILL_TEX)
@@ -242,11 +274,12 @@ local function swap(entity, s, model)
 end
 
 --- Which face each stand wears: the face of its cell (DynoBed.FACES) for a stand with one, READY_FACE for every other.
---- Two stands of one dyno (one cell) never both wear its face: the nearer does.
+--- Two stands of one dyno (one cell) never both wear its face: the nearer does. No live face before a browser's page is
+--- swapped onto them (liveTex): their own texture is black.
 ---@param near table  lookAround's
 local function handOutFaces(near)
     local live, used = {}, {}
-    for _, n in ipairs(near) do
+    for _, n in ipairs(liveTex and near or {}) do
         local face = DynoBed.FACES[cellOf[n.key] or 0]
         if face and not used[face] then live[n.entity], used[face] = face, true end
     end
@@ -313,7 +346,7 @@ local function lookAround()
     return near
 end
 
---- While a stand is up: a look round every FAR_MS (sooner when a stand comes up, a face is made or the browser is up).
+--- While a stand is up: a look round every FAR_MS (sooner when a stand comes up, a face is made or a browser is shown).
 --- Nothing is drawn each frame: the faces show the swapped textures by themselves.
 local function watch()
     if watching then return end
@@ -417,7 +450,7 @@ local LIVE = '{"type":"live","bay":"%s","phase":"%s","gear":%d,"rpm":%d,"hp":%.1
 ---@param shake boolean|nil
 function DynoScreen.live(key, run, shake)
     local t = told[key]
-    if not (t and dui and up and cellOf[key]) then return end
+    if not (t and cellOf[key] and ((dui and up) or kept)) then return end   -- a browser kept on the faces still runs
     local at = GetGameTimer()
     if at - t.liveAt < LIVE_MS then return end
     t.liveAt = at
@@ -462,6 +495,15 @@ function DynoScreen.clear(key)
     if not told[key] then return end
     told[key] = nil
     send(message('clear', key, {}))
+end
+
+--- This game's own run on the dyno `key`, begun with no id, is the server's run `id`: kept under it, so shown again it
+--- is not begun again (DynoScreen.start) and its end is known (DynoScreen.ended). A run that has an id keeps it.
+---@param key string
+---@param id integer|nil
+function DynoScreen.ownId(key, id)
+    local t = told[key]
+    if t and t.id == nil then t.id = id end
 end
 
 -- ============================================
@@ -516,18 +558,27 @@ function DynoScreen.tuneCursor(key, x, y, pad)
 end
 
 --- Up close on the dyno `key`'s screen (this player tunes there), or no longer (nil): the browser is made again at
---- the size wanted, and told everything it showed.
+--- the size wanted, and told everything it showed. The one on the live faces stays there until the new one is shown
+--- (swapTextures); one not on them yet just goes. Nothing waits.
 ---@param key string|nil
 function DynoScreen.sharp(key)
     if sharpKey == key then return end
     sharpKey = key
     local want = key and SHARP or 1.0
     if want == scale then return end
+    local was = scale
     scale = want
-    if dui then
-        release()
-        ensure()
+    if not dui then return end
+    -- back to the size of the one still on the faces: it is the browser again
+    if kept and kept.scale == want then return dropNew() end
+    if liveTex == pageTex then
+        kept = { dui = dui, tex = pageTex, scale = was }
+    else
+        DestroyDui(dui)
     end
+    dui, up, shown, sentCells = nil, false, false, nil
+    ensure()
+    if not dui then dropNew() end   -- refused: the one on the faces stays
 end
 
 --- The program on the dyno `key` closed: its screen shows what it showed before.

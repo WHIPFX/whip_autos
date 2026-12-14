@@ -116,11 +116,12 @@ local function buildLookups()
                             Config.PaintTargets, Config.PaintExtras, ShopServices() }) do
         for _, def in ipairs(list) do priceBySlot[def.id] = def.price end
     end
-    -- The parts kept as the car's data (shared/shop.lua ShopDataParts) at their rows' prices: the turbo's is its
-    -- Config.Toggles row, the ECU's Config.Ecu.Price.
+    -- The parts kept as the car's data (shared/shop.lua ShopDataParts) at their own prices (Config.Turbo.Price,
+    -- Config.Ecu.Price), over any list's row for their slot (Config.Toggles' Turbo row is not used); one not sold has
+    -- no price, so it cannot be bought.
     for _, part in ipairs(ShopDataParts()) do
         local row = part.row()
-        if row then priceBySlot[part.slot] = row.price end
+        priceBySlot[part.slot] = row and row.price or nil
     end
     priceBySlot['tint'] = Config.WindowTints.price
     priceBySlot['neon'], priceBySlot['neoncolor'] = Config.Neon.price, Config.Neon.colourPrice
@@ -131,7 +132,7 @@ local function buildLookups()
 end
 buildLookups()
 for _, path in ipairs({ 'Cosmetics', 'Wheels', 'Performance', 'Toggles', 'PaintTargets', 'PaintExtras',
-                        'RepairPrice', 'WindowTints', 'Colours', 'Extras', 'Neon', 'Ecu.Price' }) do
+                        'RepairPrice', 'WindowTints', 'Colours', 'Extras', 'Neon', 'Turbo.Price', 'Ecu.Price' }) do
     Whip.onConfigChanged(path, buildLookups)
 end
 

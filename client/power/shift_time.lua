@@ -8,8 +8,8 @@
 -- Shift time in GTA is one over the clutch rate (fClutchChangeRateScaleUpShift / DownShift): twice as
 -- long is the rate halved. So the layer SCALES both by 1 ÷ the time, after an engine swap's `set`.
 
---- The page's limits (shared/settings.lua) again, for the product of kind × upgrade. 0.25 is a
---- sequential box: no upgrade goes quicker.
+--- The quickest and slowest a gear change may be against GTA's own (config.lua's range), for the product of kind ×
+--- upgrade. 0.25 is a sequential box: no upgrade goes quicker.
 local MIN_MULT, MAX_MULT = 0.25, 5.0
 local MIN_SHARE, MAX_SHARE = 0.02, 1.0
 
@@ -23,8 +23,7 @@ local TRANSMISSION_CHECK_MS = 1000
 --- Config.ShiftTimeByModel by model hash.
 local byModel = {}
 
--- Config is read as config.lua has it when its row is left off the page (a value outside its limits),
--- so every table here is checked for being one.
+-- These are read as config.lua has them, so every table here is checked for being one.
 local function buildModels()
     byModel = {}
     local models = Config.ShiftTimeByModel
@@ -116,10 +115,5 @@ end, function(veh)
     watchTransmission()
 end)
 
-for _, path in ipairs({ 'RealisticShifting', 'TransmissionBestShare', 'TransmissionSteps', 'ShiftTimeByClass', 'PlainShiftTimeByClass' }) do
-    Whip.onConfigChanged(path, layer.refresh)
-end
-Whip.onConfigChanged('ShiftTimeByModel', function()
-    buildModels()
-    layer.refresh()
-end)
+-- Realistic shifting switched in /whip. The times themselves are config.lua's alone (not on the settings page).
+Whip.onConfigChanged('RealisticShifting', layer.refresh)

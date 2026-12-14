@@ -7,16 +7,27 @@
 -- The shop floor
 -- ============================================
 
+--- Why whip_core last refused the mark, said once until the mark is shown or the reason changes.
+local floorRefused = nil
+
 --- The lift marked on the ground (Config.Shop.marker): whip_core's bay with a wrench, lit once a car is on it. Being on
---- the floor is Session.canEnter's to say.
+--- the floor is Session.canEnter's to say. whip_core refuses a mark it cannot draw (a radius outside 0.5 to 10 m):
+--- the shop still opens, unmarked, and the console says why.
 local function markFloor()
     local shop = Config.Shop
     if shop.marker == false then
         Whip.core:HideGroundBay('floor')
+        floorRefused = nil
         return
     end
     -- its heading is the entry's w
-    Whip.core:ShowGroundBay('floor', { coords = shop.coords, icon = 'wrench', radius = shop.radius })
+    local shown, why = Whip.core:ShowGroundBay('floor', { coords = shop.coords, icon = 'wrench', radius = shop.radius })
+    if shown then
+        floorRefused = nil
+    elseif why ~= floorRefused then
+        floorRefused = why
+        print(('[whip_autos] the shop floor is not marked (Config.Shop): %s'):format(tostring(why)))
+    end
 end
 
 Whip.register(markFloor)

@@ -963,8 +963,8 @@ end
 
 Whip.register(RegisterWithWhip)
 
--- Limits changed in /whip: cars in view are cleaned against the new limits, and the driven car gets its setup and
--- engine layers again.
+-- Limits changed in /whip: cars in view are cleaned against the new limits, and the driven car gets its setup layer
+-- again.
 
 Whip.onConfigChanged('Tuning.Stance', function()
     for entity, value in pairs(_stanceSaved) do _stanced[entity] = TuningCleanStance(value) end
@@ -985,16 +985,6 @@ Whip.onConfigChanged('Tuning.Setup', function()
         exports.whip_core:ClearVehicleHandlingLayer('setup')
     end
 end)
-
-local function reapplyEngine()
-    local veh = AutosDrivenCar()
-    local value = veh and exports.whip_core:GetVehicleData({ entity = veh }, TUNING_ENGINE_KEY)
-    if not veh or type(value) ~= 'table' then return end
-    local set = TuningEngineSet(value, GetVehicleHandlingFloat(veh, 'CHandlingData', 'fMass'))
-    if set then exports.whip_core:SetVehicleHandlingLayer({ entity = veh }, 'engine', { set = set }) end
-end
-Whip.onConfigChanged('Tuning.MinDriveForce', reapplyEngine)
-Whip.onConfigChanged('Tuning.MaxDriveForce', reapplyEngine)
 
 -- This resource stopping (whip_core stopping stops it first): the looks, sounds and drivetrains go back; whip_core
 -- puts its handling layers back itself.

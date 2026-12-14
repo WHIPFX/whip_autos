@@ -13,11 +13,16 @@ SHOP_PAINT_PROP = {}
 --- basket like anything else, but there is nothing to preview, nothing to revert and no mod slot.
 SHOP_SERVICES = { repair = true }
 
---- The services on the counter, at their prices now (Config.RepairPrice): { { id, name, desc, price } }.
+--- The repair's price when config.lua has none (an older config.lua), so a repair never goes free.
+local REPAIR_PRICE = 1000
+
+--- The services on the counter, at their prices now (Config.RepairPrice, whole dollars inside the page's limits):
+--- { { id, name, desc, price } }.
 ---@return table[]
 function ShopServices()
-    return { { id = 'repair', name = 'Repair', desc = 'Panels, engine, tyres, and a wash with it.',
-               price = Config.RepairPrice or 0 } }
+    local price = tonumber(Config.RepairPrice)
+    price = (price and price == price) and math.floor(math.max(0, math.min(10000000, price))) or REPAIR_PRICE
+    return { { id = 'repair', name = 'Repair', desc = 'Panels, engine, tyres, and a wash with it.', price = price } }
 end
 
 --- Xenon Lights (slot 22) is a list: 0 is Off, and 1.. is on in Config.XenonColours.options[n]'s colour
@@ -167,8 +172,8 @@ end
 --   key      the VehicleData key it is kept under
 --   has      fun(data): boolean, does a car with this data have one?
 --   fit      fun(): table, a new one's data
---   row      fun(): its row on the shelf { id, name, price } (the turbo's is its Config.Toggles row), nil when the shop
---            does not sell it
+--   row      fun(): its row on the shelf { id, name, price }, nil when the shop does not sell it. The price is the
+--            part's own setting (partPrice), never a list's row
 --   gtaPart  GTA's own part in that mod slot goes on and off with it, in the look (the turbo's, for the sound). A part
 --            without one has nothing on the car to preview, put back or draw (ShopDataOnly).
 
@@ -179,14 +184,17 @@ function ShopHasEcu(data)
     return type(data) == 'table'
 end
 
---- The Config.Toggles row for a mod slot, or nil.
----@param id integer
----@return table|nil
-local function toggleRow(id)
-    for _, t in ipairs(Config.Toggles) do
-        if t.id == id then return t end
-    end
-    return nil
+--- A price's limits on the settings page (shared/settings.lua price).
+local PRICE_LIMITS = { min = 0, max = 10000000 }
+
+--- A data part's price ('Turbo.Price', 'Ecu.Price'): config.lua's or what an admin saved, whole dollars inside the
+--- page's limits. A config.lua without the setting gives `fallback` (config.lua's own default), not nothing: a part
+--- never goes free because its price is missing.
+---@param key string
+---@param fallback integer
+---@return integer
+local function partPrice(key, fallback)
+    return math.floor(PowerSetting(key, fallback, PRICE_LIMITS))
 end
 
 --- Made on first use: the keys and values the entries name are defined in files loaded after this one
@@ -201,13 +209,13 @@ function ShopDataParts()
             { slot = PowerTurbo.GTA_SLOT, shelf = 'performance', key = TUNING_TURBO_KEY, gtaPart = true,
               has = function(data) return TuningTurboStage(data) ~= nil end,
               fit = function() return { psi = PowerTurbo.psi } end,
-              row = function() return toggleRow(PowerTurbo.GTA_SLOT) end },
+              row = function()
+                  return { id = PowerTurbo.GTA_SLOT, name = 'Turbo', price = partPrice('Turbo.Price', 20000) }
+              end },
             { slot = 'ecu', shelf = 'tuning', key = ECU_KEY,
               has = ShopHasEcu,
               fit = Ecu.stock,   -- every slider at the middle
-              row = function()
-                  return { id = 'ecu', name = 'ECU', price = tonumber(Config.Ecu and Config.Ecu.Price) or 0 }
-              end },
+              row = function() return { id = 'ecu', name = 'ECU', price = partPrice('Ecu.Price', 25000) } end },
         }
         for _, part in ipairs(dataParts) do dataPartOf[part.slot] = part end
     end
