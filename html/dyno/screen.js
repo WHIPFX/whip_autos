@@ -37,7 +37,8 @@
 //                                                                  under it
 //   { type: 'tuneCurves', bay, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
 //                                                                  (dashed) and with it
-//   { type: 'tuneCursor', bay, x, y }                              the operator's pointer, moved alone
+//   { type: 'tuneCursor', bay, x, y, pad }                         the operator's pointer, moved alone (pad: whip's
+//                                                                  circle, else an arrow)
 // Until told, every cell is empty.
 (function () {
     'use strict';
@@ -98,10 +99,10 @@
                   labels: [q('l1'), q('l2'), q('l3')], units: [q('u1'), q('u2'), q('u3')] },
             // the tuner: built from its layout when that changes (sig), its graph's context (pc, pw x ph), its buttons
             // and its rows with it; painted from its state after
-            tune: { prog, win: pq('win'), title: pq('wtitle'), rows: pq('rows'), graph: pq('tgraph'), plot: pq('tplot'),
+            tune: { prog, appbar: pq('appbar'), car: pq('acar'), rows: pq('rows'), graph: pq('tgraph'), plot: pq('tplot'),
                     meter: pq('meter'), fig: pq('mfig'), fill: pq('mfill'), zero: pq('mzero'), limit: pq('mlimit'),
-                    changes: pq('tchanges'), status: pq('tstatus'), taskbar: pq('taskbar'), clock: pq('clock'),
-                    cursor: pq('cursor'), sig: null, pc: null, pw: 0, ph: 0, buttons: [], rowEls: [] },
+                    changes: pq('tchanges'), status: pq('tstatus'), cursor: pq('cursor'), ring: pq('pcursor'),
+                    sig: null, pc: null, pw: 0, ph: 0, buttons: [], rowEls: [] },
         };
     });
     let cells = views.map(() => false);
@@ -412,12 +413,11 @@
         const sig = JSON.stringify([L, t.sliders]);
         if (T.sig === sig) return;
         T.sig = sig;
-        place(T.win, L.window);
+        place(T.appbar, L.header);
         place(T.graph, L.graph);
         place(T.meter, L.meter);
         place(T.changes, L.changes);
         place(T.status, L.status);
-        place(T.taskbar, L.taskbar);
         T.buttons = Object.entries(L.buttons).map(([key, r]) => {
             const el = T.prog.querySelector('.btn.' + key);
             place(el, r);
@@ -496,17 +496,20 @@
         });
     }
 
-    /** The operator's pointer, moved alone (it comes up to twenty times a second); none until told where it is. */
+    /** The operator's pointer, moved alone (it comes up to twenty times a second); none until told where it is. On a
+     *  pad it is whip's circle, tightened over what it can press. */
     function placeCursor(v, t) {
-        const el = v.tune.cursor, at = t.cursor;
-        el.style.display = at ? 'block' : 'none';
-        if (at) el.style.transform = `translate(${at.x - 3}px, ${at.y - 2}px)`;
+        const { cursor: arrow, ring } = v.tune, at = t.cursor, pad = !!(at && at.pad);
+        arrow.style.display = at && !pad ? 'block' : 'none';
+        ring.style.display = pad ? 'block' : 'none';
+        if (!at) return;
+        if (pad) {
+            ring.style.transform = `translate(${at.x}px, ${at.y}px)`;
+            ring.classList.toggle('over', !!t.hover);
+        } else {
+            arrow.style.transform = `translate(${at.x - 3}px, ${at.y - 2}px)`;
+        }
     }
-
-    const clockText = () => {
-        const d = new Date();
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    };
 
     /** The points: a bar from -maxPoints to 2 x maxPoints, the limit marked. */
     function showMeter(T, t) {
@@ -530,9 +533,7 @@
     function showTune(v, t) {
         buildTune(v, t);
         const T = v.tune;
-        T.title.innerHTML = '';
-        T.title.append('WHIPLASH ', Object.assign(document.createElement('b'), { textContent: 'ECU' }), ' TUNER',
-            t.car ? ` — ${t.car}` : '');
+        T.car.textContent = t.car || '';
         const st = (k) => (t.pressed === k ? ' pressed' : '') + (t.hover === k ? ' hover' : '') + (t.focus === k ? ' focus' : '');
         t.sliders.forEach((sl, i) => {
             const r = T.rowEls[i], val = t.values[sl.key] || 0;
@@ -563,19 +564,12 @@
         }
         T.status.textContent = t.status || '';
         T.status.className = 'abs tstatus' + (t.over === true ? ' over' : t.status && t.dirty === false ? ' ok' : '');
-        T.clock.textContent = clockText();
         drawTuneGraph(v, t);
         placeCursor(v, t);
     }
 
     /** Is a dyno's tuner up over its screen (open, and not showing the run under it)? */
     const tuneShown = (s) => !!(s && s.tune && s.tune.view !== 'run');
-
-    // the taskbar's clock, on the minute, in any cell showing the tuner
-    setInterval(() => {
-        const text = clockText();
-        views.forEach((v, i) => { if (cells[i] && tuneShown(bays[cells[i]])) v.tune.clock.textContent = text; });
-    }, 30000);
 
     /** A tuner message: its state kept on its dyno, merged. Answers whether the cells need painting. */
     function onTune(m, s) {

@@ -188,7 +188,7 @@ local function checkState(st)
         if type(st.cursor) ~= 'table' then return nil end
         local x, y = tonumber(st.cursor[1]), tonumber(st.cursor[2])
         if not (x and y and x >= 0 and y >= 0 and x <= Ecu.PAGE_W and y <= Ecu.PAGE_H) then return nil end
-        out.cursor = { math.floor(x), math.floor(y) }
+        out.cursor = { math.floor(x), math.floor(y), st.cursor[3] == true }   -- [3]: on a pad
     end
     if st.points ~= nil then
         local p = tonumber(st.points)

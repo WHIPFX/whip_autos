@@ -500,14 +500,17 @@ function DynoScreen.tuneCurves(key, curves)
     send(t.curves)
 end
 
---- The operator's cursor, in the program's pixels. Made in place: it moves often.
+--- The operator's cursor, in the program's pixels: whip's circle when they are on a pad, else an arrow. Made in place:
+--- it moves often.
 ---@param key string
 ---@param x number
 ---@param y number
-function DynoScreen.tuneCursor(key, x, y)
+---@param pad boolean|nil
+function DynoScreen.tuneCursor(key, x, y, pad)
     local t = tunes[key]
     if not t then return end
-    t.cursor = ('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d}'):format(key, math.floor(x), math.floor(y))
+    t.cursor = ('{"type":"tuneCursor","bay":"%s","x":%d,"y":%d,"pad":%s}'):format(key, math.floor(x), math.floor(y),
+        pad == true and 'true' or 'false')
     send(t.cursor)
 end
 

@@ -2,12 +2,13 @@
 -- whip_autos — tuning a car's ECU on a dyno's screen (client)
 -- ============================================
 -- Tune ECU, on a dyno's stand (client/dyno_controls.lua), for anyone at it while the car on the dyno has an ECU
--- (shared/ecu.lua): the camera frames the stand's screen and it becomes a program on a workshop PC, its sliders worked
+-- (shared/ecu.lua): the camera frames the stand's screen and it becomes the ECU tuner, full screen, its sliders worked
 -- with a cursor. The screen's page only paints (html/dyno/screen.js, through DynoScreen.tune*): this file keeps what the
 -- program shows, moves the cursor and works out what is under it, as whip's world screens do.
 --   * The mouse is the game's own menu cursor (it moves as the player's Windows pointer does, whatever their GTA mouse
 --     sensitivity), its sprite hidden: where it is on the screen's picture is where the program's cursor is drawn. The
---     left button presses and drags, the wheel steps a slider. On a pad the left stick moves the cursor and A presses;
+--     left button presses and drags, the wheel steps a slider. On a pad the cursor is whip's circle, moved by the left
+--     stick, and A presses;
 --     the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or C, or Esc) leaves.
 --   * Up close: the player is hidden from their own camera (others still see them at the stand), and the screen is
 --     drawn sharper for them (DynoScreen.sharp).
@@ -26,12 +27,11 @@ DynoEcu = {}
 --- The program in the page's pixels (its cell is Ecu.PAGE_W × PAGE_H): sent to the page, which draws from it, and read
 --- here to work out what the cursor is over.
 local LAYOUT = {
-    window = { 40, 24, 1200, 640 },
-    rows = { { 70, 104, 670, 88 }, { 70, 196, 670, 88 }, { 70, 288, 670, 88 }, { 70, 380, 670, 88 }, { 70, 472, 670, 88 } },
+    header = { 0, 0, 1280, 72 },
+    rows = { { 48, 96, 700, 88 }, { 48, 192, 700, 88 }, { 48, 288, 700, 88 }, { 48, 384, 700, 88 }, { 48, 480, 700, 88 } },
     track = { dy = 40, h = 20 },
-    graph = { 790, 104, 420, 210 }, status = { 790, 548, 420, 28 },
-    buttons = { reset = { 70, 580, 170, 52 }, exit = { 256, 580, 170, 52 }, run = { 790, 580, 200, 52 }, write = { 1010, 580, 200, 52 } },
-    taskbar = { 0, 680, 1280, 40 },
+    graph = { 800, 96, 432, 228 }, status = { 800, 584, 432, 28 },
+    buttons = { reset = { 48, 628, 200, 60 }, exit = { 264, 628, 200, 60 }, run = { 800, 628, 208, 60 }, write = { 1024, 628, 208, 60 } },
 }
 
 --- The slider rows of LAYOUT by their slider's key.
@@ -44,9 +44,9 @@ local function layoutFor(capped)
     local out = {}
     for k, v in pairs(LAYOUT) do out[k] = v end
     if capped then
-        out.graph, out.meter, out.changes = { 790, 104, 420, 150 }, { 790, 264, 420, 64 }, { 790, 336, 420, 206 }
+        out.graph, out.meter, out.changes = { 800, 96, 432, 168 }, { 800, 276, 432, 64 }, { 800, 348, 432, 220 }
     else
-        out.changes = { 790, 326, 420, 216 }
+        out.changes = { 800, 340, 432, 228 }
     end
     return out
 end
@@ -91,6 +91,7 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field pressed string|nil     a button the mouse is down on
 ---@field dragging string|nil    a slider the mouse is dragging
 ---@field cursor number[]        { x, y } in the program's pixels
+---@field padCursor boolean      the cursor last shown was a pad's (whip's circle)
 ---@field topLeft vector3        the screen's picture in the world: its top left corner ...
 ---@field bottomRight vector3    ... and its bottom right, for where the mouse is on it
 ---@field points number|false    the draft's points (Dyno.points); false while they are worked out
@@ -425,16 +426,17 @@ local function frame(me)
         end
     end
     x, y = math.max(0, math.min(PAGE_W, x)), math.max(0, math.min(PAGE_H, y))
-    local moved = math.floor(x) ~= math.floor(c[1]) or math.floor(y) ~= math.floor(c[2])
-    c[1], c[2] = x, y
+    -- a pad's cursor is whip's circle, the mouse's an arrow: a change of device is a move
+    local moved = math.floor(x) ~= math.floor(c[1]) or math.floor(y) ~= math.floor(c[2]) or me.padCursor ~= onPad
+    c[1], c[2], me.padCursor = x, y, onPad
     local now = GetGameTimer()
     if moved then
-        DynoScreen.tuneCursor(me.key, x, y)
+        DynoScreen.tuneCursor(me.key, x, y, onPad)
         me.sentCursor = false
     end
     if not me.sentCursor and now - me.sentCursorAt >= CURSOR_SEND_MS then
         me.sentCursor, me.sentCursorAt = true, now
-        TriggerServerEvent('whip_autos:server:ecuState', me.place, { cursor = { math.floor(x), math.floor(y) } })
+        TriggerServerEvent('whip_autos:server:ecuState', me.place, { cursor = { math.floor(x), math.floor(y), onPad } })
     end
 
     -- the run on the screen: any press brings the program back once it is over
@@ -586,7 +588,7 @@ function DynoEcu.open(b)
         topLeft = centre - right * (width / 2.0) + upward * (height / 2.0),
         bottomRight = centre + right * (width / 2.0) - upward * (height / 2.0),
         points = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,
-        worked = nil, sentCursorAt = 0, sentCursor = true, runEnded = false, cache = {},
+        worked = nil, sentCursorAt = 0, sentCursor = true, runEnded = false, cache = {}, padCursor = false,
     }
     for _, sl in ipairs(Ecu.SLIDERS) do
         if Ecu.usable(sl, can) then me.order[#me.order + 1] = sl.key end
@@ -600,7 +602,8 @@ function DynoEcu.open(b)
     DynoScreen.sharp(me.key)
     putUp(me.key, veh, can, me.maxPoints, valuesOf(me.values))
     DynoScreen.tuneState(me.key, { focus = me.focus })
-    DynoScreen.tuneCursor(me.key, me.cursor[1], me.cursor[2])
+    me.padCursor = onPad
+    DynoScreen.tuneCursor(me.key, me.cursor[1], me.cursor[2], onPad)
 
     -- the program's frames, under pcall: an error ends the tuning, never leaves the controls held
     CreateThread(function()
@@ -670,7 +673,7 @@ RegisterNetEvent('whip_autos:client:ecuState', function(place, st)
     end
     local w = watching[place]
     if not w then return end
-    if st.cursor then DynoScreen.tuneCursor(place, st.cursor[1], st.cursor[2]) end
+    if st.cursor then DynoScreen.tuneCursor(place, st.cursor[1], st.cursor[2], st.cursor[3] == true) end
     st.cursor = nil
     if st.values then
         local values = valuesOf(st.values)

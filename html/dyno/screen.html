@@ -189,55 +189,42 @@ html, body {
 .graph { flex: 1; position: relative; }
 canvas { position: absolute; left: 0; top: 0; }
 
-/* The ECU tuner: a program on the workshop PC, drawn over a dyno's screen while someone tunes on it. Everything in it
-   is placed by the layout Lua sends (design px of the 1280 x 720 screen); the page only paints. */
+/* The ECU tuner: the dyno's screen, full screen, while someone tunes on it. Everything in it is placed by the layout
+   Lua sends (design px of the 1280 x 720 screen); the page only paints. */
 .prog {
     position: absolute;
     left: 0; top: 0;
     width: 1280px; height: 720px;
     display: none;
     overflow: hidden;
-    background:
-        radial-gradient(ellipse at 22% 18%, rgba(34, 168, 238, 0.12) 0%, rgba(34, 168, 238, 0) 55%),
-        radial-gradient(ellipse at 85% 90%, rgba(255, 210, 0, 0.07) 0%, rgba(255, 210, 0, 0) 50%),
-        linear-gradient(160deg, #0a1330 0%, #050a1c 60%, #03060f 100%);
+    background: linear-gradient(160deg, #0b2360 0%, var(--navy) 46%, var(--deep) 100%);
 }
 .prog .abs { position: absolute; }
-.prog .win {
-    border-radius: 10px;
-    background: linear-gradient(180deg, #0c1d4c 0%, #081538 100%);
-    border: 2px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
-}
-.prog .bar {
-    position: absolute;
-    left: 0; top: 0; right: 0;
-    height: 40px;
+/* the header: what it is, and the car */
+.prog .appbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 12px 0 18px;
-    border-radius: 8px 8px 0 0;
-    background: linear-gradient(180deg, #16316f 0%, #102457 100%);
-    border-bottom: 2px solid rgba(255, 255, 255, 0.12);
+    gap: 24px;
+    padding: 0 48px;
+    border-bottom: 2px solid var(--line);
 }
-.prog .wtitle {
-    font: 700 22px/1 'Rajdhani', sans-serif;
-    letter-spacing: 2px;
+.prog .atitle {
+    font: 700 36px/1 'Rajdhani', sans-serif;
+    letter-spacing: 6px;
     color: var(--text);
+    white-space: nowrap;
+}
+.prog .atitle b { color: var(--power); font-weight: 700; }
+.prog .acar {
+    font: 700 26px/1 'Rajdhani', sans-serif;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--mid);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.prog .wtitle b { color: var(--power); font-weight: 700; }
-.prog .wbtns { display: flex; gap: 8px; }
-.prog .wbtns i {
-    display: block;
-    width: 26px; height: 20px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.12);
-}
-.prog .wbtns i.x { background: rgba(255, 45, 61, 0.75); }
 
 /* a slider's row */
 /* hover and the pad's focus sit just outside the row, clear of its label and of a knob at either end */
@@ -388,40 +375,7 @@ canvas { position: absolute; left: 0; top: 0; }
 .prog .btn.focus { box-shadow: 0 0 0 3px var(--text), 0 0 0 7px var(--power); }
 .prog .btn.off { opacity: 0.32; filter: none; transform: none; }
 
-/* the taskbar */
-.prog .taskbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 14px 0 8px;
-    background: rgba(2, 6, 18, 0.92);
-    border-top: 2px solid rgba(255, 255, 255, 0.1);
-}
-.prog .start {
-    font: 700 22px/1 'Rajdhani', sans-serif;
-    letter-spacing: 4px;
-    padding: 6px 14px 4px;
-    border-radius: 6px;
-    background: var(--power);
-    color: #131313;
-}
-.prog .tab {
-    font: 600 18px/1 'Rajdhani', sans-serif;
-    letter-spacing: 2px;
-    padding: 7px 16px 5px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.12);
-    border-bottom: 3px solid var(--torque);
-    color: var(--text);
-}
-.prog .clock {
-    margin-left: auto;
-    font: 600 20px/1 'Rajdhani', sans-serif;
-    font-variant-numeric: tabular-nums;
-    color: var(--mid);
-}
-
-/* the operator's pointer */
+/* the operator's pointer: an arrow for a mouse */
 .prog .cursor {
     position: absolute;
     left: 0; top: 0;
@@ -430,6 +384,34 @@ canvas { position: absolute; left: 0; top: 0; }
     pointer-events: none;
     filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
 }
+/* and on a pad, whip's circle (whip_core css/pad-cursor.css), sized for this screen as the camera frames it; it
+   tightens over something it can press */
+.prog .pcursor {
+    position: absolute;
+    left: 0; top: 0;
+    width: 0; height: 0;
+    display: none;
+    pointer-events: none;
+}
+.prog .pring {
+    position: absolute;
+    left: -16px; top: -16px;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.93);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 12px rgba(0, 0, 0, 0.45);
+    transition: transform 0.12s ease-out, background 0.12s ease-out;
+}
+.prog .pring::after {
+    content: '';
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 5px; height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.93);
+}
+.prog .pcursor.over .pring { transform: scale(0.78); background: rgba(255, 255, 255, 0.12); }
 </style>
 </head>
 <body>
@@ -466,7 +448,7 @@ canvas { position: absolute; left: 0; top: 0; }
 </template>
 <template id="tune">
 <div class="prog">
-    <div class="abs win"><div class="bar"><span class="wtitle"></span><span class="wbtns"><i></i><i></i><i class="x"></i></span></div></div>
+    <div class="abs appbar"><span class="atitle">WHIPLASH <b>ECU</b> TUNER</span><span class="acar"></span></div>
     <div class="rows"></div>
     <div class="abs panel tgraph"><canvas class="tplot"></canvas></div>
     <div class="abs meter">
@@ -479,7 +461,7 @@ canvas { position: absolute; left: 0; top: 0; }
     <div class="abs btn exit">Exit</div>
     <div class="abs btn run">Run pull</div>
     <div class="abs btn write">Write to ECU</div>
-    <div class="abs taskbar"><span class="start">WHIP</span><span class="tab">ECU Tuner</span><span class="clock"></span></div>
+    <div class="pcursor"><div class="pring"></div></div>
     <svg class="cursor" viewBox="0 0 30 36"><path d="M3 2 L3 29 L10 22.5 L14.5 33 L19.5 31 L15 20.5 L24.5 20.5 Z" fill="#ffffff" stroke="#040f2c" stroke-width="2.4" stroke-linejoin="round"/></svg>
 </div>
 </template>
