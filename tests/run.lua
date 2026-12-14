@@ -518,10 +518,11 @@ test('ecu', function()
     check(Ecu.torque({ fuel = 10 }, 0.6) > 1 and Ecu.torque({ fuel = -10 }, 0.6) < 1, 'fuel: rich more torque, lean less')
     check(Ecu.torque(nil, 0.5) == 1.0 and Ecu.torque(Ecu.stock(), 0.9) == 1.0, 'no tune: no torque change')
     local per = Config.Ecu.FuelPerNotch / 100
-    check(math.abs(Ecu.fuelRate({ ignition = 3, cam = 2, nitrous = -4, boost = 4 }) - (1 + 7 * per)) < 1e-9
-        and math.abs(Ecu.fuelRate({ fuel = 10 }) - (1 + 10 * per)) < 1e-9 and Ecu.fuelRate({ cam = -10 }) == 1.0
-        and Ecu.fuelRate({ fuel = -10 }) < 1.0,
-        'fuel use: every notch right of the middle burns more (the cam\'s aside), the lean side less')
+    check(math.abs(Ecu.fuelRate({ ignition = 3, cam = 2, nitrous = -4, boost = 4 }) - (1 + 9 * per)) < 1e-9
+        and math.abs(Ecu.fuelRate({ ignition = -3, cam = -2, boost = -4 }) - (1 + 5 * per)) < 1e-9
+        and math.abs(Ecu.fuelRate({ cam = -10 }) - (1 + 10 * per)) < 1e-9
+        and math.abs(Ecu.fuelRate({ fuel = 10 }) - (1 + 10 * per)) < 1e-9 and Ecu.fuelRate({ fuel = -10 }) < 1.0,
+        'fuel use: the timing either way and the others right of the middle burn more, the lean side less')
     check(Ecu.jet({ nitrous = 10 }) > 1 and Ecu.jet({ nitrous = -10 }) < 1 and Ecu.jet(nil) == 1.0
         and Ecu.nitrous({ nitrous = 10 }, 3.0) > 3.0 and Ecu.nitrous({ nitrous = -10 }, 3.0) < 3.0,
         'nitrous jet: a bigger shot or a smaller one')
@@ -552,7 +553,6 @@ test('ecu', function()
         check(camLow.hp < own.hp and camLow.tq > own.tq and low60 < s60,
             ('car %d cam -10: power %+.1f%%, torque %+.1f%%, 0-60 %+.2f s'):format(i, (camLow.hp / own.hp - 1) * 100,
                 (camLow.tq / own.tq - 1) * 100, low60 - s60))
-        check(Ecu.fuelRate({ cam = 10 }) == 1.0, 'the cam only moves torque: no more fuel')
         local adv = figuresWith({ ignition = 10 })
         check(adv.tq > own.tq, ('car %d ignition +10: torque %+.1f%%'):format(i, (adv.tq / own.tq - 1) * 100))
         if car.turbo then

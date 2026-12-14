@@ -5,8 +5,8 @@
 -- paid for in the only two things a tune costs:
 --   * Power or torque given up somewhere in the revs: ignition timing (low and mid against the top), cam timing (the
 --     top end against the bottom), the fuel mixture (lean gives power up for fuel), the boost (more boost builds slower).
---   * Fuel: every notch a slider that adds is to the right of the middle burns Config.Ecu.FuelPerNotch % more (the cam
---     only moves torque: it burns none); the fuel mixture's lean side burns less (where fuel is used up: whip_fuel).
+--   * Fuel: every notch of the ignition or cam timing either way, and of the other sliders to the right, burns
+--     Config.Ecu.FuelPerNotch % more; the fuel mixture's lean side burns less (where fuel is used up: whip_fuel).
 -- The nitrous jet trades the other way: a bigger shot empties the bottle faster.
 -- How far each slider goes is in config.lua (Config.Ecu), read within its row's limits (Ecu.rows). Config.Ecu.Points,
 -- also on /whip → Settings → Autos → Tuning, can cap what a tune adds up to (each % of peak power, peak torque, 0-60
@@ -30,11 +30,11 @@ ECU_KEY = 'ecu'
 Ecu.STEPS = 10
 
 --- The sliders, in the order the screen shows them. `left` and `right` name each end; a positive value is the right.
---- `turbo`: only on a car with a turbo; `fuel`: only where fuel is used up (whip_fuel); `moves`: its right side moves
---- torque rather than adding it, so it burns no more fuel.
+--- `turbo`: only on a car with a turbo; `fuel`: only where fuel is used up (whip_fuel); `either`: both sides gain torque
+--- somewhere in the revs, so a notch either way burns more fuel.
 Ecu.SLIDERS = {
-    { key = 'ignition', label = 'Ignition timing', left = 'Retard: top end',  right = 'Advance: low and mid' },
-    { key = 'cam',      label = 'Cam timing',      left = 'Low-end torque',   right = 'Top-end power', moves = true },
+    { key = 'ignition', label = 'Ignition timing', left = 'Retard: top end',  right = 'Advance: low and mid', either = true },
+    { key = 'cam',      label = 'Cam timing',      left = 'Low-end torque',   right = 'Top-end power', either = true },
     { key = 'fuel',     label = 'Fuel mixture',    left = 'Lean: saves fuel', right = 'Rich: more power', fuel = true },
     { key = 'boost',    label = 'Boost',           left = 'Less: quick spool', right = 'More: slow spool', turbo = true },
     { key = 'nitrous',  label = 'Nitrous jet',     left = 'Small shot: lasts', right = 'Big shot: empties fast' },
@@ -270,9 +270,9 @@ function Ecu.nitrous(tune, shot)
     return 1.0 + (shot - 1.0) * Ecu.jet(tune)
 end
 
---- How much fuel the car burns, as a share of what it would: Config.Ecu.FuelPerNotch % more for every notch a slider
---- that adds is to the right of the middle (the boost's from where the car's turbo is: give `tune.boost`; the cam only
---- moves torque), and the fuel mixture's lean side less (the server asks whip_core for it).
+--- How much fuel the car burns, as a share of what it would: Config.Ecu.FuelPerNotch % more for every notch of an
+--- `either` slider away from the middle and of the others to the right (the boost's from where the car's turbo is:
+--- give `tune.boost`), and the fuel mixture's lean side less (the server asks whip_core for it).
 ---@param tune table|nil
 ---@return number
 function Ecu.fuelRate(tune)
@@ -280,7 +280,8 @@ function Ecu.fuelRate(tune)
     local notches = 0
     for _, s in ipairs(Ecu.SLIDERS) do
         local v = type(tune) == 'table' and tonumber(tune[s.key]) or 0
-        if v and v > 0 and not s.moves then notches = notches + math.min(Ecu.STEPS, v) end
+        if v and s.either then v = math.abs(v) end
+        if v and v > 0 then notches = notches + math.min(Ecu.STEPS, v) end
     end
     local lean = math.max(0.0, -x(tune, 'fuel'))
     return math.max(0.0, (1.0 + per * notches) * (1.0 - share.LeanSave * lean))

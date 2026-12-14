@@ -720,12 +720,12 @@ Config.Ecu = {
     Price        = 25000,
     Ignition     = 15,       -- %: advanced fully, this much more torque low and mid, as much less at the top
     Cam          = 15,       -- %: top end fully, this much more torque at the limiter and less low down; low end the
-                             -- other way (burns no more fuel either way)
+                             -- other way
     Mixture      = 10,       -- %: rich fully, this much more torque; lean this much less
     LeanSave     = 40,       -- %: lean fully, this much less fuel burned
     NitrousJet   = 50,       -- %: big shot fully, this much more nitrous torque, the bottle emptying as much faster
-    FuelPerNotch = 10,       -- %: more fuel burned for every notch a slider is right of the middle, the cam's aside
-                             -- (with whip_fuel)
+    FuelPerNotch = 10,       -- %: more fuel burned for every notch of the ignition or cam either way, and of the other
+                             -- sliders right of the middle (with whip_fuel)
     Points       = 0,        -- a cap on what a tune adds up to (each % of peak power, torque, 0-60, top speed); 0: none
 }
 
