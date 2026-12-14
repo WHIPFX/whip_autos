@@ -39,21 +39,107 @@ local world = DynoBed.worldXYZ
 -- ============================================
 
 -- Inside a building, a prop a script makes draws only once it is filed in a room. A prop made in one waits here
--- until this player is in the building and within FILE_RANGE of it, and is filed in their room then.
+-- until this player is in that building within FILE_RANGE of it, and is filed then in the room it stands in, so a
+-- player who comes near from an office next door does not file it in the office: the room whose box (the building's
+-- own, in its own space) holds the prop's middle, the player's room where theirs is one of those, else the smallest.
+-- A prop in no room's box, or in a building whose rooms the game cannot say, is filed in the player's room only while
+-- they stand within FILE_NEAR of it in the same building. Looked at every FILE_MS while props wait, never each frame.
 local FILE_RANGE = 12.0
+local FILE_NEAR = 4.0
 local FILE_MS = 500
 local unfiled = {}       -- the props still waiting
 local filing = false     -- the thread below is running
+-- FiveM's room natives: a game may not have them, and one that has may throw (each read is under pcall)
+local HAS_ROOMS = GetInteriorRoomCount ~= nil and GetInteriorRoomName ~= nil and GetInteriorRoomExtents ~= nil
+    and GetOffsetFromInteriorInWorldCoords ~= nil
+local roomsRead = nil    -- { id, rooms } for the building last read, while props wait (rooms: roomsOf's)
+
+--- Are two room keys the same? The game hands one back signed or unsigned.
+local function sameKey(a, b)
+    local ia, ib = math.tointeger(a), math.tointeger(b)
+    return ia ~= nil and ib ~= nil and (ia & 0xFFFFFFFF) == (ib & 0xFFFFFFFF)
+end
+
+local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+
+--- A building's rooms from its own room boxes: { o = its origin in the world, ex, ey, ez = its axes there, list = {
+--- { key, mn, mx = its box in the building's space, vol } } }, or false when it has none to read.
+local function readRooms(id)
+    local count = GetInteriorRoomCount(id)
+    if type(count) ~= 'number' or count < 2 then return false end
+    -- where the game has placed it: its origin, and a metre along each of its own axes
+    local o = GetOffsetFromInteriorInWorldCoords(id, 0.0, 0.0, 0.0)
+    local ex = GetOffsetFromInteriorInWorldCoords(id, 1.0, 0.0, 0.0) - o
+    local ey = GetOffsetFromInteriorInWorldCoords(id, 0.0, 1.0, 0.0) - o
+    local ez = GetOffsetFromInteriorInWorldCoords(id, 0.0, 0.0, 1.0) - o
+    local list = {}
+    for i = 1, count - 1 do      -- room 0 is the building's limbo: its outside
+        local name = GetInteriorRoomName(id, i)
+        local x1, y1, z1, x2, y2, z2 = GetInteriorRoomExtents(id, i)
+        if type(name) == 'string' and name ~= '' and x1 then
+            local mn = vector3(math.min(x1, x2), math.min(y1, y2), math.min(z1, z2))
+            local mx = vector3(math.max(x1, x2), math.max(y1, y2), math.max(z1, z2))
+            list[#list + 1] = { key = GetHashKey(name), mn = mn, mx = mx,
+                                vol = (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z) }
+        end
+    end
+    return { o = o, ex = ex, ey = ey, ez = ez, list = list }
+end
+
+--- The rooms of the building `id` (the player's: the room natives answer on that number), read once while props wait:
+--- readRooms's, false when the game cannot say them, nil while the building is still loading.
+---@return table|false|nil
+local function roomsOf(id)
+    if roomsRead and roomsRead.id == id then return roomsRead.rooms end
+    if not AutosYes(IsInteriorReady(id)) then return nil end
+    local ok, rooms = false, nil
+    if HAS_ROOMS then ok, rooms = pcall(readRooms, id) end
+    roomsRead = { id = id, rooms = ok and rooms or false }
+    return roomsRead.rooms
+end
+
+--- The room whose box holds the point `p`, of `rooms` (readRooms's): `prefer`'s where its box is one of them (the
+--- player's: the game follows them through its doorways, so it knows where boxes overlap), else the smallest (a small
+--- room's box can sit inside a big one's). nil: none holds it.
+local function roomAt(rooms, p, prefer)
+    local d = p - rooms.o
+    local x, y, z = dot(d, rooms.ex), dot(d, rooms.ey), dot(d, rooms.ez)
+    local best = nil
+    for _, room in ipairs(rooms.list) do
+        local mn, mx = room.mn, room.mx
+        if x >= mn.x and x <= mx.x and y >= mn.y and y <= mx.y and z >= mn.z and z <= mx.z then
+            if sameKey(room.key, prefer) then return room.key end
+            if not best or room.vol < best.vol then best = room end
+        end
+    end
+    return best and best.key or nil
+end
+
+--- A prop's middle in the world: its origin may be on the floor, where the boxes of the rooms above and below meet.
+local function middleOf(obj)
+    local mn, mx = GetModelDimensions(GetEntityModel(obj))
+    return GetOffsetFromEntityInWorldCoords(obj, (mn.x + mx.x) / 2, (mn.y + mx.y) / 2, (mn.z + mx.z) / 2)
+end
 
 local function fileProps()
     local ped = PlayerPedId()
     local interior = GetInteriorFromEntity(ped)
     local left = {}
     if interior ~= 0 then
-        local room, at = GetRoomKeyFromEntity(ped), GetEntityCoords(ped)
+        local mine, at = GetRoomKeyFromEntity(ped), GetEntityCoords(ped)
+        local rooms = roomsOf(interior)
+        local here = nil     -- the building the game puts at the player, asked as it is at a prop
         for _, obj in ipairs(unfiled) do
             if DoesEntityExist(obj) then
-                if #(GetEntityCoords(obj) - at) <= FILE_RANGE then ForceRoomForEntity(obj, interior, room) else left[#left + 1] = obj end
+                local p = middleOf(obj)
+                local d = #(p - at)
+                local room = nil
+                if rooms and d <= FILE_RANGE then room = roomAt(rooms, p, mine) end
+                if not room and rooms ~= nil and d <= FILE_NEAR and mine ~= 0 then
+                    here = here or GetInteriorAtCoords(at.x, at.y, at.z)
+                    if here ~= 0 and GetInteriorAtCoords(p.x, p.y, p.z) == here then room = mine end
+                end
+                if room then ForceRoomForEntity(obj, interior, room) else left[#left + 1] = obj end
             end
         end
     else
@@ -62,6 +148,7 @@ local function fileProps()
         end
     end
     unfiled = left
+    if #left == 0 then roomsRead = nil end
 end
 
 --- A prop just made at this place: filed now if it can be, or when the player comes to it.
@@ -700,7 +787,8 @@ local function tell(fns, key)
     for _, fn in ipairs(fns) do fn(key) end
 end
 
---- This player has gone from the places, or the places have: their beds go.
+--- This player has gone from the places, or the places have: their beds go. Never waits (nor does any onGone): the
+--- zone's onExit runs it on whip_core's thread.
 local function leave()
     arriving = arriving + 1
     here = false
@@ -804,7 +892,7 @@ end
 local function setPlaces()
     placesAre = placesNow()
     if zone then
-        Whip.core:RemoveZone(zone)
+        Whip.core:RemoveZone(zone)      -- a player inside is told they left it, there and then (onExit)
         zone = nil
     end
     leave()
@@ -818,11 +906,12 @@ local function setPlaces()
     end
     if n == 0 then return end
     local middle = sum / n
-    -- its callbacks start their own threads: whip_core runs them, and they wait
+    -- its callbacks run on whip_core's thread and never wait: arrive stands the beds on a thread of its own, and leave
+    -- takes them away there and then, so a zone removed above leaves nothing behind to undo the arrival below
     local id, why = Whip.core:RegisterZone({
         type = 'sphere', id = ZONE, pos = middle, radius = STAND_RANGE,
         onEnter = function() arrive() end,
-        onExit = function() CreateThread(leave) end,
+        onExit = function() leave() end,
     })
     if not id then
         print(('[whip_autos] the dynos have no place: %s'):format(tostring(why)))

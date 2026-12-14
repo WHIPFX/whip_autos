@@ -1,8 +1,8 @@
 -- ============================================
 -- whip_autos — a car's wheels on the dyno (client)
 -- ============================================
--- Where a car's wheels are, how big and which are driven, and turning a wheel at a speed for a frame: the rig turns
--- the driver's own car's (client/dyno.lua), and every game turns another player's car's as it shows their run
+-- Where a car's wheels are, how big and which are driven, and turning a wheel at a speed for a frame: the game that
+-- runs a run turns its car's (client/dyno.lua), and every other game near it turns them as it shows that run
 -- (client/dyno_live.lua).
 --
 -- How SetVehicleWheelRotationSpeed takes a wheel differs between games. On GTA V Legacy it sets the wheel's turning

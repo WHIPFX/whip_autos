@@ -5,6 +5,7 @@
 -- wheels turn freely. Here it is held in its place and at its ride height: on the game that runs it (client/dyno.lua),
 -- and on every other game that shows the run (client/dyno_live.lua), which has the car only as the network draws it.
 -- Left to itself there, its springs and its engine push a weightless car up and tip it until the network puts it back.
+-- The car the server names by its network id is found here too (DynoHold.carOf), for every dyno file told one.
 
 DynoHold = {}
 
@@ -12,6 +13,22 @@ local HOLD_GAIN = 8.0          -- per second: the share of a drift closed in a s
 local HOLD_TOP = 1.5           -- m/s, and radians a second, it is steered at most
 local SNAP_M, SNAP_DEG = 0.25, 10.0     -- drifted further than this, it is put back outright
 local MOVED_M, MOVED_DEG = 1.5, 30.0    -- further than this, something took it away: it is left alone
+
+-- ============================================
+-- A car by its network id
+-- ============================================
+
+--- The car the server names by its network id, on this game, or nil: this game does not have it (out of its range, or
+--- gone). Another game's car on a run (client/dyno_live.lua), a car let down after its driver left (client/dyno.lua),
+--- a tied car (client/dyno_tie.lua).
+---@param netId number|nil
+---@return number|nil veh
+function DynoHold.carOf(netId)
+    if type(netId) ~= 'number' or netId == 0 or not NetworkDoesNetworkIdExist(netId) then return nil end
+    local veh = NetworkGetEntityFromNetworkId(netId)
+    if not veh or veh == 0 or not DoesEntityExist(veh) then return nil end
+    return veh
+end
 
 -- ============================================
 -- Holding the car where it hangs

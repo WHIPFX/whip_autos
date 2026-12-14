@@ -16,6 +16,11 @@ DynoTie = {}
 
 local SEAT_MS = 1500                 -- the most a car is slid onto its seat for, as it is tied down
 local SEAT_NEAR_M, SEAT_NEAR_DEG = 0.02, 0.5
+-- Settled on its springs, a car is tied down only this close to its seat (metres across or along the bed, degrees off
+-- its heading): the server's straps and every game's hooks are put for where it sits. Wide enough for a car shifting
+-- on its springs as it settles.
+local SEAT_OFF_M, SEAT_OFF_DEG = 0.15, 5.0
+local MOVED_WHY = 'The vehicle was moved off the dyno'
 local SLIDE_GAIN, SLIDE_TOP, SLIDE_TURN_TOP = 4.0, 0.8, 0.6     -- per second; m/s and radians a second at the most
 local REST_MS = 300                  -- how long it is left on its springs before where it sits is read
 local DRUM_LAG = 2.5                 -- per second: the drums follow the wheels as a heavy roller does
@@ -31,10 +36,7 @@ local driven = nil
 
 --- A tie's car on this game, or nil.
 local function vehOf(t)
-    if not t or not t.netId or not NetworkDoesNetworkIdExist(t.netId) then return nil end
-    local veh = NetworkGetEntityFromNetworkId(t.netId)
-    if not veh or veh == 0 or not DoesEntityExist(veh) then return nil end
-    return veh
+    return t and DynoHold.carOf(t.netId) or nil
 end
 
 -- ============================================
@@ -184,27 +186,49 @@ function DynoTie.handBack() follow() end
 -- Tying down and letting go (client/dyno_controls.lua)
 -- ============================================
 
+--- Why a car is too far off its seat on its bed to be tied down, or nil: turned or to one side (not lined up), short of
+--- it (not far enough onto the rollers) or past it. Read from where the car is: a seat (DynoBay.seatFor) only says
+--- where it should be.
+---@param seat table  DynoBay.seatFor's
+---@return string|nil why, number along  where its origin is along the bed, in the bed's space
+local function offSeat(veh, seat)
+    local b = seat.bay
+    local x, along = DynoBed.toBed(b.at, b.heading, GetEntityCoords(veh))
+    local turn = (b.heading - GetEntityHeading(veh) + 180.0) % 360.0 - 180.0
+    if math.abs(x) > SEAT_OFF_M or math.abs(turn) > SEAT_OFF_DEG then
+        return 'Line the car up straight on the rollers', along
+    end
+    if along < seat.along - SEAT_OFF_M then return 'Drive the car further onto the rollers', along end
+    if along > seat.along + SEAT_OFF_M then return 'The car is too far forward on the rollers', along end
+    return nil, along
+end
+
 --- A car slid onto its seat on the rollers, its weight on them, by its own speed: the bed's seat in the middle of the
---- rollers, square to the bed. False when it was taken away meanwhile, or someone got in at the wheel.
+--- rollers, square to the bed. False and why when it was taken away meanwhile, someone got in at the wheel, or it was
+--- not there within SEAT_MS (too far off it to slide there, or held back).
 ---@async
+---@return boolean ok, string|nil why
 local function slideOn(veh, seat)
     local untilAt = GetGameTimer() + SEAT_MS
-    while GetGameTimer() < untilAt do
-        if not DoesEntityExist(veh) or GetPedInVehicleSeat(veh, -1) ~= 0 then return false end
+    while true do
+        if not DoesEntityExist(veh) or GetPedInVehicleSeat(veh, -1) ~= 0 then return false, MOVED_WHY end
         local p = GetEntityCoords(veh)
         local dx, dy = seat.x - p.x, seat.y - p.y
         local dist = math.sqrt(dx * dx + dy * dy)
         local turn = (seat.heading - GetEntityHeading(veh) + 180.0) % 360.0 - 180.0
-        if dist < SEAT_NEAR_M and math.abs(turn) < SEAT_NEAR_DEG then break end
+        local there = dist < SEAT_NEAR_M and math.abs(turn) < SEAT_NEAR_DEG
+        if there or GetGameTimer() >= untilAt then
+            SetEntityVelocity(veh, 0.0, 0.0, GetEntityVelocity(veh).z)
+            SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
+            if there then return true end
+            return false, offSeat(veh, seat) or 'The car would not settle on the rollers: try again'
+        end
         local k = dist * SLIDE_GAIN > SLIDE_TOP and SLIDE_TOP / dist or SLIDE_GAIN
         SetEntityVelocity(veh, dx * k, dy * k, GetEntityVelocity(veh).z)
-        SetEntityAngularVelocity(veh, 0.0, 0.0, math.max(-SLIDE_TURN_TOP, math.min(SLIDE_TURN_TOP, math.rad(turn) * SLIDE_GAIN)))
+        local spin = math.max(-SLIDE_TURN_TOP, math.min(SLIDE_TURN_TOP, math.rad(turn) * SLIDE_GAIN))
+        SetEntityAngularVelocity(veh, 0.0, 0.0, spin)
         Wait(0)
     end
-    if not DoesEntityExist(veh) then return false end
-    SetEntityVelocity(veh, 0.0, 0.0, GetEntityVelocity(veh).z)
-    SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
-    return true
 end
 
 --- The car on the dyno `b` tied down: slid onto its seat on the rollers, left to rest on its springs, and its straps
@@ -228,12 +252,18 @@ function DynoTie.tie(b)
     if not AutosTakeControl(veh, 2, 500) then return false, 'Could not get control of the vehicle: try again' end
     if b.gone then return false, 'The dyno was taken away' end
     -- onto its seat on the rollers, then left to settle on its springs
-    if not slideOn(veh, seat) then return false, 'The vehicle was moved off the dyno' end
+    local slid, whySlid = slideOn(veh, seat)
+    if not slid then return false, whySlid end
     Wait(REST_MS)
     if not DoesEntityExist(veh) or b.gone then return false, 'There\'s no car on the dyno' end
     if GetPedInVehicleSeat(veh, -1) ~= 0 then return false, 'Someone is at the wheel' end
-    seat, why = DynoBay.seatFor(veh, b)       -- where it sits now
+    -- its wheels read again, where its springs hold them now (the seat itself is still the bed's for it)
+    seat, why = DynoBay.seatFor(veh, b)
     if not seat then return false, why or 'This vehicle cannot go on the dyno' end
+    -- where it came to rest, read from the car: tied down only close to its seat, its straps put for where it is
+    local off, along = offSeat(veh, seat)
+    if off then return false, off end
+    seat.along = along
     local straps = DynoBay.straps(seat)
     if #straps == 0 then return false, 'This vehicle has nowhere to put a strap' end
     -- the floor this game stood the bed on: the server hangs the straps' bed ends from it, as the hooks hang here

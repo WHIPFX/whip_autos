@@ -1,11 +1,12 @@
 -- ============================================
 -- whip_autos — the dyno's rig (client)
 -- ============================================
--- Puts the car this player drives on the dyno and plays a run on it. The run is the model's (shared/dyno.lua), stepped
--- here in time with the game from a record of what happens to it (the bottle opened and shut, the run cut short, the
--- car off the rollers), as every other game steps it (Dyno.follow). So a nitrous bottle the driver opens counts for as
--- long as it is open (client/power/nitrous.lua: its key, its flames and its burn are the road's). The car is made to do
--- each reading, every frame:
+-- Puts a car on the dyno and plays a run on it: a car nobody sits in, or the test bench's with its driver (what
+-- starts each: the end of this note). The run is the model's (shared/dyno.lua), stepped here in time with the game
+-- from a record of what happens to it (the bottle opened and shut, the run cut short, the car off the rollers), as
+-- every other game steps it (Dyno.follow). So a nitrous bottle a driver opens counts for as long as it is open
+-- (client/power/nitrous.lua: its key, its flames and its burn are the road's). The car is made to do each reading,
+-- every frame:
 --   * The car is not held still (frozen): a frozen car keeps the wheel speed it is given, but its wheels do not turn.
 --     It hangs with its weight taken away, held where it hangs by its own speed (pin), its tyres' bottoms on
 --     the drum tops of the dyno bed under it (client/dyno_bed.lua). The test bench may run one with no bed, the car
@@ -720,7 +721,8 @@ end
 ---   opts.beforeFrame(veh)           every frame of the run, before the car is touched (the test bench reads it)
 ---   opts.onEnd(run, finished, why)  once, however it ends. why: the sentence the driver was told, '' or nil for none
 ---   opts.spin = -1                  the wheels turned backwards (the test bench's, to tell which way is forward)
----   opts.ecu = tune                 an ECU tune tried in place of the car's own (client/dyno_ecu.lua: not written yet)
+---   opts.ecu = tune                 an ECU tune tried in place of the car's own: the ECU program's draft, not yet
+---                                   written to the car (client/dyno_ecu.lua)
 --- The driver can get out at any time: the run ends and the car comes down. DynoRig.cut stops it as a pull's end does.
 ---@async
 ---@param veh number
@@ -743,7 +745,7 @@ function DynoRig.start(veh, opts)
     end
     if not ready then return false, why or 'The dyno could not start' end
     local car, seat, settings = ready.car, ready.seat, ready.settings
-    -- a tune not written yet, tried on the dyno (client/dyno_ecu.lua): in place of the car's own
+    -- the ECU program's draft, not yet written to the car, tried on the dyno (client/dyno_ecu.lua): in place of its own
     if type(opts) == 'table' and type(opts.ecu) == 'table' then car.ecu = Ecu.clean(opts.ecu) end
     -- the run worked out from the figures every other game gets, built the way they build it, so all agree
     local fig = Dyno.figures(car)
@@ -882,9 +884,8 @@ AddEventHandler('whip_core:player:logout', function() stopAll() end)
 --- A driver left the game mid-run, and this game has their car now: it may still hang with its weight taken away.
 --- Let down. Sent by the server only (server/dyno.lua).
 RegisterNetEvent('whip_autos:client:dynoLetDown', function(netId)
-    if type(netId) ~= 'number' or not NetworkDoesNetworkIdExist(netId) then return end
-    local veh = NetworkGetEntityFromNetworkId(netId)
-    if not veh or veh == 0 or not DoesEntityExist(veh) or not NetworkHasControlOfEntity(veh) then return end
+    local veh = DynoHold.carOf(netId)
+    if not veh or not NetworkHasControlOfEntity(veh) then return end
     if rigs[veh] then return end     -- this game's own run on it
     SetEntityVelocity(veh, 0.0, 0.0, 0.0)
     SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)

@@ -69,9 +69,8 @@ local function carOn(r, b)
     if r.endStep or r.crashStep then return letGo(r) end
     if r.veh and r.bed == b and DoesEntityExist(r.veh) then return r.veh end
     letGo(r)
-    if not r.netId or r.netId == 0 or not NetworkDoesNetworkIdExist(r.netId) then return nil end
-    local veh = NetworkGetEntityFromNetworkId(r.netId)
-    if not veh or veh == 0 or not DoesEntityExist(veh) or AutosDrivenCar() == veh then return nil end
+    local veh = DynoHold.carOf(r.netId)
+    if not veh or AutosDrivenCar() == veh then return nil end
     local held = r.look.held
     local x, y, z = DynoBed.worldXYZ(b.at, b.heading, held.x, held.y, held.z)
     r.veh, r.bed, r.wheels = veh, b, DynoWheels.driven(veh)
@@ -139,6 +138,17 @@ local function drawEnd(key, r, b)
     if ok then DynoScreen.finish(key, r.run, r.finished == true)
     else print(('[whip_autos] a dyno run could not be worked out: %s'):format(tostring(err))) end
     r.follow, r.run = nil, nil
+end
+
+--- A run that threw as it was shown here: let go of as one that ended short is, so nothing of it is left on (another
+--- game's car weightless and lowered, the bottle's flames, the fan up, the light amber), and not shown again until it
+--- is worked out again (redo). Each part on its own, so one that throws leaves the rest done.
+local function dropRun(r, b)
+    r.drawn = true
+    pcall(letGo, r)      -- the flames first, then another game's car
+    pcall(DynoParts.ended, b, false)
+    -- this game's own: the rig still runs it, and ends it on its bed and screen (DynoLive.ownEnd)
+    if not r.own then r.follow, r.run = nil, nil end
 end
 
 --- One run, a frame's worth: worked out to now, and shown on its bed.
@@ -214,7 +224,7 @@ local function loop()
                         local ok, err = pcall(show, key, r, b, dt)
                         if not ok then
                             print(('[whip_autos] the %s dyno\'s run stopped showing: %s'):format(key, tostring(err)))
-                            r.drawn = true
+                            dropRun(r, b)
                         end
                     elseif r.own then
                         busy = true      -- its bed went: the rig ends the run
@@ -253,7 +263,8 @@ local function recordOf(info)
 end
 
 --- This game's own run, ended here and on the server: kept from now on as the server has it, as every game keeps it.
---- It is on the screen already.
+--- It is on the screen already, under the server's id (set: DynoScreen.ownId), so shown again when its bed is stood
+--- again it is only set on its bed, not begun on its screen again.
 local function adopt(key, own)
     local r = recordOf(own.final)
     r.shown, r.drawn = true, true
@@ -270,6 +281,7 @@ local function set(key, info)
             -- the server's word on this game's own run: whether its car wobbles (told to the rig, once), and kept for
             -- when it has ended
             old.id = info.id
+            DynoScreen.ownId(key, info.id)      -- its screen knows it by that id from here (adopt)
             if info.wobble and not old.wobble then
                 old.wobble = info.wobble
                 DynoRig.wobble(key, info.wobble)
@@ -400,7 +412,7 @@ function DynoLive.own(key, run, car, look, veh)
     if old then letGo(old) end
     runs[key] = { own = true, run = run, car = car, look = look, at = GetGameTimer(), toggles = {}, shown = true,
                   ownVeh = veh }
-    DynoScreen.start(key, run, car)
+    DynoScreen.start(key, run, car)     -- no id yet: the server's comes with its word on the run (set)
     loop()
 end
 
