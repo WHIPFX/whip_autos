@@ -251,6 +251,10 @@ canvas { position: absolute; left: 0; top: 0; }
     box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .hint img { width: 30px; height: 30px; display: block; }
+/* a mouse button: whip's mouse (whip_core's creator), the button lit */
+.hint .mouse { width: 21px; height: 31px; flex: 0 0 auto; color: var(--text); }
+.hint .mouse .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hint .mouse .lit { fill: var(--power); }
 /* over a run the tuner started: a bar above the graph */
 .graph .hintrow {
     position: absolute;
@@ -502,6 +506,14 @@ canvas { position: absolute; left: 0; top: 0; }
     <div class="pcursor"><div class="pring"></div></div>
     <svg class="cursor" viewBox="0 0 30 36"><path d="M3 2 L3 29 L10 22.5 L14.5 33 L19.5 31 L15 20.5 L24.5 20.5 Z" fill="#ffffff" stroke="#040f2c" stroke-width="2.4" stroke-linejoin="round"/></svg>
 </div>
+</template>
+<template id="lmb">
+<svg class="mouse" viewBox="0 0 26 38" aria-hidden="true">
+    <path class="lit" d="M13 2.8 H10 A7.2 7.2 0 0 0 2.8 10 V16.4 H13 Z"/>
+    <rect class="line" x="2.8" y="2.8" width="20.4" height="32.4" rx="10.2"/>
+    <path class="line" d="M13 2.8 V6.6 M13 14.6 V16.4 M2.8 16.4 H23.2"/>
+    <rect class="line" x="11" y="6.6" width="4" height="8" rx="2"/>
+</svg>
 </template>
 <div class="cell c0"></div>
 <div class="cell c1"></div>

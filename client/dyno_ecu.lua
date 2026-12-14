@@ -8,9 +8,9 @@
 --   * The mouse is the game's own menu cursor (it moves as the player's Windows pointer does, whatever their GTA mouse
 --     sensitivity), its sprite hidden: where it is on the screen's picture is where the program's cursor is drawn. The
 --     left button presses and drags, the wheel steps a slider. On a pad the cursor is whip's circle, moved by the left
---     stick, and A presses; the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or
---     C, or Esc) leaves. The keys are shown on the screen itself, to this player only (showHints). Getting into a car
---     is held too: the ped would walk off to it.
+--     stick, and A presses and, held, drags; the D-pad (or the arrow keys) steps through the sliders and buttons and
+--     moves a slider; B (or C, or Esc) leaves. The keys are shown on the screen itself, to this player only
+--     (showHints). Getting into a car is held too: the ped would walk off to it.
 --   * Up close: the player is hidden from their own camera (others still see them at the stand), and the screen is
 --     drawn sharper for them (DynoScreen.sharp).
 --   * A slider's change is a draft: the preview (the car's pull without the tune and with it), the points and the list
@@ -93,7 +93,8 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field focus string|nil
 ---@field hover string|nil
 ---@field pressed string|nil     a button the mouse is down on
----@field dragging string|nil    a slider the mouse is dragging
+---@field dragging string|nil    a slider the mouse (or a pad's A) is dragging
+---@field dragPad boolean        the drag is a pad's
 ---@field cursor number[]        { x, y } in the program's pixels
 ---@field padCursor boolean      the cursor last shown was a pad's (whip's circle)
 ---@field topLeft vector3        the screen's picture in the world: its top left corner ...
@@ -271,13 +272,12 @@ local function showHints(me, runDone)
         list = runDone and { { accept, 'Back to the tuner' } }
             or { { accept, 'Stop run' }, { cancel, 'Stop and leave' } }
     elseif onPad then
-        list = { { { pad = 'ls' }, 'Cursor' }, { { pad = 'a' }, 'Press' }, { { pad = 'dpad' }, 'Move' }, { cancel, 'Leave' } }
+        list = { { { pad = 'ls' }, 'Cursor' }, { { pad = 'a' }, 'Select' }, { { pad = 'dpad' }, 'Move' }, { cancel, 'Leave' } }
     else
-        list = { { { key = 'Click' }, 'Press' }, { { key = 'Wheel' }, 'Step' }, { { key = 'Arrows' }, 'Move' },
-                 { cancel, 'Leave' } }
+        list = { { { mouse = 'left' }, 'Select' }, { cancel, 'Leave' } }
     end
     local hints = {}
-    for i, h in ipairs(list) do hints[i] = { key = h[1].key, pad = h[1].pad, text = h[2] } end
+    for i, h in ipairs(list) do hints[i] = { key = h[1].key, pad = h[1].pad, mouse = h[1].mouse, text = h[2] } end
     DynoScreen.tuneState(me.key, { hints = hints })
 end
 
@@ -530,10 +530,21 @@ local function frame(me)
         end
     end
 
+    -- a pad's A held after it went down on a slider's track drags it, as the mouse's button does; it lets go when A
+    -- does, or when the mouse takes over
+    if me.dragPad then
+        if onPad and exports.whip_core:IsAcceptHeld() then
+            setValue(me, me.dragging, valueAt(me.dragging, x))
+        else
+            me.dragging, me.dragPad = nil, false
+        end
+    end
+
     -- Accept (E, or A): what the cursor is over, or what the D-pad has selected
     if exports.whip_core:IsAcceptPressed() then
         if control then activate(me, control, value) else activate(me, me.focus) end
         if s ~= me then return end
+        if onPad and control and value then me.dragging, me.dragPad = control, true end
     end
     if exports.whip_core:IsKeyPressed(KEY_UP, PAD_UP) then step(me, 0, -1) end
     if exports.whip_core:IsKeyPressed(KEY_DOWN, PAD_DOWN) then step(me, 0, 1) end
@@ -629,7 +640,7 @@ function DynoEcu.open(b)
     local me = {
         b = b, key = b.key, place = b.place, veh = veh, model = Dyno.carOf(fig), can = can,
         maxPoints = got.maxPoints, saved = saved, values = valuesOf(saved), order = {},
-        focus = nil, hover = nil, pressed = nil, dragging = nil, cursor = { PAGE_W / 2, PAGE_H / 2 },
+        focus = nil, hover = nil, pressed = nil, dragging = nil, dragPad = false, cursor = { PAGE_W / 2, PAGE_H / 2 },
         topLeft = centre - right * (width / 2.0) + upward * (height / 2.0),
         bottomRight = centre + right * (width / 2.0) - upward * (height / 2.0),
         points = false, over = false, dirty = false, status = '', view = 'program', changedAt = -WORK_MS,

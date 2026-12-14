@@ -34,9 +34,9 @@
 //                                                                  layout.buttons; points the tune's (not a number: being
 //                                                                  worked out); changes [{ label, text, tone: good | bad |
 //                                                                  even }], a line each; view 'run' shows the screen's run
-//                                                                  under it; hints [{ key | pad, text }]: the keys of the
-//                                                                  player tuning (their own screen only), in the header or
-//                                                                  over the run
+//                                                                  under it; hints [{ key | pad | mouse, text }]: the keys
+//                                                                  of the player tuning (their own screen only), in the
+//                                                                  header or over the run
 //   { type: 'tuneCurves', bay, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
 //                                                                  (dashed) and with it
 //   { type: 'tuneCursor', bay, x, y, pad }                         the operator's pointer, moved alone (pad: whip's
@@ -499,9 +499,11 @@
         });
     }
 
-    /** The keys of the player tuning, in a hint row: a keycap or the pad's button picture each, then what it does. Only
-     *  pictures of pad buttons by name. Built again only when they change; none hides the row. */
+    /** The keys of the player tuning, in a hint row: a keycap, the pad's button picture or the mouse with its left
+     *  button lit each, then what it does. Only pictures of pad buttons by name. Built again only when they change; none
+     *  hides the row. */
     const PAD_PICTURE = /^[a-z_]{1,12}$/;
+    const LEFT_MOUSE = document.getElementById('lmb');
     function fillHints(el, hints) {
         const list = Array.isArray(hints) ? hints : [];
         const sig = JSON.stringify(list);
@@ -511,7 +513,9 @@
         for (const h of list) {
             const hint = document.createElement('span');
             hint.className = 'hint';
-            if (typeof h.pad === 'string' && PAD_PICTURE.test(h.pad)) {
+            if (h.mouse === 'left') {
+                hint.appendChild(LEFT_MOUSE.content.cloneNode(true));
+            } else if (typeof h.pad === 'string' && PAD_PICTURE.test(h.pad)) {
                 const img = document.createElement('img');
                 img.src = `../img/pad/${h.pad}.svg`;
                 img.alt = h.pad.toUpperCase();
