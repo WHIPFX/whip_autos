@@ -8,15 +8,17 @@
 --   * The mouse is the game's own menu cursor (it moves as the player's Windows pointer does, whatever their GTA mouse
 --     sensitivity), its sprite hidden: where it is on the screen's picture is where the program's cursor is drawn. The
 --     left button presses and drags, the wheel steps a slider. On a pad the cursor is whip's circle, moved by the left
---     stick, and A presses;
---     the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or C, or Esc) leaves.
+--     stick, and A presses; the D-pad (or the arrow keys) steps through the sliders and buttons and moves a slider; B (or
+--     C, or Esc) leaves. The keys are shown on the screen itself, to this player only (showHints). Getting into a car
+--     is held too: the ped would walk off to it.
 --   * Up close: the player is hidden from their own camera (others still see them at the stand), and the screen is
 --     drawn sharper for them (DynoScreen.sharp).
 --   * A slider's change is a draft: the preview (the car's pull without the tune and with it), the points and the list
 --     of what the tune changes (peak power and torque, 0-60, top speed, fuel use, boost spool) are
 --     worked out WORK_MS after the last change, with the dyno's model. Write to ECU has the server check and keep it
---     (server/ecu.lua); Run pull runs the draft on the dyno (DynoRig.start, opts.ecu) and the screen shows the run until
---     the next press; Reset puts every slider back to 0; Exit leaves without writing.
+--     (server/ecu.lua); Run pull runs the draft on the dyno (DynoRig.start, opts.ecu) and the screen shows the run:
+--     while it goes, Accept stops it (DynoRig.cut) and brings the tuner back, Cancel stops it and leaves; once done, a
+--     press brings the tuner back. Reset puts every slider back to 0; Exit leaves without writing.
 --   * What the program shows goes to the server and on to every game near the dyno (whip_autos:client:ecuState, the
 --     cursor at most every CURSOR_SEND_MS), which paints it on its own screen: others watch the tuning.
 --   * One way out for every way out (exitMode): Exit, B or Esc, death, logging out, being knocked down (ragdolled) or
@@ -71,8 +73,10 @@ local WHEEL_DOWN, WHEEL_UP = 16, 17
 local KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 172, 173, 174, 175
 local PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 188, 187, 189, 190
 local ESC = 200
+local ENTER_CAR = 23          -- F / Y: the ped would walk off to a car
 local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
-                controls = { 26, 45, 140, ESC, 199, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT },
+                controls = { 26, 45, 140, ESC, 199, ENTER_CAR, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, PAD_UP, PAD_DOWN,
+                             PAD_LEFT, PAD_RIGHT },
                 mode = true }
 
 ---@class WhipAutosEcuSession
@@ -104,6 +108,7 @@ local BLOCK = { groups = { 'move', 'combat', 'look', 'weaponWheel' },
 ---@field sentCursorAt number
 ---@field sentCursor boolean
 ---@field runEnded boolean
+---@field hintsFor number|nil    what the hints on the screen were last made for (hintsKind)
 ---@field cache table            curvesFor's
 
 --- The tuning this player does, or nil.
@@ -249,6 +254,33 @@ local function show(me, st)
     TriggerServerEvent('whip_autos:server:ecuState', me.place, st)
 end
 
+--- The keys this player has, on the screen itself (the tuner's header, or over the run): this game's screen only, the
+--- games watching see none. Made again only when the view, the run or the device changes.
+---@param me WhipAutosEcuSession
+---@param runDone boolean
+local function showHints(me, runDone)
+    -- which set: the tuner, a run going, a run done; on a pad, 3 more
+    local kind = (me.view ~= 'run' and 1 or runDone and 3 or 2) + (onPad and 3 or 0)
+    if me.hintsFor == kind then return end
+    me.hintsFor = kind
+    -- the Interact key's name on a keyboard ('[E]' from whip_core), the A button on a pad
+    local accept = onPad and { pad = 'a' } or { key = (Whip.core:AcceptHint() or ''):match('^%[(.+)%]$') or 'E' }
+    local cancel = onPad and { pad = 'b' } or { key = 'Esc' }
+    local list
+    if me.view == 'run' then
+        list = runDone and { { accept, 'Back to the tuner' } }
+            or { { accept, 'Stop run' }, { cancel, 'Stop and leave' } }
+    elseif onPad then
+        list = { { { pad = 'ls' }, 'Cursor' }, { { pad = 'a' }, 'Press' }, { { pad = 'dpad' }, 'Move' }, { cancel, 'Leave' } }
+    else
+        list = { { { key = 'Click' }, 'Press' }, { { key = 'Wheel' }, 'Step' }, { { key = 'Arrows' }, 'Move' },
+                 { cancel, 'Leave' } }
+    end
+    local hints = {}
+    for i, h in ipairs(list) do hints[i] = { key = h[1].key, pad = h[1].pad, text = h[2] } end
+    DynoScreen.tuneState(me.key, { hints = hints })
+end
+
 --- The status line.
 ---@param me WhipAutosEcuSession
 local function say(me, text)
@@ -264,7 +296,6 @@ local function exitMode(why)
     if not me then return end
     s = nil
     Whip.core:UnblockControls('dyno_ecu')
-    Whip.core:HideText()
     Whip.core:StopCamera()
     SetMouseCursorVisible(true)       -- the game's menus have their cursor back
     DynoScreen.sharp(nil)
@@ -315,7 +346,7 @@ local function under(me, x, y)
     return nil
 end
 
---- The draft run on the dyno: the screen shows the run until the next press.
+--- The draft run on the dyno: the screen shows the run until it is stopped, or the next press once it is done.
 ---@async
 ---@param me WhipAutosEcuSession
 local function runPull(me)
@@ -325,7 +356,12 @@ local function runPull(me)
     show(me, { view = 'run', status = 'Running' })
     local run, why = DynoRig.start(me.veh, {
         empty = true, ecu = valuesOf(me.values),
-        onEnd = function() if s == me then me.runEnded = true; say(me, 'Run done: press to go back') end end,
+        -- a run stopped from here ends after the screen went back to the tuner: nothing to say then
+        onEnd = function()
+            if s ~= me then return end
+            me.runEnded = true
+            if me.view == 'run' then say(me, 'Run done') end
+        end,
     })
     if s ~= me then return end
     if not run then
@@ -439,16 +475,26 @@ local function frame(me)
         TriggerServerEvent('whip_autos:server:ecuState', me.place, { cursor = { math.floor(x), math.floor(y), onPad } })
     end
 
-    -- the run on the screen: any press brings the program back once it is over
+    -- the run on the screen: while it goes, Accept stops it and brings the tuner back, Cancel stops it and leaves; once
+    -- it is over, either brings the tuner back
     if me.view == 'run' then
-        local back = exports.whip_core:IsAcceptPressed() or IsDisabledControlJustPressed(0, CLICK)
-            or exports.whip_core:IsCancelPressed() or IsDisabledControlJustPressed(0, ESC)
-        if back and (me.runEnded or not DynoRig.on(me.key)) then
+        local done = me.runEnded or not DynoRig.on(me.key)
+        showHints(me, done)
+        local accept = exports.whip_core:IsAcceptPressed() or IsDisabledControlJustPressed(0, CLICK)
+        local cancel = exports.whip_core:IsCancelPressed() or IsDisabledControlJustPressed(0, ESC)
+        if not done and cancel then
+            DynoRig.cut(me.key)
+            return exitMode(nil)
+        end
+        if accept or cancel then
+            if not done then DynoRig.cut(me.key) end
             me.view = 'program'
-            show(me, { view = 'program', status = '' })
+            show(me, { view = 'program', status = done and '' or 'Run stopped' })
+            showHints(me, false)
         end
         return
     end
+    showHints(me, false)
 
     local control, value = under(me, x, y)
     if control ~= me.hover then
@@ -577,7 +623,6 @@ function DynoEcu.open(b)
         return false, camWhy == 'busy' and 'The camera is in use' or tostring(camWhy)
     end
     Whip.core:BlockControls('dyno_ecu', BLOCK)
-    Whip.core:ShowText(Whip.core:CancelHint() .. ' Leave')
 
     local saved, can = valuesOf(got.tune), got.can
     ---@type WhipAutosEcuSession

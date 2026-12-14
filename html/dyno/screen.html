@@ -200,7 +200,7 @@ canvas { position: absolute; left: 0; top: 0; }
     background: linear-gradient(160deg, #0b2360 0%, var(--navy) 46%, var(--deep) 100%);
 }
 .prog .abs { position: absolute; }
-/* the header: what it is, and the car */
+/* the header: what it is and the car, and the keys of the player tuning */
 .prog .appbar {
     display: flex;
     align-items: center;
@@ -209,6 +209,7 @@ canvas { position: absolute; left: 0; top: 0; }
     padding: 0 48px;
     border-bottom: 2px solid var(--line);
 }
+.prog .aname { display: flex; align-items: baseline; gap: 20px; min-width: 0; }
 .prog .atitle {
     font: 700 36px/1 'Rajdhani', sans-serif;
     letter-spacing: 6px;
@@ -224,6 +225,40 @@ canvas { position: absolute; left: 0; top: 0; }
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* the keys of the player tuning: a white keycap, or the pad's own button picture (img/pad, whip's) */
+.hintrow { display: none; align-items: center; gap: 22px; flex-shrink: 0; }
+.hintrow.on { display: flex; }
+.hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 20px/1 'Rajdhani', sans-serif;
+    letter-spacing: 1px;
+    color: var(--text);
+    white-space: nowrap;
+}
+.hint kbd {
+    min-width: 30px;
+    padding: 6px 8px 4px;
+    border-radius: 6px;
+    background: var(--text);
+    color: var(--deep);
+    font: 700 17px/1 'Rajdhani', sans-serif;
+    letter-spacing: 1px;
+    text-align: center;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.hint img { width: 30px; height: 30px; display: block; }
+/* over a run the tuner started: a bar above the graph */
+.graph .hintrow {
+    position: absolute;
+    top: 2px; right: 24px;
+    padding: 3px 14px 3px 10px;
+    border-radius: 20px;
+    background: rgba(4, 15, 44, 0.88);
+    border: 1px solid var(--line);
 }
 
 /* a slider's row */
@@ -443,12 +478,15 @@ canvas { position: absolute; left: 0; top: 0; }
             <div class="gear"></div>
         </div>
     </div>
-    <div class="graph"><canvas class="plot" width="928" height="720"></canvas></div>
+    <div class="graph"><canvas class="plot" width="928" height="720"></canvas><div class="hintrow rhints"></div></div>
 </div>
 </template>
 <template id="tune">
 <div class="prog">
-    <div class="abs appbar"><span class="atitle">WHIPLASH <b>ECU</b> TUNER</span><span class="acar"></span></div>
+    <div class="abs appbar">
+        <span class="aname"><span class="atitle">WHIPLASH <b>ECU</b> TUNER</span><span class="acar"></span></span>
+        <span class="hintrow thints"></span>
+    </div>
     <div class="rows"></div>
     <div class="abs panel tgraph"><canvas class="tplot"></canvas></div>
     <div class="abs meter">

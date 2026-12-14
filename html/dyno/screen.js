@@ -34,7 +34,9 @@
 //                                                                  layout.buttons; points the tune's (not a number: being
 //                                                                  worked out); changes [{ label, text, tone: good | bad |
 //                                                                  even }], a line each; view 'run' shows the screen's run
-//                                                                  under it
+//                                                                  under it; hints [{ key | pad, text }]: the keys of the
+//                                                                  player tuning (their own screen only), in the header or
+//                                                                  over the run
 //   { type: 'tuneCurves', bay, rpm, stockHp, stockTq, tuneHp, tuneTq }   the preview: the pull without the tune
 //                                                                  (dashed) and with it
 //   { type: 'tuneCursor', bay, x, y, pad }                         the operator's pointer, moved alone (pad: whip's
@@ -95,11 +97,12 @@
             cell, c: sharpen(canvas, W, H), W, H, mode: null,
             el: { screen: q('screen'), state: q('state'), hp: q('hp'), tq: q('tq'), psi: q('psi'), hpAt: q('hpAt'),
                   tqAt: q('tqAt'), psiAt: q('psiAt'), rpm: q('rpmValue'), rpmUnit: q('rpmUnit'), gear: q('gear'),
-                  boost: q('boost'), nitrous: q('nitrous'), foot: q('foot'),
+                  boost: q('boost'), nitrous: q('nitrous'), foot: q('foot'), hints: q('rhints'),
                   labels: [q('l1'), q('l2'), q('l3')], units: [q('u1'), q('u2'), q('u3')] },
             // the tuner: built from its layout when that changes (sig), its graph's context (pc, pw x ph), its buttons
             // and its rows with it; painted from its state after
-            tune: { prog, appbar: pq('appbar'), car: pq('acar'), rows: pq('rows'), graph: pq('tgraph'), plot: pq('tplot'),
+            tune: { prog, appbar: pq('appbar'), car: pq('acar'), hints: pq('thints'), rows: pq('rows'), graph: pq('tgraph'),
+                    plot: pq('tplot'),
                     meter: pq('meter'), fig: pq('mfig'), fill: pq('mfill'), zero: pq('mzero'), limit: pq('mlimit'),
                     changes: pq('tchanges'), status: pq('tstatus'), cursor: pq('cursor'), ring: pq('pcursor'),
                     sig: null, pc: null, pw: 0, ph: 0, buttons: [], rowEls: [] },
@@ -496,6 +499,34 @@
         });
     }
 
+    /** The keys of the player tuning, in a hint row: a keycap or the pad's button picture each, then what it does. Only
+     *  pictures of pad buttons by name. Built again only when they change; none hides the row. */
+    const PAD_PICTURE = /^[a-z_]{1,12}$/;
+    function fillHints(el, hints) {
+        const list = Array.isArray(hints) ? hints : [];
+        const sig = JSON.stringify(list);
+        if (el.dataset.sig === sig) return;
+        el.dataset.sig = sig;
+        el.textContent = '';
+        for (const h of list) {
+            const hint = document.createElement('span');
+            hint.className = 'hint';
+            if (typeof h.pad === 'string' && PAD_PICTURE.test(h.pad)) {
+                const img = document.createElement('img');
+                img.src = `../img/pad/${h.pad}.svg`;
+                img.alt = h.pad.toUpperCase();
+                hint.appendChild(img);
+            } else {
+                const kbd = document.createElement('kbd');
+                kbd.textContent = String(h.key || '');
+                hint.appendChild(kbd);
+            }
+            hint.append(String(h.text || ''));
+            el.appendChild(hint);
+        }
+        el.classList.toggle('on', list.length > 0);
+    }
+
     /** The operator's pointer, moved alone (it comes up to twenty times a second); none until told where it is. On a
      *  pad it is whip's circle, tightened over what it can press. */
     function placeCursor(v, t) {
@@ -534,6 +565,7 @@
         buildTune(v, t);
         const T = v.tune;
         T.car.textContent = t.car || '';
+        fillHints(T.hints, t.hints);
         const st = (k) => (t.pressed === k ? ' pressed' : '') + (t.hover === k ? ' hover' : '') + (t.focus === k ? ' focus' : '');
         t.sliders.forEach((sl, i) => {
             const r = T.rowEls[i], val = t.values[sl.key] || 0;
@@ -615,7 +647,11 @@
                 const tuning = tuneShown(s);
                 v.tune.prog.style.display = tuning ? 'block' : 'none';
                 if (tuning) showTune(v, s.tune);
-                else { show(v, s); draw(v, s); }
+                else {
+                    show(v, s); draw(v, s);
+                    // a run the tuner started: its keys over the graph
+                    fillHints(v.el.hints, s.tune && s.tune.view === 'run' ? s.tune.hints : null);
+                }
             }
             dirty.clear();
         });

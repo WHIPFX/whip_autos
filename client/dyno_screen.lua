@@ -480,7 +480,7 @@ function DynoScreen.tuneOpen(key, info)
 end
 
 --- What the program shows changed: any of { values, labels, focus, hover, pressed, points, changes, over, dirty, status,
---- view }.
+--- view, hints }. `hints` ({ key | pad, text } each) are the keys of the player tuning, on their own screen only.
 ---@param key string
 ---@param st table
 function DynoScreen.tuneState(key, st)
