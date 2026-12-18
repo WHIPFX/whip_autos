@@ -204,8 +204,9 @@ local function offSeat(veh, seat)
 end
 
 --- A car slid onto its seat on the rollers, its weight on them, by its own speed: the bed's seat in the middle of the
---- rollers, square to the bed. False and why when it was taken away meanwhile, someone got in at the wheel, or it was
---- not there within SEAT_MS (too far off it to slide there, or held back).
+--- rollers, square to the bed. SEAT_NEAR is only what it aims for: a car rocking between the rollers seldom gets that
+--- close, so at SEAT_MS it stops where it is. False and why when it was taken away meanwhile, someone got in at the
+--- wheel, or SEAT_MS left it off its seat (too far off to slide there, or held back).
 ---@async
 ---@return boolean ok, string|nil why
 local function slideOn(veh, seat)
@@ -221,7 +222,9 @@ local function slideOn(veh, seat)
             SetEntityVelocity(veh, 0.0, 0.0, GetEntityVelocity(veh).z)
             SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
             if there then return true end
-            return false, offSeat(veh, seat) or 'The car would not settle on the rollers: try again'
+            local off = offSeat(veh, seat)
+            if off then return false, off end
+            return true
         end
         local k = dist * SLIDE_GAIN > SLIDE_TOP and SLIDE_TOP / dist or SLIDE_GAIN
         SetEntityVelocity(veh, dx * k, dy * k, GetEntityVelocity(veh).z)
