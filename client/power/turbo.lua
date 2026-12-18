@@ -7,7 +7,8 @@
 -- (PowerTurbo.stage, from Config.Turbo): a 5 psi turbo builds in about a second, a 30 psi one in five, for more power.
 -- Boost is asked of PowerHandling as torque only (client/power/handling.lua), so top speed is the physics'. The
 -- throttle (load) sets the target; revs only set how fast it spools, so load alone builds boost, just slower. Lifting
--- off dumps it, easing off trims it, a gear change purges part.
+-- off dumps it, easing off trims it, a gear change purges part. The throttle is the pedal that drives the car: the
+-- accelerate control, or in reverse the brake control.
 
 -- The numbers to tune (the psi range, torque per psi, spool times, how much a gear change dumps) are Config.Turbo, read
 -- through PowerTurbo (shared/power.lua): the server's cap on boost follows the same numbers. The ones below shape how
@@ -24,6 +25,7 @@ local SETTLE_RATE = BOOST_MAX / PowerTurbo.SETTLE_S
 
 --- A foot this far down or less is off the throttle.
 local THROTTLE_OFF = 0.05
+local ACCELERATE, BRAKE = 71, 72     -- INPUT_VEH_ACCELERATE, INPUT_VEH_BRAKE: the triggers, 0 to 1
 
 --- Shift length is measured, not taken from the clutch (GTA's clutch time is far longer than the car
 --- really shifts): the next shift the same way on this car purges over the last one's time. The first
@@ -175,7 +177,8 @@ local function simulate(veh, dt)
 
     -- The control, not a vehicle native: this runs only for the local driver. `dt`, not GetFrameTime:
     -- that is one rendered frame, and would spool ~12x too slowly at this cadence.
-    local throttle = GetControlNormal(0, 71)   -- INPUT_VEH_ACCELERATE
+    -- In reverse (GTA's gear 0, with or without the gearbox computer) the brake drives the car, and accelerate brakes.
+    local throttle = GetControlNormal(0, GetVehicleCurrentGear(veh) < 1 and BRAKE or ACCELERATE)
 
     -- At rest, foot off, idle already reported: nothing would change.
     if boost <= BOOST_IDLE and throttle <= 0.01 and lastSentLevel == IDLE_LEVEL then
