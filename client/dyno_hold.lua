@@ -114,20 +114,19 @@ end
 -- ============================================
 -- The ride height while it hangs
 -- ============================================
--- A car with its weight taken away lets its wheels down to the end of their travel: hung with its tyres over the
--- drums, its body would stand as much higher than it does on its wheels. While it hangs its drawn ride height is
--- lowered by as much (TuningRideDrop, client/tuning.lua): each frame while it comes down, RIDE_GAIN of how far its
--- wheels hang below where its weight had them (their bones, against the car) is taken up, and the drums are met by
--- the tyres where they are drawn. A game whose wheels do not follow the ride height runs it up to RIDE_MOST: there it
--- is given back, and the car hangs as before. With its weight back, the drop eases off over RIDE_BACK_MS as its
--- springs take the weight again.
+-- A car with its weight taken away lets its wheels down to the end of their travel: hung with its tyres on the drums
+-- (client/dyno.lua holds it by where its wheels are), its body would stand as much higher than it does on its wheels.
+-- While it hangs its drawn ride height is lowered by as much (TuningRideDrop, client/tuning.lua), which draws the body
+-- lower and moves nothing else: its wheels, as the game places them (their bones, against the car), stay where they
+-- hang, so how far they hang below where its weight had them is read clean each frame, and the drop eases toward it
+-- (RIDE_GAIN a frame, at most RIDE_MOST). With its weight back, the drop eases off over RIDE_BACK_MS as its springs take
+-- the weight again.
 
 local RIDE_GAIN = 0.35
-local RIDE_MOST = 0.3          -- metres: a drop this far is not a car's wheels following it
+local RIDE_MOST = 0.3          -- metres: no car's wheels hang further than this
 local RIDE_BACK_MS = 400
-local rides = {}               -- [veh] = { rest = { { bone, z } }, drop, gave }, while it hangs
+local rides = {}               -- [veh] = { rest = { { bone, z } }, drop }, while it hangs
 local easing = {}              -- [veh] = the token of the thread easing its drop off
-local rideSaid = false
 local stopping = false         -- this resource is stopping (below)
 
 --- A car's ride kept where its wheels are now, with its weight on them (`wheels`: DynoWheels.of's, read before it
@@ -138,7 +137,7 @@ function DynoHold.ride(veh, wheels)
     easing[veh] = nil
     local rest = {}
     for i, w in ipairs(wheels or {}) do rest[i] = { bone = w.bone, z = w.z } end
-    rides[veh] = { rest = rest, drop = TuningRideDropOf(veh), gave = false }
+    rides[veh] = { rest = rest, drop = TuningRideDropOf(veh) }
 end
 
 --- Another game's hung car ridden as low as it is on the game that hung it: `drop` metres (TuningRideDropOf there, once
@@ -147,7 +146,7 @@ end
 ---@param drop number
 function DynoHold.rideAt(veh, drop)
     easing[veh] = nil
-    rides[veh] = { rest = {}, drop = drop, gave = false }
+    rides[veh] = { rest = {}, drop = drop }
     TuningRideDrop(veh, drop)
 end
 
@@ -161,21 +160,14 @@ local function sagOf(veh, rest)
     return sum / #rest
 end
 
---- A frame of a hung car's ride while it comes down: its wheels' sag taken up.
+--- A frame of a hung car's ride while it comes down: drawn as much lower as its wheels hang.
 ---@param veh number
 function DynoHold.rideSettle(veh)
     local ride = rides[veh]
-    if not ride or ride.gave or #ride.rest == 0 then return end
-    local drop = math.max(0.0, ride.drop + RIDE_GAIN * sagOf(veh, ride.rest))
-    if drop >= RIDE_MOST then
-        ride.gave, drop = true, 0.0
-        if not rideSaid then
-            rideSaid = true
-            print('[whip_autos] the dyno cannot hold a hung car\'s ride height on this game: its wheels do not follow it')
-        end
-    end
-    ride.drop = drop
-    TuningRideDrop(veh, drop)
+    if not ride or #ride.rest == 0 then return end
+    local sag = math.max(0.0, math.min(RIDE_MOST, sagOf(veh, ride.rest)))
+    ride.drop = ride.drop + (sag - ride.drop) * RIDE_GAIN
+    TuningRideDrop(veh, ride.drop)
 end
 
 --- A frame of a hung car's ride once it is down: put back if GTA reset it.
