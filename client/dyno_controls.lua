@@ -11,8 +11,10 @@
 -- The button also ties the car on the dyno down, or lets it go (client/dyno_tie.lua): a car run without its straps
 -- may wobble, and come off the rollers if the run is not stopped in time.
 -- And Tune ECU, while the car on the dyno has an ECU: the stand's screen becomes the ECU program (client/dyno_ecu.lua).
--- Starting a run, tying down and letting go take a moment: the prompt shows it is at work meanwhile (whip_core's
--- `working`: its words and a ring, and no second press), then flashes how it went.
+-- Starting or stopping a run, tying down and letting go take a moment: that option shows it is at work meanwhile
+-- (whip_core's `working`: its words and a ring, and no second press) and keeps the other back (`blocks`: no run while
+-- the straps go on or off, and no straps while a run starts or stops), then flashes how it went. Tune ECU and the
+-- settings can still be used meanwhile.
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
 -- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput).
@@ -22,9 +24,11 @@ local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
 local TUNE = 'Tune ECU'
 -- What the button says while it works (whip_core's `working`), and how it went.
 local STARTING = 'Starting run'
+local STOPPING, STOPPED = 'Stopping run', 'Run stopped'
 local TYING, TIED = 'Tying down', 'Tied down'
 local RELEASING, RELEASED = 'Releasing', 'Released'
 local RELEASE_WAIT_MS = 3000     -- the most letting go is waited on: the straps let out (0.6 s), then taken off
+local STOP_WAIT_MS = 15000       -- the most a stopped run is waited on: the roller runs down, then the run ends
 
 -- The red button in the stand's own space (whip_dyno_screen faces -Y): the top of its cap, and which way it faces.
 -- The prompt is a sign just off the cap, facing whoever stands at the stand (180: the stand's back to its front).
@@ -56,17 +60,24 @@ local function pressButton(ctx)
     local b = bedOf(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
     if DynoRig.busy(b.key) then
+        -- at work until the run has run down and ended, here or on the game that runs it
+        ctx.working(STOPPING)
         if DynoRig.on(b.key) then
             -- this game runs it: cut short, unless it is stopped already (running down) or still being started (one
             -- starting holds no car yet, and is not on the dyno's screen)
             if not DynoRig.cut(b.key) then
                 local veh = DynoBay.carOn(b)
                 local held = (veh ~= nil and DynoRig.has(veh)) or DynoLive.busy(b.key)
-                ctx.refuse(held and 'The run is stopping' or 'The run is starting')
+                return ctx.refuse(held and 'The run is stopping' or 'The run is starting')
             end
         elseif b.place then
             TriggerServerEvent('whip_autos:server:dynoStop', b.place)   -- another game runs it: the server asks it
+        else
+            return
         end
+        local untilAt = GetGameTimer() + STOP_WAIT_MS
+        while DynoRig.busy(b.key) and not b.gone and GetGameTimer() < untilAt do Wait(100) end
+        if not DynoRig.busy(b.key) then ctx.succeed(STOPPED) end
         return
     end
     local veh = DynoBay.carOn(b)
@@ -254,6 +265,7 @@ Whip.register(function()
                 end,
                 icon = 'power',
                 press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
+                blocks = { 'tie' },         -- no tying down or letting go while a run starts or stops
                 onSelect = pressButton,
             },
             {
@@ -262,6 +274,7 @@ Whip.register(function()
                 icon = 'lock',
                 canInteract = atShopDyno,
                 working = tieWorking,
+                blocks = { 'run' },         -- no run started while the car is tied down or let go
                 onSelect = pressTie,
             },
             {
