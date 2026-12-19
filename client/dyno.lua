@@ -678,6 +678,10 @@ local function prepare(veh, anywhere, empty, pending)
         startingBed[bed.key], pending.bed = true, bed.key
         local fits, whyNot = DynoBay.seatFor(veh, bed)
         if not fits then return undo(whyNot or 'This vehicle cannot go on the dyno') end
+        -- lined up as it was driven on (a tied car was put on its seat): moved onto the seat as the run starts, the
+        -- last of the way only, never a sideways car swung round
+        local off = DynoBay.offSeat(veh, fits, DynoBay.LINE_UP)
+        if off then return undo(off) end
         seat = fits
         if DynoBay.blocked(bed, veh) then return undo('Another vehicle is on this dyno') end
         if bed.place then

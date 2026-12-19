@@ -463,6 +463,29 @@ function DynoBay.seatFor(veh, b)
     }
 end
 
+--- How far off its seat a car may be as it was driven on, for a run (moved onto its seat as it starts) or to be tied
+--- down (slid onto it): metres across and along the bed, and degrees off its heading. A sideways car is turned away,
+--- never swung round onto the rollers.
+DynoBay.LINE_UP = { across = 0.35, along = 1.0, deg = 10.0 }
+
+--- Why a car is too far off its seat on its bed, or nil: facing the wrong way, turned, to one side, short of it or past
+--- it, by more than `off` allows (DynoBay.LINE_UP's shape). Read from where the car is: a seat only says where it
+--- should be.
+---@param seat table  DynoBay.seatFor's
+---@param off table   { across, along, deg }
+---@return string|nil why, number along  its origin's place along the bed, in the bed's space
+function DynoBay.offSeat(veh, seat, off)
+    local b = seat.bay
+    local x, along = DynoBed.toBed(b.at, b.heading, GetEntityCoords(veh))
+    local turn = (seat.heading - GetEntityHeading(veh) + 180.0) % 360.0 - 180.0
+    if math.abs(turn) > 90.0 then return 'Drive onto the dyno nose first', along end
+    if math.abs(turn) > off.deg then return 'Line the car up straight with the rollers', along end
+    if math.abs(x) > off.across then return 'Move the car to the middle of the rollers', along end
+    if along < seat.along - off.along then return 'Drive the car further onto the rollers', along end
+    if along > seat.along + off.along then return 'The car is too far forward on the rollers', along end
+    return nil, along
+end
+
 -- A car's straps (made by the server through whip_rope: server/dyno.lua). Each runs from the car's body just past a
 -- wheel to the eye on that side nearest a little further on, an eye past the tyre so the strap never crosses it: out
 -- toward the car's own end first, and back toward its middle where the bed has no eye that way (the front axle, over

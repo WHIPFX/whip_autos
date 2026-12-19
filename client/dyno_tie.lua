@@ -16,10 +16,11 @@ DynoTie = {}
 
 local SEAT_MS = 1500                 -- the most a car is slid onto its seat for, as it is tied down
 local SEAT_NEAR_M, SEAT_NEAR_DEG = 0.02, 0.5
+local SEAT_DROP_M = 0.03             -- what the slide leaves undone is closed at once, the car this far above where it was
 -- Settled on its springs, a car is tied down only this close to its seat (metres across or along the bed, degrees off
 -- its heading): the server's straps and every game's hooks are put for where it sits. Wide enough for a car shifting
 -- on its springs as it settles.
-local SEAT_OFF_M, SEAT_OFF_DEG = 0.15, 5.0
+local SEAT_OFF = { across = 0.15, along = 0.15, deg = 5.0 }
 local MOVED_WHY = 'The vehicle was moved off the dyno'
 local SLIDE_GAIN, SLIDE_TOP, SLIDE_TURN_TOP = 4.0, 0.8, 0.6     -- per second; m/s and radians a second at the most
 local REST_MS = 300                  -- how long it is left on its springs before where it sits is read
@@ -186,27 +187,18 @@ function DynoTie.handBack() follow() end
 -- Tying down and letting go (client/dyno_controls.lua)
 -- ============================================
 
---- Why a car is too far off its seat on its bed to be tied down, or nil: turned or to one side (not lined up), short of
---- it (not far enough onto the rollers) or past it. Read from where the car is: a seat (DynoBay.seatFor) only says
---- where it should be.
+--- Why a car settled on its springs is too far off its seat to be tied down, or nil (DynoBay.offSeat, at SEAT_OFF).
 ---@param seat table  DynoBay.seatFor's
 ---@return string|nil why, number along  where its origin is along the bed, in the bed's space
 local function offSeat(veh, seat)
-    local b = seat.bay
-    local x, along = DynoBed.toBed(b.at, b.heading, GetEntityCoords(veh))
-    local turn = (b.heading - GetEntityHeading(veh) + 180.0) % 360.0 - 180.0
-    if math.abs(x) > SEAT_OFF_M or math.abs(turn) > SEAT_OFF_DEG then
-        return 'Line the car up straight on the rollers', along
-    end
-    if along < seat.along - SEAT_OFF_M then return 'Drive the car further onto the rollers', along end
-    if along > seat.along + SEAT_OFF_M then return 'The car is too far forward on the rollers', along end
-    return nil, along
+    return DynoBay.offSeat(veh, seat, SEAT_OFF)
 end
 
 --- A car slid onto its seat on the rollers, its weight on them, by its own speed: the bed's seat in the middle of the
---- rollers, square to the bed. SEAT_NEAR is only what it aims for: a car rocking between the rollers seldom gets that
---- close, so at SEAT_MS it stops where it is. False and why when it was taken away meanwhile, someone got in at the
---- wheel, or SEAT_MS left it off its seat (too far off to slide there, or held back).
+--- rollers, square to the bed. It was lined up as it was driven on (DynoBay.LINE_UP, asked first), so this is the last
+--- of the way. SEAT_NEAR is only what it aims for: a car whose tyres the rollers hold seldom gets that close, so at
+--- SEAT_MS whatever is left is closed at once (no more than LINE_UP lets a car be off). False and why when it was taken
+--- away meanwhile, someone got in at the wheel, or it was pushed off its line meanwhile.
 ---@async
 ---@return boolean ok, string|nil why
 local function slideOn(veh, seat)
@@ -222,8 +214,11 @@ local function slideOn(veh, seat)
             SetEntityVelocity(veh, 0.0, 0.0, GetEntityVelocity(veh).z)
             SetEntityAngularVelocity(veh, 0.0, 0.0, 0.0)
             if there then return true end
-            local off = offSeat(veh, seat)
+            local off = DynoBay.offSeat(veh, seat, DynoBay.LINE_UP)
             if off then return false, off end
+            -- what is left of the way, at once: put down a little above where it is, so its tyres land on the rollers
+            SetEntityCoordsNoOffset(veh, seat.x, seat.y, p.z + SEAT_DROP_M, false, false, false)
+            SetEntityHeading(veh, seat.heading)
             return true
         end
         local k = dist * SLIDE_GAIN > SLIDE_TOP and SLIDE_TOP / dist or SLIDE_GAIN
@@ -250,6 +245,9 @@ function DynoTie.tie(b)
     ---@cast veh -nil
     local seat, why = DynoBay.seatFor(veh, b)
     if not seat then return false, why or 'This vehicle cannot go on the dyno' end
+    -- lined up as it was driven on: the slide only takes it the last of the way, never swings a sideways car round
+    local notLinedUp = DynoBay.offSeat(veh, seat, DynoBay.LINE_UP)
+    if notLinedUp then return false, notLinedUp end
     local vehicleId, whyId = Whip.core:ResolveVehicle(veh)
     if not vehicleId then return false, whyId or 'This vehicle cannot be tied down' end
     if not AutosTakeControl(veh, 2, 500) then return false, 'Could not get control of the vehicle: try again' end
