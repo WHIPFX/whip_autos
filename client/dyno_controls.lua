@@ -11,6 +11,8 @@
 -- The button also ties the car on the dyno down, or lets it go (client/dyno_tie.lua): a car run without its straps
 -- may wobble, and come off the rollers if the run is not stopped in time.
 -- And Tune ECU, while the car on the dyno has an ECU: the stand's screen becomes the ECU program (client/dyno_ecu.lua).
+-- Starting a run, tying down and letting go take a moment: the prompt shows it is at work meanwhile (whip_core's
+-- `working`: its words and a ring, and no second press), then flashes how it went.
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
 -- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput).
@@ -18,6 +20,11 @@
 local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
 local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
 local TUNE = 'Tune ECU'
+-- What the button says while it works (whip_core's `working`), and how it went.
+local STARTING = 'Starting run'
+local TYING, TIED = 'Tying down', 'Tied down'
+local RELEASING, RELEASED = 'Releasing', 'Released'
+local RELEASE_WAIT_MS = 3000     -- the most letting go is waited on: the straps let out (0.6 s), then taken off
 
 -- The red button in the stand's own space (whip_dyno_screen faces -Y): the top of its cap, and which way it faces.
 -- The prompt is a sign just off the cap, facing whoever stands at the stand (180: the stand's back to its front).
@@ -64,8 +71,11 @@ local function pressButton(ctx)
     end
     local veh = DynoBay.carOn(b)
     if not veh then return ctx.refuse('There\'s no car on the dyno') end
+    -- at work until the run has the car (the rig settles it onto the rollers first)
+    ctx.working(STARTING)
     local run, why = DynoRig.start(veh, { empty = true })     -- refused with someone at the wheel: Dyno.SEAT_TAKEN
-    if not run then ctx.refuse(tostring(why)) end
+    if not run then return ctx.refuse(tostring(why)) end
+    ctx.succeed()
 end
 
 --- Is the car on this stand's dyno tied down (and not being let go)?
@@ -76,14 +86,29 @@ local function tiedAt(ctx)
     return t ~= nil and t.state ~= 'releasing'
 end
 
---- The stand's tie down: the car on the dyno tied down onto the rollers, or let go.
+--- What the tie down says while it works: tying down, or letting go.
+---@return string
+local function tieWorking(ctx)
+    return tiedAt(ctx) and RELEASING or TYING
+end
+
+--- The stand's tie down: the car on the dyno tied down onto the rollers, or let go. The prompt is at work meanwhile
+--- (`working`, tieWorking): tying, until the server has put the straps on; letting go, until it has taken them off.
 ---@async
 local function pressTie(ctx)
     local b = bedOf(ctx)
     if not b then return ctx.refuse('This dyno is not ready') end
-    local ok, why
-    if tiedAt(ctx) then ok, why = DynoTie.release(b) else ok, why = DynoTie.tie(b) end
-    if not ok then ctx.refuse(tostring(why)) end
+    if not tiedAt(ctx) then
+        local ok, why = DynoTie.tie(b)
+        if not ok then return ctx.refuse(tostring(why)) end
+        return ctx.succeed(TIED)
+    end
+    local ok, why = DynoTie.release(b)
+    if not ok then return ctx.refuse(tostring(why)) end
+    -- the straps are let out, then taken off: the server says so, and the tie is gone from this game
+    local untilAt = GetGameTimer() + RELEASE_WAIT_MS
+    while DynoTie.of(b.key) and not b.gone and GetGameTimer() < untilAt do Wait(100) end
+    if not DynoTie.of(b.key) then ctx.succeed(RELEASED) end
 end
 
 --- Does the car on this stand's dyno have an ECU to tune (client/dyno_ecu.lua)?
@@ -236,6 +261,7 @@ Whip.register(function()
                 label = function(ctx) return tiedAt(ctx) and RELEASE or TIE end,
                 icon = 'lock',
                 canInteract = atShopDyno,
+                working = tieWorking,
                 onSelect = pressTie,
             },
             {
