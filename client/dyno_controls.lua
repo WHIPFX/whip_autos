@@ -11,10 +11,14 @@
 -- The button also ties the car on the dyno down, or lets it go (client/dyno_tie.lua): a car run without its straps
 -- may wobble, and come off the rollers if the run is not stopped in time.
 -- And Tune ECU, while the car on the dyno has an ECU: the stand's screen becomes the ECU program (client/dyno_ecu.lua).
--- Starting or stopping a run, tying down and letting go take a moment: that option shows it is at work meanwhile
--- (whip_core's `working`: its words and a ring, and no second press) and keeps the other back (`blocks`: no run while
--- the straps go on or off, and no straps while a run starts or stops), then flashes how it went. Tune ECU and the
--- settings can still be used meanwhile.
+-- A run started here is at work on its button from the press to its end (whip_core's `working`, shown to every player
+-- near it): Starting run, then Running, its ring filling as the roller speeds up to the limiter (the road run: to its
+-- last mark), then Stopping run once it is cut short, and how it went. E held on Running stops it, for anyone at the
+-- dyno (`onCancel` with `othersCancel`: their game asks the server, which tells the game that runs it). A run started
+-- from the ECU program, or one this game sees no work for, is stopped by a press of Stop Dyno Run, as before.
+-- Tying down and letting go take a moment too: that option is at work meanwhile. Each keeps the other back (`blocks`:
+-- no straps on or off while a run goes, and no run while they go on or off), then flashes how it went. Tune ECU and
+-- the settings can still be used meanwhile.
 -- The button also has Dyno Settings, a page of the prompt itself: the dyno's own (server/dyno.lua keeps them), the same
 -- for whoever starts a run on it. The road run (0-30, 0-60 and 0-100 mph in place of the power pull) and build boost
 -- are pressed on or off; the auto nitrous rpm is typed into its row, as a speaker's volume is (ctx.beginInput).
@@ -23,8 +27,11 @@ local START, STOP, SETTINGS = 'Start Dyno Run', 'Stop Dyno Run', 'Dyno Settings'
 local TIE, RELEASE = 'Tie Down Vehicle', 'Release Vehicle'
 local TUNE = 'Tune ECU'
 -- What the button says while it works (whip_core's `working`), and how it went.
-local STARTING = 'Starting run'
+local STARTING, RUNNING, RUNNING_DOWN = 'Starting run', 'Running', 'Running down'
 local STOPPING, STOPPED = 'Stopping run', 'Run stopped'
+local EMERGENCY, CAME_OFF = 'Emergency stop', 'Came off the rollers'
+local FINISHED, ENDED = 'Run complete', 'Run ended'
+local RUN_LOOK_MS = 100          -- how often a run at work on the button is looked at, for its words and its ring
 local TYING, TIED = 'Tying down', 'Tied down'
 local RELEASING, RELEASED = 'Releasing', 'Released'
 local RELEASE_WAIT_MS = 3000     -- the most letting go is waited on: the straps let out (0.6 s), then taken off
@@ -51,6 +58,68 @@ end
 local function atShopDyno(ctx)
     local b = bedOf(ctx)
     return b ~= nil and b.place ~= nil
+end
+
+--- How far a run has got, 0 to 1, for its ring: the roller's speed against its speed on the limiter (where a pull ends),
+--- or the road run's against its last mark.
+---@param run table  DynoRig.start's
+---@return number
+local function runShare(run)
+    local now = run.now
+    if run.mode == 'road' then
+        return math.min(1.0, (tonumber(now.mph) or 0.0) / Dyno.ROAD_MARKS[#Dyno.ROAD_MARKS])
+    end
+    return math.max(0.0, math.min(1.0, tonumber(now.roll) or 0.0))
+end
+
+--- What a run at work on the button says now: Starting run until it is down on the rollers, Running while the engine
+--- drives the roller, then Stopping run for one cut short, Running down for one played out, Emergency stop for a car off
+--- the rollers.
+---@return string text, boolean driving
+local function runWords(run)
+    if (run.count or 0) == 0 then return STARTING, false end
+    local phase = run.now.phase
+    if phase == Dyno.CRASH then return EMERGENCY, false end
+    if phase == Dyno.COAST then return run.cut and STOPPING or RUNNING_DOWN, false end
+    return RUNNING, true
+end
+
+--- A run started from the button, at work on it to its end: its words and its ring kept current (shown to the players
+--- near it too), cut short once the player cancels (one still starting, as soon as it holds the car), then how it went.
+---@async
+local function watchRun(ctx, b, veh, run, ended)
+    local said, share = STARTING, nil      -- pressButton said Starting run (a cancel since says Cancelling: kept)
+    while not ended.how and not b.gone and DynoRig.has(veh) do
+        if ctx.isCancelled() and not ended.cut then ended.cut = DynoRig.cut(b.key) end
+        local text, driving = runWords(run)
+        if text ~= said then
+            said = text
+            ctx.working(text)
+        end
+        local p = driving and runShare(run) or nil
+        if p ~= share and (p == nil or share == nil or math.abs(p - share) >= 0.01) then
+            share = p
+            ctx.progress(p)
+        end
+        Wait(RUN_LOOK_MS)
+    end
+    if not ended.how then return end            -- the dyno went from under it: nothing to say
+    if run.crash then return ctx.fail(CAME_OFF) end
+    if run.cut then return ctx.succeed(STOPPED) end
+    if ended.how == 'finished' then return ctx.succeed(FINISHED) end
+    ctx.fail((ended.why and ended.why ~= '') and ended.why or ENDED)
+end
+
+--- E held on a run at work on the button stops it (`onCancel`), for anyone at the dyno (`othersCancel`): the run this
+--- game runs is cut short here (pressButton's wait cuts one still starting), another game's by the server asking it.
+local function stopRun(ctx)
+    local b = bedOf(ctx)
+    if not b then return end
+    if DynoRig.on(b.key) then
+        DynoRig.cut(b.key)
+    elseif b.place then
+        TriggerServerEvent('whip_autos:server:dynoStop', b.place)
+    end
 end
 
 --- The red button: start a run on the car on the dyno, or stop the run on it. Only this dyno matters: any other run,
@@ -82,11 +151,15 @@ local function pressButton(ctx)
     end
     local veh = DynoBay.carOn(b)
     if not veh then return ctx.refuse('There\'s no car on the dyno') end
-    -- at work until the run has the car (the rig settles it onto the rollers first)
+    -- at work from here to the run's end (watchRun)
     ctx.working(STARTING)
-    local run, why = DynoRig.start(veh, { empty = true })     -- refused with someone at the wheel: Dyno.SEAT_TAKEN
+    local ended = {}        -- how: 'finished' or 'ended', and why; cut: cut short once cancelled
+    local run, why = DynoRig.start(veh, {
+        empty = true,
+        onEnd = function(_, finished, endWhy) ended.how, ended.why = finished and 'finished' or 'ended', endWhy end,
+    })     -- refused with someone at the wheel: Dyno.SEAT_TAKEN
     if not run then return ctx.refuse(tostring(why)) end
-    ctx.succeed()
+    watchRun(ctx, b, veh, run, ended)
 end
 
 --- Is the car on this stand's dyno tied down (and not being let go)?
@@ -265,8 +338,10 @@ Whip.register(function()
                 end,
                 icon = 'power',
                 press = { offset = BUTTON, normal = BUTTON_FACES },     -- the hand goes out to the button
-                blocks = { 'tie' },         -- no tying down or letting go while a run starts or stops
+                blocks = { 'tie' },         -- no tying down or letting go while a run goes
                 onSelect = pressButton,
+                onCancel = stopRun,         -- E held on Running stops it...
+                othersCancel = true,        -- ...whoever holds it: the dyno's emergency stop
             },
             {
                 id = 'tie',
