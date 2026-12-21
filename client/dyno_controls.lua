@@ -14,7 +14,7 @@
 -- A run started here is at work on its button from the press to its end (whip_core's `working`, shown to every player
 -- near it): Starting run, then Running, its ring filling as the roller speeds up to the limiter (the road run: to its
 -- last mark), then Stopping run once it is cut short, and how it went. E held on Running stops it, for anyone at the
--- dyno (`onCancel` with `othersCancel`: their game asks the server, which tells the game that runs it). A run started
+-- dyno (`onCancel` with `anyoneCancels`: their game asks the server, which tells the game that runs it). A run started
 -- from the ECU program, or one this game sees no work for, is stopped by a press of Stop Dyno Run, as before.
 -- Tying down and letting go take a moment too: that option is at work meanwhile. Each keeps the other back (`blocks`:
 -- no straps on or off while a run goes, and no run while they go on or off), then flashes how it went. Tune ECU and
@@ -110,7 +110,7 @@ local function watchRun(ctx, b, veh, run, ended)
     ctx.fail((ended.why and ended.why ~= '') and ended.why or ENDED)
 end
 
---- E held on a run at work on the button stops it (`onCancel`), for anyone at the dyno (`othersCancel`): the run this
+--- E held on a run at work on the button stops it (`onCancel`), for anyone at the dyno (`anyoneCancels`): the run this
 --- game runs is cut short here (pressButton's wait cuts one still starting), another game's by the server asking it.
 local function stopRun(ctx)
     local b = bedOf(ctx)
@@ -341,7 +341,7 @@ Whip.register(function()
                 blocks = { 'tie' },         -- no tying down or letting go while a run goes
                 onSelect = pressButton,
                 onCancel = stopRun,         -- E held on Running stops it...
-                othersCancel = true,        -- ...whoever holds it: the dyno's emergency stop
+                anyoneCancels = true,        -- ...whoever holds it: the dyno's emergency stop
             },
             {
                 id = 'tie',
