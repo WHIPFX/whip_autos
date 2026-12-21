@@ -782,15 +782,18 @@ end
 -- ============================================
 -- The dyno's own places (Config.Dyno)
 -- ============================================
--- A bed of each kind, each at its own place, stood on this game while this player is within STAND_RANGE of them and
--- taken away when they go. One that loses a prop meanwhile is stood again (mend). What shows on the beds, and what
--- holds a car on one, hears of it here (DynoBay.onStood, DynoBay.onGone).
+-- A bed of each kind, each at its own place, stood on this game once this player comes within STAND_RANGE of them and
+-- taken away once they are past LEAVE_RANGE, looked at once a LOOK_MS as whip_core's own props are. One that loses a
+-- prop meanwhile is stood again (mend). What shows on the beds, and what holds a car on one, hears of it here
+-- (DynoBay.onStood, DynoBay.onGone).
 
 local STAND_RANGE = 60.0
+local LEAVE_RANGE = 70.0  -- a little past STAND_RANGE, so a player at the edge does not stand the beds and take them away by turns
+local LOOK_MS = 1000      -- how often this player's distance from the places is looked at
 local MEND_MS = 2000      -- how often the beds are checked for a missing prop
-local ZONE = 'whip_autos_dyno'
 local PLACES = DynoBed.PLACES    -- each one's key, and the Config.Dyno setting with its place and facing
-local zone = nil         -- the zone round the places, while there is one
+local middle = nil       -- the middle of the places, while there are any
+local lookingRound = false   -- the look (lookRound, below) is running
 local placesAre = nil    -- the places as last stood (placesNow), so saving them unchanged leaves them be
 local here = false       -- this player is at the places: their beds are up, or going up
 local placed = {}        -- the places' beds standing
@@ -810,8 +813,7 @@ local function tell(fns, key)
     for _, fn in ipairs(fns) do fn(key) end
 end
 
---- This player has gone from the places, or the places have: their beds go. Never waits (nor does any onGone): the
---- zone's onExit runs it on whip_core's thread.
+--- This player has gone from the places, or the places have: their beds go. Never waits (nor does any onGone).
 local function leave()
     arriving = arriving + 1
     here = false
@@ -911,38 +913,53 @@ local function placesNow()
     return table.concat(parts, ';')
 end
 
---- The places as Config has them now: their zone, and their beds if this player is there already.
+--- This player's distance from the places' middle: within STAND_RANGE their beds are stood, past LEAVE_RANGE they go.
+--- Never waits: arrive stands the beds on a thread of its own, and leave takes them away there and then.
+local function look()
+    if not middle or not Whip.isReady() then return end
+    local d = #(GetEntityCoords(PlayerPedId()) - middle)
+    if not here and d <= STAND_RANGE then
+        arrive()
+    elseif here and d > LEAVE_RANGE then
+        leave()
+    end
+end
+
+--- The look, once a LOOK_MS while there are places. One thread at most: it ends once there are none.
+local function lookRound()
+    if lookingRound then return end
+    lookingRound = true
+    CreateThread(function()
+        local said = false
+        while middle do
+            local ok, err = pcall(look)
+            if not ok and not said then
+                said = true
+                print(('[whip_autos] looking for the dynos nearby failed: %s'):format(tostring(err)))
+            end
+            Wait(LOOK_MS)
+        end
+        lookingRound = false
+    end)
+end
+
+--- The places as Config has them now: their beds stood again if this player is at them.
 local function setPlaces()
     placesAre = placesNow()
-    if zone then
-        Whip.core:RemoveZone(zone)      -- a player inside is told they left it, there and then (onExit)
-        zone = nil
-    end
     leave()
+    middle = nil
     local d = Config.Dyno
     if type(d) ~= 'table' then return end
-    -- the middle of the places, for one zone round them all
+    -- the middle of the places: the beds stand while this player is near it
     local sum, n = vector3(0.0, 0.0, 0.0), 0
     for _, p in ipairs(PLACES) do
         local at = DynoBed.placeOf(p)
         if at then sum, n = sum + at, n + 1 end
     end
     if n == 0 then return end
-    local middle = sum / n
-    -- its callbacks run on whip_core's thread and never wait: arrive stands the beds on a thread of its own, and leave
-    -- takes them away there and then, so a zone removed above leaves nothing behind to undo the arrival below
-    local id, why = Whip.core:RegisterZone({
-        type = 'sphere', id = ZONE, pos = middle, radius = STAND_RANGE,
-        onEnter = function() arrive() end,
-        onExit = function() leave() end,
-    })
-    if not id then
-        print(('[whip_autos] the dynos have no place: %s'):format(tostring(why)))
-        return
-    end
-    zone = id
-    -- here already: a zone tells only of coming and going
-    if #(GetEntityCoords(PlayerPedId()) - middle) <= STAND_RANGE then arrive() end
+    middle = sum / n
+    look()      -- here already: stood now, not a look from now
+    lookRound()
 end
 
 Whip.register(setPlaces)
