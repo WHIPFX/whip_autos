@@ -108,4 +108,4 @@ files {
 -- Chameleon paints (161-222) need the separate resource chameleon_paint, or they turn a car black
 
 dependencies { 'whip_core' }
-whip_requires '1.0'   -- the whip_core it is built for: the setup report flags an older one
+whip_requires '1.7'   -- the whip_core it is built for (a prompt's work and its cancel, settings previews): the setup report flags an older one
